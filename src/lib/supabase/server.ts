@@ -2,7 +2,11 @@ import "server-only";
 import { cookies } from "next/headers";
 import { createServerClient } from "@supabase/ssr";
 
-/** Cliente de Supabase para Route Handlers / Server Components. Null en modo demo. */
+export function isSupabaseConfigured() {
+  return Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY);
+}
+
+/** Cliente de Supabase con la sesión del usuario (cookies). Null si no está configurado. */
 export async function getSupabaseServerClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
@@ -15,7 +19,7 @@ export async function getSupabaseServerClient() {
         try {
           list.forEach(({ name, value, options }) => cookieStore.set(name, value, options));
         } catch {
-          // Llamado desde un Server Component: lo gestiona el proxy.
+          // Llamado desde un Server Component: las cookies se renuevan en el siguiente Route Handler.
         }
       },
     },

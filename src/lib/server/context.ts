@@ -1,0 +1,117 @@
+import "server-only";
+import { decodeImageDataUrl, portraitContext, verifyImageSignature, type DecodedImage } from "@/lib/server/http";
+import {
+  getConversation,
+  getMessages,
+  getSession,
+  isSupabaseConfigured,
+  readPortrait,
+  StoreError,
+  type Conversation,
+  type Session,
+} from "@/lib/server/store";
+import { MAX_APPEARANCE_LENGTH, moderateText } from "@/lib/safety/moderation";
+import type { ChatMessage, ModerationCategory, StorageMode } from "@/lib/types";
+
+/**
+ * Contexto de una petición del chat.
+ * - Modo "supabase": personaje, historial y retrato se leen del servidor (fuente de verdad).
+ * - Modo "local": el navegador envía su copia (IndexedDB); se valida y se modera.
+ */
+export type ChatContext = {
+  mode: StorageMode;
+  character: { id: string; name: string; appearance: string };
+  history: ChatMessage[];
+  memory: string[];
+  session?: Session;
+  conversation?: Conversation;
+  /** Carga el retrato (imagen de referencia) solo cuando hace falta. */
+  loadPortrait: () => Promise<DecodedImage>;
+};
+
+export type LocalPayload = {
+  character?: { id?: string; name?: string; appearance?: string; portraitUrl?: string; portraitToken?: string };
+  history?: ChatMessage[];
+  memory?: string[];
+};
+
+export const storageMode = (): StorageMode => (isSupabaseConfigured() ? "supabase" : "local");
+
+export async function resolveChatContext(body: LocalPayload | null): Promise<ChatContext> {
+  if (isSupabaseConfigured()) {
+    const session = await getSession();
+    const conversation = await getConversation(session);
+    if (!conversation) throw new StoreError("Primero crea un personaje.", 404);
+    const c = conversation.character;
+    return {
+      mode: "supabase",
+      session,
+      conversation,
+      character: { id: c.id, name: c.name, appearance: c.appearance },
+      history: await getMessages(session, conversation.id, 60),
+      memory: conversation.memory,
+      loadPortrait: async () => {
+        const { bytes, mime } = await readPortrait(session, conversation);
+        const base64 = Buffer.from(bytes).toString("base64");
+        return { bytes, mime, base64, dataUrl: `data:${mime};base64,${base64}` };
+      },
+    };
+  }
+
+  const ch = body?.character;
+  const name = ch?.name?.trim() ?? "";
+  const appearance = ch?.appearance?.trim() ?? "";
+  if (!name || name.length > 40 || !appearance || appearance.length > MAX_APPEARANCE_LENGTH) {
+    throw new StoreError("Datos del personaje no válidos.", 400);
+  }
+  const charCheck = moderateText(`${name} ${appearance}`);
+  if (!charCheck.allowed) throw new StoreError(charCheck.reason, 422);
+
+  const history = sanitizeHistory(body?.history);
+  const memory = Array.isArray(body?.memory) ? body.memory.filter((m) => typeof m === "string").slice(0, 30).map((m) => m.slice(0, 200)) : [];
+
+  return {
+    mode: "local",
+    character: { id: ch?.id ?? "local", name, appearance },
+    history,
+    memory,
+    loadPortrait: async () => {
+      const img = decodeImageDataUrl(ch?.portraitUrl);
+      if (!img || !(await verifyImageSignature(img.bytes, portraitContext(name, appearance), ch?.portraitToken))) {
+        throw new StoreError("El retrato del personaje no es válido. Crea el personaje de nuevo.", 400);
+      }
+      return img;
+    },
+  };
+}
+
+function sanitizeHistory(input: unknown): ChatMessage[] {
+  if (!Array.isArray(input)) return [];
+  return input
+    .slice(-60)
+    .filter(
+      (m): m is ChatMessage =>
+        m &&
+        (m.role === "user" || m.role === "assistant") &&
+        ["text", "image", "video"].includes(m.kind) &&
+        typeof m.content === "string" &&
+        m.content.length <= 4000,
+    )
+    // Un historial manipulado no puede colar contenido prohibido en el contexto del modelo.
+    .filter((m) => m.role !== "user" || moderateText(m.content).allowed)
+    .map((m) => ({ id: String(m.id), role: m.role, kind: m.kind, content: m.content, status: m.status, createdAt: String(m.createdAt) }));
+}
+
+/** Registra un bloqueo en `moderation_events` (solo con Supabase; nunca bloquea la respuesta). */
+export async function logModeration(
+  ctx: { session?: Session },
+  category: ModerationCategory,
+  source: "appearance" | "chat" | "image" | "video" | "model_output",
+  excerpt: string,
+) {
+  if (!ctx.session) return;
+  await ctx.session.supabase
+    .from("moderation_events")
+    .insert({ user_id: ctx.session.userId, category, source, excerpt: excerpt.slice(0, 300) })
+    .then(() => undefined, () => undefined);
+}

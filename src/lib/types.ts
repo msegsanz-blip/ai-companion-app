@@ -2,14 +2,16 @@ export type Character = {
   id: string;
   name: string;
   appearance: string;
-  portraitUrl: string | null;
-  /** Semilla del retrato: se reutiliza en fotos/vídeos para mantener el mismo rostro. */
-  portraitSeed: number | null;
+  /** Imagen principal. Modo Supabase: `/api/media/...`; modo local: data URL. */
+  portraitUrl: string;
+  /** Modo local: firma del servidor que prueba que el retrato lo generó Venice. */
+  portraitToken?: string;
   createdAt: string;
 };
 
 export type MessageRole = "user" | "assistant";
 export type MessageKind = "text" | "image" | "video";
+export type MessageStatus = "ready" | "pending" | "failed";
 
 export type ChatMessage = {
   id: string;
@@ -17,15 +19,23 @@ export type ChatMessage = {
   kind: MessageKind;
   content: string;
   mediaUrl?: string;
+  /** Solo vídeos: "pending" mientras Venice lo genera. */
+  status?: MessageStatus;
+  /** Solo vídeos pendientes: token firmado del trabajo en Venice. */
+  job?: string;
   createdAt: string;
 };
+
+export type CompanionState = {
+  character: Character;
+  messages: ChatMessage[];
+  memory: string[];
+};
+
+export type StorageMode = "supabase" | "local";
 
 export type ModerationResult =
   | { allowed: true }
   | { allowed: false; reason: string; category: ModerationCategory };
 
-export type ModerationCategory =
-  | "minors"
-  | "non_consent"
-  | "real_person"
-  | "illegal";
+export type ModerationCategory = "minors" | "non_consent" | "real_person" | "illegal";

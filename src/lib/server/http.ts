@@ -1,0 +1,79 @@
+import "server-only";
+import { createHash } from "node:crypto";
+import { NextResponse } from "next/server";
+import { hmac } from "@/lib/age/token";
+import { VeniceError } from "@/lib/venice/config";
+import { StoreError } from "@/lib/server/store";
+
+export function errorResponse(e: unknown) {
+  if (e instanceof VeniceError) return NextResponse.json({ error: e.message, code: e.code }, { status: e.status });
+  if (e instanceof StoreError) return NextResponse.json({ error: e.message, code: "storage" }, { status: e.status });
+  console.error(e);
+  return NextResponse.json({ error: "Error inesperado en el servidor.", code: "internal" }, { status: 500 });
+}
+
+export const badRequest = (error: string, status = 400, extra: Record<string, unknown> = {}) =>
+  NextResponse.json({ error, ...extra }, { status });
+
+export async function readJson<T>(request: Request): Promise<T | null> {
+  return (await request.json().catch(() => null)) as T | null;
+}
+
+/* ------------------------------------------------------- Imágenes (data URL) */
+
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+const DATA_URL_RE = /^data:(image\/(?:webp|png|jpeg));base64,([A-Za-z0-9+/=]+)$/;
+
+export type DecodedImage = { mime: string; base64: string; bytes: Uint8Array; dataUrl: string };
+
+export function decodeImageDataUrl(dataUrl: unknown): DecodedImage | null {
+  if (typeof dataUrl !== "string") return null;
+  const m = DATA_URL_RE.exec(dataUrl);
+  if (!m) return null;
+  const bytes = new Uint8Array(Buffer.from(m[2], "base64"));
+  if (!bytes.length || bytes.length > MAX_IMAGE_BYTES) return null;
+  return { mime: m[1], base64: m[2], bytes, dataUrl };
+}
+
+export const toDataUrl = (mime: string, base64: string) => `data:${mime};base64,${base64}`;
+
+/* -------------------------------------------------- Firma de imágenes de Venice */
+
+const sha256 = (data: Uint8Array | string) => createHash("sha256").update(data).digest("hex");
+
+/**
+ * Firma una imagen generada por Venice. Al guardar el personaje o al usarla como
+ * referencia se comprueba la firma: así nadie puede subir la foto de una persona
+ * real haciéndola pasar por el retrato generado.
+ */
+export const signImage = (bytes: Uint8Array, context: string) => hmac(`img:${sha256(bytes)}:${sha256(context)}`);
+
+export async function verifyImageSignature(bytes: Uint8Array, context: string, token: unknown) {
+  return typeof token === "string" && token.length > 0 && (await signImage(bytes, context)) === token;
+}
+
+/** Contexto al que se liga la firma del retrato: nombre + descripción. */
+export const portraitContext = (name: string, appearance: string) => `${name.trim()}\n${appearance.trim()}`;
+
+/* --------------------------------------------------------- Trabajos de vídeo */
+
+export type VideoJob = { queueId: string; model: string; downloadUrl: string | null; messageId: string; issuedAt: number };
+
+export async function signJob(job: VideoJob) {
+  const payload = Buffer.from(JSON.stringify(job)).toString("base64url");
+  return `${payload}.${await hmac(`job:${payload}`)}`;
+}
+
+export async function verifyJob(token: unknown): Promise<VideoJob | null> {
+  if (typeof token !== "string") return null;
+  const [payload, sig] = token.split(".");
+  if (!payload || !sig || (await hmac(`job:${payload}`)) !== sig) return null;
+  try {
+    const job = JSON.parse(Buffer.from(payload, "base64url").toString()) as VideoJob;
+    // Venice conserva los vídeos un tiempo limitado; los enlaces de descarga duran 24 h.
+    if (Date.now() - job.issuedAt > 24 * 60 * 60 * 1000) return null;
+    return job;
+  } catch {
+    return null;
+  }
+}

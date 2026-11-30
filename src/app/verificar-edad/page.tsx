@@ -73,7 +73,7 @@ export default function AgeGatePage() {
           Entrar
         </Button>
         <p className="text-center text-xs text-white/40">
-          Demo: verificación por autodeclaración. En producción se usará un proveedor de verificación de edad
+          Verificación provisional por autodeclaración. Antes del lanzamiento se usará un proveedor de verificación de edad
           certificado.
         </p>
       </form>

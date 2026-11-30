@@ -35,11 +35,3 @@ export function Notice({ tone = "error", children }: { tone?: "error" | "info"; 
   const c = tone === "error" ? "border-rose-400/30 bg-rose-500/10 text-rose-100" : "border-white/10 bg-white/5 text-white/70";
   return <div role={tone === "error" ? "alert" : "status"} className={`rounded-2xl border px-4 py-3 text-sm ${c}`}>{children}</div>;
 }
-
-export function DemoBadge() {
-  return (
-    <span className="rounded-full border border-amber-300/30 bg-amber-300/10 px-2 py-0.5 text-[11px] font-medium uppercase tracking-wide text-amber-200">
-      Demo
-    </span>
-  );
-}

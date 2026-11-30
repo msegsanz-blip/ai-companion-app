@@ -3,7 +3,7 @@ import { AGE_COOKIE, AGE_COOKIE_MAX_AGE, MIN_AGE, ageFromBirthdate, createAgeTok
 
 /**
  * Verificación de edad.
- * DEMO: autodeclaración de fecha de nacimiento + aceptación de términos.
+ * PROVISIONAL: autodeclaración de fecha de nacimiento + aceptación de términos.
  * PRODUCCIÓN: sustituir por un proveedor de verificación (estimación facial,
  * documento de identidad o verificación bancaria) y guardar el resultado en
  * `profiles.age_verified_at` / `profiles.age_verification_method` de Supabase.

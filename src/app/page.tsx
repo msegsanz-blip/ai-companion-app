@@ -2,33 +2,43 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Button, DemoBadge, Notice, Spinner } from "@/components/ui";
-import { demoStore, uid } from "@/lib/demo/store";
+import { Button, Notice, Spinner } from "@/components/ui";
+import { api, ApiError, type CompanionResponse } from "@/lib/client/api";
+import { localStore } from "@/lib/client/local-store";
 import { MAX_APPEARANCE_LENGTH, moderateText } from "@/lib/safety/moderation";
 
-const SUGGESTIONS = [
-  "Mujer de unos 30 años, melena ondulada castaña, ojos verdes, sonrisa cálida, estilo urbano elegante",
-  "Hombre de unos 35 años, barba corta, pelo oscuro despeinado, mirada tranquila, chaqueta de cuero",
-  "Persona adulta andrógina, pelo plateado corto, pecas, gafas redondas, jersey de punto",
-];
+type Portrait = { image: string; token: string; blurred: boolean; for: string };
 
 export default function CreateCharacterPage() {
   const router = useRouter();
   const [name, setName] = useState("");
   const [appearance, setAppearance] = useState("");
-  const [portrait, setPortrait] = useState<string | null>(null);
-  const [seed, setSeed] = useState<number | null>(null);
+  const [portrait, setPortrait] = useState<Portrait | null>(null);
   const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [existing, setExisting] = useState<string | null>(null);
 
   useEffect(() => {
-    const c = demoStore.getCharacter();
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- hidratación desde localStorage
-    if (c) setExisting(c.name);
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await api<CompanionResponse>("/api/companion");
+        const state = res.mode === "local" ? await localStore.load() : res.state;
+        if (!cancelled && state) setExisting(state.character.name);
+      } catch {
+        /* sin personaje previo */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const canGenerate = name.trim().length > 0 && appearance.trim().length >= 10;
+  const key = `${name.trim()}\n${appearance.trim()}`;
+  // La firma del retrato está ligada al nombre y la descripción con que se generó.
+  const stale = portrait !== null && portrait.for !== key;
 
   async function generate() {
     setError(null);
@@ -36,34 +46,37 @@ export default function CreateCharacterPage() {
     if (!mod.allowed) return setError(mod.reason);
     setLoading(true);
     try {
-      const res = await fetch("/api/venice/image", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, appearance }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "No se pudo generar el retrato.");
-      setPortrait(data.url);
-      setSeed(data.seed);
+      const res = await api<Omit<Portrait, "for">>("/api/companion/portrait", { body: { name, appearance } });
+      setPortrait({ ...res, for: key });
     } catch (e) {
-      setError((e as Error).message);
+      setError(e instanceof ApiError ? e.message : "No se pudo generar el retrato.");
     } finally {
       setLoading(false);
     }
   }
 
-  function startChat() {
+  async function startChat() {
     if (!portrait) return;
-    demoStore.reset();
-    demoStore.saveCharacter({
-      id: uid(),
-      name: name.trim(),
-      appearance: appearance.trim(),
-      portraitUrl: portrait,
-      portraitSeed: seed,
-      createdAt: new Date().toISOString(),
-    });
-    router.push("/chat");
+    setError(null);
+    setSaving(true);
+    try {
+      const body = { name: name.trim(), appearance: appearance.trim(), portrait: portrait.image, token: portrait.token };
+      const res = await api<CompanionResponse>("/api/companion", { body });
+      if (res.mode === "local") {
+        await localStore.saveCharacter({
+          id: crypto.randomUUID(),
+          name: body.name,
+          appearance: body.appearance,
+          portraitUrl: portrait.image,
+          portraitToken: portrait.token,
+          createdAt: new Date().toISOString(),
+        });
+      }
+      router.push("/chat");
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "No se pudo guardar el personaje.");
+      setSaving(false);
+    }
   }
 
   return (
@@ -71,7 +84,6 @@ export default function CreateCharacterPage() {
       <header className="mb-6 flex items-center justify-between">
         <div className="flex items-center gap-2">
           <span className="font-display text-2xl font-semibold tracking-tight">Alma</span>
-          <DemoBadge />
         </div>
         {existing && (
           <button onClick={() => router.push("/chat")} className="text-sm text-rose-300 hover:text-rose-200">
@@ -89,9 +101,9 @@ export default function CreateCharacterPage() {
       <div className="relative mx-auto mt-6 aspect-[4/5] w-full max-w-[280px] overflow-hidden rounded-[28px] border border-white/10 bg-white/[.04] shadow-2xl shadow-black/40">
         {portrait ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={portrait} alt={`Retrato de ${name}`} className="h-full w-full object-cover" />
+          <img src={portrait.image} alt={`Retrato de ${name}`} className="h-full w-full object-cover" />
         ) : (
-          <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center text-white/40">
+          <div className={`flex h-full flex-col items-center justify-center gap-2 p-6 text-center text-white/40 ${loading ? "invisible" : ""}`}>
             <svg viewBox="0 0 24 24" className="h-10 w-10" fill="none" stroke="currentColor" strokeWidth="1.5">
               <path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 9a7 7 0 0 1 14 0" strokeLinecap="round" />
             </svg>
@@ -102,6 +114,7 @@ export default function CreateCharacterPage() {
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/60 backdrop-blur-sm">
             <Spinner className="h-7 w-7 text-rose-300" />
             <span className="text-sm text-white/80">Generando retrato…</span>
+            <span className="text-xs text-white/50">Puede tardar hasta un minuto</span>
           </div>
         )}
         {portrait && !loading && (
@@ -141,34 +154,26 @@ export default function CreateCharacterPage() {
           />
         </label>
 
-        {!appearance && (
-          <div className="-mt-1 flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none]">
-            {SUGGESTIONS.map((s) => (
-              <button
-                key={s}
-                onClick={() => setAppearance(s)}
-                className="shrink-0 rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-xs text-white/70 hover:bg-white/10"
-              >
-                {s.split(",")[0]}…
-              </button>
-            ))}
-          </div>
-        )}
-
         <p className="text-xs leading-relaxed text-white/40">
           Solo personajes ficticios y adultos. No se permiten menores, personas reales ni contenido no consentido.
         </p>
 
+        {portrait?.blurred && (
+          <Notice tone="info">Venice ha difuminado la imagen por su filtro de contenido adulto. Prueba a regenerarla.</Notice>
+        )}
+        {portrait && stale && (
+          <Notice tone="info">Has cambiado el nombre o la descripción: regenera el retrato para continuar.</Notice>
+        )}
         {error && <Notice>{error}</Notice>}
       </div>
 
       <div className="mt-auto space-y-3 pt-6">
         {portrait ? (
           <>
-            <Button className="w-full" onClick={startChat}>
+            <Button className="w-full" onClick={startChat} loading={saving} disabled={loading || stale}>
               Empezar a conversar
             </Button>
-            <Button variant="soft" className="w-full" onClick={generate} loading={loading}>
+            <Button variant="soft" className="w-full" onClick={generate} loading={loading} disabled={saving || !canGenerate}>
               ↻ Regenerar retrato
             </Button>
           </>
