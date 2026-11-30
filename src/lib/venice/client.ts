@@ -91,7 +91,9 @@ export async function chatCompletion(opts: {
     venice_parameters: {
       include_venice_system_prompt: false,
       strip_thinking_response: true,
-      enable_web_search: false,
+      // Respuestas directas: en modelos con razonamiento, sin fase de "thinking" (más rápido y barato).
+      disable_thinking: true,
+      enable_web_search: "off",
     },
   });
   const data = (await res.json()) as { choices?: { message?: { content?: string | null } }[] };
@@ -167,21 +169,28 @@ export async function queueVideo(opts: { imageDataUrl: string; prompt: string })
 
 export type VideoStatus =
   | { status: "processing"; progress: number | null }
-  | { status: "completed"; bytes: Uint8Array<ArrayBuffer>; mime: string };
+  | { status: "completed"; stream: ReadableStream<Uint8Array>; mime: string };
+
+/** Lee entero un vídeo terminado (para subirlo a Supabase Storage). */
+export async function readAll(stream: ReadableStream<Uint8Array>) {
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
 
 export async function retrieveVideo(opts: { queueId: string; model: string; downloadUrl: string | null }): Promise<VideoStatus> {
   const res = await veniceFetch("/video/retrieve", { model: opts.model, queue_id: opts.queueId });
   const type = res.headers.get("content-type") ?? "";
 
   if (type.startsWith("video/")) {
-    return { status: "completed", bytes: new Uint8Array(await res.arrayBuffer()), mime: type.split(";")[0] };
+    if (!res.body) throw new VeniceError("Venice devolvió un vídeo vacío.", 502, "upstream");
+    return { status: "completed", stream: res.body, mime: type.split(";")[0] };
   }
 
   const data = (await res.json()) as { status?: string; average_execution_time?: number; execution_duration?: number };
   if (data.status === "COMPLETED" && opts.downloadUrl) {
     const file = await fetch(opts.downloadUrl, { cache: "no-store" });
     if (!file.ok) throw new VeniceError("No se pudo descargar el vídeo generado.", 502, "upstream");
-    return { status: "completed", bytes: new Uint8Array(await file.arrayBuffer()), mime: "video/mp4" };
+    if (!file.body) throw new VeniceError("No se pudo descargar el vídeo generado.", 502, "upstream");
+    return { status: "completed", stream: file.body, mime: "video/mp4" };
   }
   const progress =
     data.average_execution_time && data.execution_duration

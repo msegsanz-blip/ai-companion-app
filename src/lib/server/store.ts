@@ -124,6 +124,17 @@ export async function uploadMedia(session: Session, path: string, bytes: Uint8Ar
   return path;
 }
 
+/**
+ * URL firmada y temporal de Supabase Storage: el navegador descarga el archivo
+ * directamente, sin pasar por la función (evita el límite de ~4,5 MB de Vercel).
+ */
+export async function signedMediaUrl(session: Session, path: string, expiresIn = 3600) {
+  if (!path.startsWith(`${session.userId}/`)) throw new StoreError("No autorizado.", 403);
+  const { data, error } = await session.supabase.storage.from(MEDIA_BUCKET).createSignedUrl(path, expiresIn);
+  if (error || !data) throw new StoreError("Archivo no encontrado.", 404);
+  return data.signedUrl;
+}
+
 export async function downloadMedia(session: Session, path: string) {
   if (!path.startsWith(`${session.userId}/`)) throw new StoreError("No autorizado.", 403);
   const { data, error } = await session.supabase.storage.from(MEDIA_BUCKET).download(path);

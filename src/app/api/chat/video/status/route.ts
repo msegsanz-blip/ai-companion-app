@@ -1,5 +1,5 @@
-import { NextResponse } from "next/server";
-import { completeVideo, retrieveVideo } from "@/lib/venice/client";
+import { after, NextResponse } from "next/server";
+import { completeVideo, readAll, retrieveVideo } from "@/lib/venice/client";
 import { VeniceError } from "@/lib/venice/config";
 import { badRequest, errorResponse, readJson, verifyJob } from "@/lib/server/http";
 import { getSession, isSupabaseConfigured, saveMediaForCharacter, getConversation, updateVideoMessage } from "@/lib/server/store";
@@ -10,7 +10,8 @@ export const maxDuration = 120;
  * Consulta el estado de un vídeo en Venice.
  * - En proceso → JSON { status: "processing", progress }.
  * - Terminado, modo Supabase → se guarda en Storage y se devuelve el mensaje actualizado.
- * - Terminado, modo local → se devuelve el MP4 directamente (el navegador lo guarda en IndexedDB).
+ * - Terminado, modo local → se reenvía el MP4 en streaming (sin cargarlo entero en memoria
+ *   ni chocar con el límite de tamaño de respuesta de Vercel); el navegador lo guarda en IndexedDB.
  */
 export async function POST(request: Request) {
   const body = await readJson<{ job?: string }>(request);
@@ -42,14 +43,15 @@ export async function POST(request: Request) {
       const session = await getSession();
       const conv = await getConversation(session);
       if (!conv) return badRequest("Conversación no encontrada.", 404);
-      const mediaPath = await saveMediaForCharacter(session, conv.character.id, result.bytes, result.mime);
+      const mediaPath = await saveMediaForCharacter(session, conv.character.id, await readAll(result.stream), result.mime);
       const message = await updateVideoMessage(session, job.messageId, { status: "ready", mediaPath });
       await completeVideo(job);
       return NextResponse.json({ status: "completed", message });
     }
 
-    await completeVideo(job);
-    return new Response(result.bytes, {
+    // Se borra de Venice solo cuando el navegador ha terminado de recibirlo.
+    after(() => completeVideo(job));
+    return new Response(result.stream, {
       headers: { "Content-Type": result.mime, "Cache-Control": "no-store", "X-Video-Status": "completed" },
     });
   } catch (e) {

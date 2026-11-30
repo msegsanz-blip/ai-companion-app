@@ -28,6 +28,10 @@ Abre <http://localhost:3000>. La cuenta de Venice necesita saldo: si no lo tiene
 Sin Supabase, cada navegador guarda sus datos en IndexedDB: funciona, pero no se sincroniza entre dispositivos
 y se pierde si el usuario borra los datos del navegador.
 
+`VENICE_SAFE_MODE=true` (el valor por defecto) hace que Venice difumine por completo las imágenes que clasifica
+como contenido adulto, por ejemplo una foto en lencería. Con `false` se reciben sin difuminar. Los controles de
+menores, consentimiento y personas reales siguen activos en ambos casos.
+
 ### Configurar Supabase
 
 1. Crea un proyecto y ejecuta, en orden, `supabase/migrations/0001_init.sql` y `0002_venice_media.sql` (en el
@@ -38,13 +42,18 @@ y se pierde si el usuario borra los datos del navegador.
 
 ## Cómo funciona
 
-| Función | Endpoint de Venice | Modelo por defecto |
-| --- | --- | --- |
-| Retrato del personaje | `POST /image/generate` | `seedream-v4` (fotorrealista) |
-| Chat | `POST /chat/completions` | `venice-uncensored-role-play` (128k de contexto) |
-| Fotos en el chat (mismo personaje) | `POST /image/edit`, con el retrato como **imagen de referencia** | `seedream-v4-edit` |
-| Vídeos en el chat | `POST /video/queue` y `/video/retrieve`, con el retrato como **primer fotograma** | `wan-2-7-image-to-video` (5 s, 720p) |
-| Moderación y memoria | `POST /chat/completions` con JSON Schema (y visión para las imágenes) | `venice-uncensored-1-2` |
+| Función | Endpoint de Venice | Modelo por defecto | Coste aproximado |
+| --- | --- | --- | --- |
+| Retrato del personaje | `POST /image/generate` | `seedream-v5-5` (fotorrealista, 1K) | 0,026 $ por imagen |
+| Chat | `POST /chat/completions` | `gemma-4-uncensored` | ~0,0001 $ por mensaje |
+| Fotos en el chat (mismo personaje) | `POST /image/edit`, con el retrato como **imagen de referencia** | `seedream-v5-5-edit` | 0,026 $ por foto |
+| Vídeos en el chat | `POST /video/queue` y `/video/retrieve`, con el retrato como **primer fotograma** | `wan-2.6-flash-image-to-video` (5 s, 720p, con audio) | 0,28 $ por vídeo |
+| Moderación y memoria | `POST /chat/completions` con JSON Schema (y visión para las imágenes) | `qwen3-6-35b-a3b` | < 0,001 $ por comprobación |
+
+Elegidos tras pruebas reales (noviembre 2026):
+- `seedream-v5-5` da retratos más naturales que `seedream-v4`, a mitad de precio.
+- `gemma-4-uncensored` responde de forma breve y natural y se negó a interpretar a un menor; `deepseek-v4-1-flash` no lo hizo.
+- Para el control de edad por visión, `venice-uncensored-1-2` marcaba como posible menor a una mujer claramente adulta en el 100 % de los intentos; `qwen3-6-35b-a3b` la clasificó bien y acertó en una batería de 10 casos de texto (4 permitidos y 6 prohibidos).
 
 - **Creación:** el retrato se puede regenerar las veces que haga falta. Al pulsar «Empezar a conversar» se guarda
   el elegido como imagen principal (en Supabase Storage o en IndexedDB).
@@ -52,7 +61,7 @@ y se pierde si el usuario borra los datos del navegador.
   La memoria es una lista de datos sobre el usuario que el modelo actualiza cada 4 mensajes.
 - **Identidad visual:** las fotos y los vídeos no dependen solo del prompt. Siempre parten del retrato guardado,
   enviado como imagen de referencia o como primer fotograma.
-- **Vídeo:** Venice lo procesa en cola (normalmente unos minutos). El chat muestra «Generando vídeo…», consulta
+- **Vídeo:** Venice lo procesa en cola (en las pruebas, unos 35 segundos). El chat muestra «Generando vídeo…», consulta
   el estado cada 6 segundos y sigue consultándolo aunque se recargue la página.
 - **Errores:** si falta la clave, no hay saldo, el modelo no está disponible o Venice rechaza el contenido, la app
   muestra un mensaje claro y no inventa ninguna respuesta.
@@ -90,7 +99,7 @@ src/
   app/api/chat/                    Mensaje de texto (+ memoria)
   app/api/chat/photo/              Foto con imagen de referencia
   app/api/chat/video/ (+ status/)  Vídeo en cola y consulta del estado
-  app/api/media/[...path]/         Sirve archivos privados de Supabase Storage al propietario
+  app/api/media/[...path]/         Comprueba que el archivo es del usuario y redirige a una URL firmada de Supabase
   lib/venice/                      Cliente y configuración de Venice (solo servidor)
   lib/safety/                      Reglas locales y moderación con IA
   lib/server/                      Persistencia en Supabase, contexto de las peticiones y firmas
