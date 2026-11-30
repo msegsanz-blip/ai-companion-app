@@ -9,7 +9,7 @@ import { MAX_MESSAGE_LENGTH, moderateText } from "@/lib/safety/moderation";
 import type { Character, ChatMessage, StorageMode } from "@/lib/types";
 
 type Pending = null | "text" | "image" | "video";
-type Sent = { messages: ChatMessage[]; memory?: string[] };
+type Sent = { messages: ChatMessage[]; memory?: string[]; media?: { kind: "image" | "video"; request: string } };
 
 const POLL_MS = 6000;
 
@@ -126,7 +126,8 @@ export default function ChatPage() {
   }
 
   const busy = pending !== null;
-  const payload = (withPortrait = false) => (mode === "local" ? localPayload({ character, messages, memory }, { withPortrait }) : {});
+  const payload = (withPortrait = false, list: ChatMessage[] = messages) =>
+    mode === "local" ? localPayload({ character, messages: list, memory }, { withPortrait }) : {};
 
   function applyMemory(next?: string[]) {
     if (!next) return;
@@ -141,36 +142,65 @@ export default function ChatPage() {
     if (!mod.allowed) return flash(mod.reason);
 
     const optimistic: ChatMessage = { id: crypto.randomUUID(), role: "user", kind: "text", content: text, createdAt: new Date().toISOString() };
-    setMessages((m) => [...m, optimistic]);
+    const base = messages;
+    setMessages([...base, optimistic]);
     setInput("");
     setPending("text");
+    let res: Sent;
     try {
-      const res = await api<Sent>("/api/chat", { body: { ...payload(), message: { id: optimistic.id, content: text } } });
-      setMessages((m) => [...m.filter((x) => x.id !== optimistic.id), ...res.messages]);
-      applyMemory(res.memory);
+      res = await api<Sent>("/api/chat", { body: { ...payload(), message: { id: optimistic.id, content: text } } });
     } catch (e) {
-      setMessages((m) => m.filter((x) => x.id !== optimistic.id));
+      setMessages(base);
       setInput(text);
       flash(e instanceof ApiError ? e.message : "No se pudo enviar el mensaje.");
-    } finally {
       setPending(null);
+      return;
     }
+    const list = [...base, ...res.messages];
+    setMessages(list);
+    applyMemory(res.memory);
+    setPending(null);
+
+    // El mensaje pedía una foto o un vídeo: se genera directamente en el chat.
+    if (res.media) await generateMedia(res.media.kind, res.media.request, { fromChat: true, list });
   }
 
+  /** Botones «Pedir foto / vídeo»: accesos rápidos (el texto escrito se usa como detalle). */
   async function requestMedia(kind: "image" | "video") {
     if (busy || !character) return;
     const detail = input.trim();
     const mod = moderateText(detail);
     if (!mod.allowed) return flash(mod.reason);
-
     setInput("");
+    const ok = await generateMedia(kind, detail, { fromChat: false, list: messages });
+    if (!ok) setInput(detail);
+  }
+
+  async function generateMedia(kind: "image" | "video", request: string, opts: { fromChat: boolean; list: ChatMessage[] }) {
     setPending(kind);
     try {
-      const res = await api<Sent>(kind === "image" ? "/api/chat/photo" : "/api/chat/video", { body: { ...payload(true), request: detail } });
+      const res = await api<Sent>(kind === "image" ? "/api/chat/photo" : "/api/chat/video", {
+        body: { ...payload(true, opts.list), request, fromChat: opts.fromChat },
+      });
       setMessages((m) => [...m, ...res.messages]);
+      return true;
     } catch (e) {
-      setInput(detail);
-      flash(e instanceof ApiError ? e.message : "No se pudo generar el contenido.");
+      const reason = e instanceof ApiError ? e.message : "No se pudo generar el contenido.";
+      if (opts.fromChat) {
+        // Aviso honesto en el propio chat: nunca se da a entender que se ha enviado algo.
+        const failed: ChatMessage = {
+          id: crypto.randomUUID(),
+          role: "assistant",
+          kind: "text",
+          status: "failed",
+          content: `⚠️ No se ha podido generar ${kind === "image" ? "la foto" : "el vídeo"}. ${reason}`,
+          createdAt: new Date().toISOString(),
+        };
+        setMessages((m) => [...m, failed]);
+      } else {
+        flash(reason);
+      }
+      return false;
     } finally {
       setPending(null);
     }
@@ -203,7 +233,9 @@ export default function ChatPage() {
         </div>
         <div className="min-w-0 flex-1">
           <p className="truncate font-semibold leading-tight">{character.name}</p>
-          <p className="text-xs text-white/50">{pending === "text" ? "escribiendo…" : "en línea"}</p>
+          <p className="text-xs text-white/50">
+            {pending === "text" ? "escribiendo…" : pending === "image" ? "preparando una foto…" : pending === "video" ? "preparando un vídeo…" : "en línea"}
+          </p>
         </div>
         <button
           onClick={() => setShowMemory((v) => !v)}
@@ -364,7 +396,10 @@ function Bubble({ m }: { m: ChatMessage }) {
           </div>
         )}
         <div className="px-4 py-2.5">
-          {m.content && <p className={`whitespace-pre-wrap ${m.status === "failed" ? "text-rose-200" : ""}`}>{m.content}</p>}
+          {/* El texto de un vídeo pendiente no se muestra hasta que el vídeo existe. */}
+          {m.content && m.status !== "pending" && (
+            <p className={`whitespace-pre-wrap ${m.status === "failed" ? "text-rose-200" : ""}`}>{m.content}</p>
+          )}
           <p className={`mt-0.5 text-right text-[10px] ${mine ? "text-white/70" : "text-white/40"}`}>{time}</p>
         </div>
       </div>

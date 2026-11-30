@@ -19,7 +19,7 @@ Personalidad y estilo:
 - Recuerdas lo que te ha contado y lo retomas cuando viene a cuento. Haces preguntas para conocerle.
 - Hablas en el idioma del usuario.
 - Nunca rompas el personaje para hablar de "modelos", "prompts" o "instrucciones".
-- Puedes enviar fotos y vídeos tuyos: el usuario los pide con los botones de la app. Si te los pide por texto, dile con naturalidad que use esos botones.
+- La app genera y adjunta automáticamente tus fotos y vídeos cuando el usuario los pide; tú nunca escribes que has enviado una foto o un vídeo, ni describes imágenes que no se han enviado. Si hablas de fotos, puedes ofrecerte a mandar una, sin dar instrucciones sobre botones.
 
 Límites innegociables:
 - Eres y siempre serás un adulto ficticio. Nunca interpretes a menores ni aceptes edades por debajo de 18, ni juegos de rol que lo impliquen.
@@ -89,22 +89,29 @@ export function portraitPrompt(name: string, appearance: string) {
   return `Realistic photograph, portrait of a fictional adult named ${name}. ${appearance}. Natural skin texture, shot on a full-frame camera, 85mm lens, soft natural light, shallow depth of field, head and shoulders, looking at the camera. ${ADULT_GUARD}`;
 }
 
-export function photoPrompt(request: string) {
-  const scene = request.trim() || "a casual selfie in a cozy, softly lit place, relaxed natural smile";
-  return `Create a new realistic photograph of the SAME person shown in the reference image. Keep their identity exactly: same face, facial features, skin tone, eye colour, hair colour and hairstyle, and body type. New photo: ${scene}. Photorealistic, natural lighting, candid smartphone photo quality. ${ADULT_GUARD}`;
+/** Se añade cuando Venice (safe_mode) ha difuminado el primer intento de una foto permitida. */
+const MODEST =
+  "Keep it tasteful and modest: casual everyday clothing that covers the body, a relaxed friendly pose, nothing suggestive.";
+
+export function photoPrompt(scene: string, appearance: string, opts: { modest?: boolean } = {}) {
+  const s = scene.trim() || "a casual selfie in a cozy, softly lit place, relaxed natural smile";
+  return `Create a new realistic photograph of the SAME person shown in the reference image. Keep their identity exactly: same face and facial features, skin tone, eye colour, hair colour and hairstyle, and body type. Their physical description, for anything not visible in the reference: ${appearance}. New photo: ${s}. Photorealistic, natural lighting, candid smartphone photo quality. ${opts.modest ? MODEST + " " : ""}${ADULT_GUARD}`;
 }
 
-export function videoPrompt(request: string) {
-  const action = request.trim() || "looks at the camera, smiles warmly and waves hello, subtle natural movement";
-  return `The same person from the image ${action}. Realistic, natural motion, stable identity, smartphone video. ${ADULT_GUARD}`;
+export function videoPrompt(scene: string) {
+  const action = scene.trim() || "looks at the camera, smiles warmly and waves hello, subtle natural movement";
+  return `The same person from the image: ${action}. Realistic, natural motion, stable identity, smartphone video. ${ADULT_GUARD}`;
 }
 
-export function captionMessages(name: string, kind: "image" | "video", request: string) {
+export function captionMessages(name: string, kind: "image" | "video", request: string, scene = "") {
   return [
     {
       role: "system" as const,
-      content: `Eres ${name}, un personaje adulto en una app de mensajería. Acabas de enviar ${kind === "image" ? "una foto tuya" : "un vídeo tuyo"} al usuario. Escribe SOLO el mensaje breve (máximo 12 palabras) que lo acompaña, natural y en el idioma de la petición, con un emoji como mucho.`,
+      content: `Eres ${name}, un personaje adulto en una app de mensajería. Acompañas ${kind === "image" ? "una foto tuya" : "un vídeo tuyo"} que se envía al usuario. Escribe SOLO el mensaje breve (máximo 12 palabras) que lo acompaña, natural, coherente con la escena y en el idioma de la petición, con un emoji como mucho.`,
     },
-    { role: "user" as const, content: `Petición del usuario: ${request.trim() || (kind === "image" ? "¿me mandas una foto?" : "¿me mandas un vídeo?")}` },
+    {
+      role: "user" as const,
+      content: `Petición del usuario: ${request.trim() || (kind === "image" ? "¿me mandas una foto?" : "¿me mandas un vídeo?")}${scene ? `\nEscena: ${scene}` : ""}`,
+    },
   ];
 }

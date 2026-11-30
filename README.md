@@ -59,9 +59,20 @@ Elegidos tras pruebas reales (noviembre 2026):
   el elegido como imagen principal (en Supabase Storage o en IndexedDB).
 - **Chat:** cada respuesta tiene en cuenta la personalidad, los últimos 40 mensajes y la memoria a largo plazo.
   La memoria es una lista de datos sobre el usuario que el modelo actualiza cada 4 mensajes.
+- **Fotos y vídeos desde el chat:** si un mensaje pide una foto o un vídeo («¿me mandas una foto de cómo
+  estás?», «grábate un vídeo saludándome»), la app lo detecta y lo genera directamente en la conversación.
+  - La detección tiene dos pasos: un filtro de palabras sin coste y, solo si hace falta, el modelo de moderación.
+  - La escena se compone a partir de la petición, los últimos mensajes y la descripción original del personaje.
+  - Los botones «Pedir foto» y «Pedir vídeo» siguen funcionando como accesos rápidos.
+  - Todas las vías pasan por las mismas rutas y la misma moderación.
+- **Si algo falla, no se finge:** si la generación falla o se rechaza, aparece un aviso en el chat («No se ha podido
+  generar la foto…») y el personaje nunca afirma haber enviado algo que no existe.
+- **Fotos difuminadas por Venice:** con `VENICE_SAFE_MODE=true`, Venice difumina las fotos que su clasificador
+  considera para adultos (por ejemplo, en bañador). La app reintenta una vez con una versión más recatada; si
+  sigue difuminada, no la muestra y explica el motivo.
 - **Identidad visual:** las fotos y los vídeos no dependen solo del prompt. Siempre parten del retrato guardado,
   enviado como imagen de referencia o como primer fotograma.
-- **Vídeo:** Venice lo procesa en cola (en las pruebas, unos 35 segundos). El chat muestra «Generando vídeo…», consulta
+- **Vídeo:** Venice lo procesa en cola. En las pruebas tardó entre 35 segundos y 4 minutos, según la carga de Venice. El chat muestra «Generando vídeo…», consulta
   el estado cada 6 segundos y sigue consultándolo aunque se recargue la página.
 - **Errores:** si falta la clave, no hay saldo, el modelo no está disponible o Venice rechaza el contenido, la app
   muestra un mensaje claro y no inventa ninguna respuesta.
@@ -99,11 +110,13 @@ src/
   app/api/chat/                    Mensaje de texto (+ memoria)
   app/api/chat/photo/              Foto con imagen de referencia
   app/api/chat/video/ (+ status/)  Vídeo en cola y consulta del estado
+  app/api/status/                  Diagnóstico: modelos, safe mode y almacenamiento en uso (nunca la clave)
   app/api/media/[...path]/         Comprueba que el archivo es del usuario y redirige a una URL firmada de Supabase
   lib/venice/                      Cliente y configuración de Venice (solo servidor)
   lib/safety/                      Reglas locales y moderación con IA
   lib/server/                      Persistencia en Supabase, contexto de las peticiones y firmas
   lib/client/                      Llamadas a la API e IndexedDB (modo local)
   lib/persona.ts                   Personalidad, memoria y prompts
+  lib/media-intent.ts              Detección de peticiones de foto o vídeo en el chat y composición de la escena
 supabase/migrations/               Esquema, RLS y bucket de Storage
 ```

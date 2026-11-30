@@ -10,6 +10,7 @@ import {
   toVeniceMessages,
 } from "@/lib/persona";
 import { MAX_MESSAGE_LENGTH, moderateText } from "@/lib/safety/moderation";
+import { detectMediaIntent, mightRequestMedia } from "@/lib/media-intent";
 import { logModeration, resolveChatContext, type LocalPayload } from "@/lib/server/context";
 import { badRequest, errorResponse, readJson } from "@/lib/server/http";
 import { insertMessages, saveMemory } from "@/lib/server/store";
@@ -42,6 +43,19 @@ export async function POST(request: Request) {
       createdAt: new Date(now).toISOString(),
     };
     const history = [...ctx.history, userMsg];
+
+    // ¿Pide una foto o un vídeo? Entonces no se responde con texto: el navegador
+    // muestra el indicador y genera el contenido por la misma ruta (y moderación) que los botones.
+    if (mightRequestMedia(text)) {
+      const kind = await detectMediaIntent(ctx.character, ctx.history, text);
+      if (kind) {
+        const saved =
+          ctx.mode === "supabase" && ctx.session && ctx.conversation
+            ? await insertMessages(ctx.session, ctx.conversation.id, [userMsg])
+            : [userMsg];
+        return NextResponse.json({ messages: saved, media: { kind, request: text } });
+      }
+    }
 
     const raw = await chatCompletion({ messages: toVeniceMessages(buildSystemPrompt(ctx.character, ctx.memory), history) });
     const out = moderateText(raw);
