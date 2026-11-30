@@ -67,9 +67,20 @@ Elegidos tras pruebas reales (noviembre 2026):
   - Todas las vías pasan por las mismas rutas y la misma moderación.
 - **Si algo falla, no se finge:** si la generación falla o se rechaza, aparece un aviso en el chat («No se ha podido
   generar la foto…») y el personaje nunca afirma haber enviado algo que no existe.
-- **Fotos difuminadas por Venice:** con `VENICE_SAFE_MODE=true`, Venice difumina las fotos que su clasificador
-  considera para adultos (por ejemplo, en bañador). La app reintenta una vez con una versión más recatada; si
-  sigue difuminada, no la muestra y explica el motivo.
+- **Peticiones encadenadas:** «ahora con otro vestido», «otra de cuerpo entero», «ahora de perfil» o «una más»
+  se interpretan con el contexto. Se parte de la escena de la foto anterior (guardada con cada foto) y solo
+  cambia lo que pide el usuario.
+- **Nunca se sustituye la escena pedida:** no hay reintentos automáticos con otra ropa u otro lugar. Si Venice
+  difumina la foto (`VENICE_SAFE_MODE=true`) o la rechaza, no se envía nada: se explica el motivo y se ofrece
+  una alternativa permitida, que el usuario puede aceptar con «vale».
+- **Nunca se simulan envíos:** el historial que recibe el modelo de chat no contiene marcadores de medios. Una
+  guarda revisa cada respuesta (`[Foto]`, `*te envía una foto*`, «te mando la foto»…):
+  - si el usuario pedía una foto, se genera de verdad;
+  - si no, la respuesta se rehace sin el envío simulado.
+- **Fallos localizados por fase:** cada fallo se muestra como «Aviso de la app» con la fase (detección,
+  composición, moderación, generación en Venice, filtro de Venice, control de edad o almacenamiento) y una
+  referencia que también aparece en los logs (`{"event":"media",…}`). Los logs no guardan contenido; solo con
+  `MEDIA_DEBUG=1`, para diagnóstico local y nunca en Vercel, se registran las escenas.
 - **Identidad visual:** las fotos y los vídeos no dependen solo del prompt. Siempre parten del retrato guardado,
   enviado como imagen de referencia o como primer fotograma.
 - **Vídeo:** Venice lo procesa en cola. En las pruebas tardó entre 35 segundos y 4 minutos, según la carga de Venice. El chat muestra «Generando vídeo…», consulta

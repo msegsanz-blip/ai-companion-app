@@ -185,20 +185,23 @@ export default function ChatPage() {
       setMessages((m) => [...m, ...res.messages]);
       return true;
     } catch (e) {
+      const data = e instanceof ApiError ? e.data : {};
       const reason = e instanceof ApiError ? e.message : "No se pudo generar el contenido.";
+      const text = typeof data.message === "string" ? data.message : `⚠️ No se ha podido generar ${kind === "image" ? "la foto" : "el vídeo"}. ${reason}`;
       if (opts.fromChat) {
-        // Aviso honesto en el propio chat: nunca se da a entender que se ha enviado algo.
-        const failed: ChatMessage = {
+        // Aviso honesto en el propio chat (lo crea el servidor con la fase del fallo):
+        // nunca se da a entender que se ha enviado algo.
+        const failed: ChatMessage = (data.notice as ChatMessage | undefined) ?? {
           id: crypto.randomUUID(),
           role: "assistant",
           kind: "text",
           status: "failed",
-          content: `⚠️ No se ha podido generar ${kind === "image" ? "la foto" : "el vídeo"}. ${reason}`,
+          content: text,
           createdAt: new Date().toISOString(),
         };
         setMessages((m) => [...m, failed]);
       } else {
-        flash(reason);
+        flash(text);
       }
       return false;
     } finally {
@@ -370,9 +373,35 @@ function Chip(props: React.ButtonHTMLAttributes<HTMLButtonElement>) {
   );
 }
 
+const STAGE_LABEL: Record<string, string> = {
+  context: "contexto",
+  detection: "detección",
+  composition: "composición de la escena",
+  moderation: "moderación",
+  generation: "generación en Venice",
+  provider_filter: "filtro de Venice",
+  age_check: "control de edad",
+  storage: "almacenamiento",
+};
+
 function Bubble({ m }: { m: ChatMessage }) {
   const mine = m.role === "user";
   const time = new Date(m.createdAt).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
+
+  // Aviso de la app (no es un mensaje del personaje): una foto/vídeo no se pudo generar.
+  if (m.role === "assistant" && m.kind === "text" && m.status === "failed") {
+    return (
+      <div className="flex animate-rise justify-center px-2" role="status">
+        <div className="max-w-[90%] rounded-2xl border border-amber-300/25 bg-amber-300/[.07] px-4 py-2.5 text-[13px] leading-relaxed text-amber-50/90">
+          <p className="whitespace-pre-wrap">{m.content}</p>
+          <p className="mt-1 text-[10px] text-amber-100/50">
+            Aviso de la app{m.notice ? ` · fase: ${STAGE_LABEL[m.notice.stage] ?? m.notice.stage} · ref ${m.notice.ref}` : ""} · {time}
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className={`flex animate-rise ${mine ? "justify-end" : "justify-start"}`}>
       <div

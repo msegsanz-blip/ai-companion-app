@@ -63,6 +63,8 @@ type MessageRow = {
   media_path: string | null;
   status: ChatMessage["status"] | null;
   job: string | null;
+  scene: string | null;
+  notice: ChatMessage["notice"] | null;
   created_at: string;
 };
 
@@ -82,6 +84,8 @@ const toMessage = (r: MessageRow): ChatMessage => ({
   mediaUrl: r.media_path ? mediaUrl(r.media_path) : undefined,
   status: r.status ?? "ready",
   job: r.job ?? undefined,
+  scene: r.scene ?? undefined,
+  notice: r.notice ?? undefined,
   createdAt: r.created_at,
 });
 
@@ -104,7 +108,7 @@ export async function getConversation({ supabase, userId }: Session): Promise<Co
 export async function getMessages(session: Session, conversationId: string, limit = 200): Promise<ChatMessage[]> {
   const { data, error } = await session.supabase
     .from("messages")
-    .select("id, role, kind, content, media_path, status, job, created_at")
+    .select("id, role, kind, content, media_path, status, job, scene, notice, created_at")
     .eq("conversation_id", conversationId)
     .order("created_at", { ascending: false })
     .limit(limit);
@@ -192,12 +196,14 @@ export async function insertMessages(
     media_path: m.mediaPath ?? null,
     status: m.status ?? "ready",
     job: m.job ?? null,
+    scene: m.scene ?? null,
+    notice: m.notice ?? null,
     created_at: m.createdAt,
   }));
   const { data, error } = await session.supabase
     .from("messages")
     .insert(rows)
-    .select("id, role, kind, content, media_path, status, job, created_at");
+    .select("id, role, kind, content, media_path, status, job, scene, notice, created_at");
   if (error) fail("guardar mensajes", error);
   await session.supabase.from("conversations").update({ updated_at: new Date().toISOString() }).eq("id", conversationId);
   return (data as MessageRow[]).map(toMessage);
@@ -212,7 +218,7 @@ export async function updateVideoMessage(
     .from("messages")
     .update({ status: patch.status, media_path: patch.mediaPath ?? null, job: null, ...(patch.content ? { content: patch.content } : {}) })
     .eq("id", messageId)
-    .select("id, role, kind, content, media_path, status, job, created_at")
+    .select("id, role, kind, content, media_path, status, job, scene, notice, created_at")
     .single();
   if (error) fail("actualizar vídeo", error);
   return toMessage(data as MessageRow);

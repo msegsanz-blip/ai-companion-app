@@ -27,7 +27,7 @@ export async function POST(request: Request) {
   const started = Date.now();
   try {
     const ctx = await resolveChatContext(body);
-    const scene = await composeMediaScene({ kind: "video", character: ctx.character, history: ctx.history, request: detail });
+    const scene = await composeMediaScene({ kind: "video", character: ctx.character, history: ctx.history, request: detail }).catch(() => detail);
 
     const mod = await moderateWithAI(`Video request for an adult fictional character.\nUser request: ${detail || "(none)"}\nScene to generate: ${scene}`);
     if (!mod.allowed) {
@@ -60,6 +60,7 @@ export async function POST(request: Request) {
       // El texto se muestra solo cuando el vídeo está listo; si falla se sustituye por el error.
       content: caption.replace(/^["“]|["”]$/g, ""),
       status: "pending",
+      scene,
       job: await signJob({ ...job, messageId: videoMsgId, issuedAt: now }),
       createdAt: new Date(now + 1).toISOString(),
     };

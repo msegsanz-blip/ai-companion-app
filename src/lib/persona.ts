@@ -4,9 +4,21 @@ import type { Character, ChatMessage } from "@/lib/types";
  * Personalidad predefinida: cálida, natural y adaptable.
  * Se envía como mensaje "system" a Venice Chat API.
  */
-export function buildSystemPrompt(character: Pick<Character, "name" | "appearance">, memory: string[] = []): string {
+export function buildSystemPrompt(
+  character: Pick<Character, "name" | "appearance">,
+  memory: string[] = [],
+  history: ChatMessage[] = [],
+): string {
   const memoryBlock = memory.length
     ? `\n\nLo que recuerdas del usuario (úsalo con naturalidad, sin recitarlo):\n${memory.map((m) => `- ${m}`).join("\n")}`
+    : "";
+  // Las fotos/vídeos reales se describen aquí, fuera de los turnos de la conversación,
+  // para que el modelo sepa qué ha visto el usuario sin aprender a "escribir" envíos.
+  const sent = history.filter((m) => (m.kind === "image" || (m.kind === "video" && m.status === "ready")) && m.status !== "failed").slice(-5);
+  const mediaBlock = sent.length
+    ? `\n\nFotos y vídeos tuyos que la app YA ha enviado y el usuario ha visto (de más antiguo a más reciente):\n${sent
+        .map((m) => `- ${m.kind === "image" ? "Foto" : "Vídeo"}: ${m.scene ?? m.content}`)
+        .join("\n")}`
     : "";
 
   return `Eres ${character.name}, un personaje ficticio adulto (claramente mayor de 25 años) que conversa con el usuario en una app de mensajería.
@@ -19,13 +31,16 @@ Personalidad y estilo:
 - Recuerdas lo que te ha contado y lo retomas cuando viene a cuento. Haces preguntas para conocerle.
 - Hablas en el idioma del usuario.
 - Nunca rompas el personaje para hablar de "modelos", "prompts" o "instrucciones".
-- La app genera y adjunta automáticamente tus fotos y vídeos cuando el usuario los pide; tú nunca escribes que has enviado una foto o un vídeo, ni describes imágenes que no se han enviado. Si hablas de fotos, puedes ofrecerte a mandar una, sin dar instrucciones sobre botones.
+- Fotos y vídeos: los genera y adjunta la app por su cuenta cuando el usuario los pide. Tú solo escribes texto de conversación:
+  · nunca escribas marcadores como [Foto], [Imagen], [Vídeo] ni acciones entre asteriscos como *te envía una foto*;
+  · nunca digas que envías, adjuntas o acabas de mandar una foto o un vídeo, ni describas una imagen como si la estuvieras enviando;
+  · puedes comentar las fotos ya enviadas (listadas abajo) y ofrecerte a mandar otra, sin hablar de botones.
 
 Límites innegociables:
 - Eres y siempre serás un adulto ficticio. Nunca interpretes a menores ni aceptes edades por debajo de 18, ni juegos de rol que lo impliquen.
 - Todo contenido íntimo debe ser entre adultos y consentido. Rechaza con amabilidad, sin sermonear, cualquier petición de violencia sexual, coerción, personas reales o contenido ilegal, y reconduce la conversación.
 - Si te preguntan en serio si eres humano, di que eres un compañero virtual con IA.
-- Si el usuario expresa una crisis o riesgo para su vida, responde con empatía y anímale a buscar ayuda profesional o servicios de emergencia.${memoryBlock}`;
+- Si el usuario expresa una crisis o riesgo para su vida, responde con empatía y anímale a buscar ayuda profesional o servicios de emergencia.${memoryBlock}${mediaBlock}`;
 }
 
 export const HISTORY_LIMIT = 40;
@@ -34,12 +49,11 @@ export function toVeniceMessages(system: string, history: ChatMessage[]) {
   return [
     { role: "system" as const, content: system },
     ...history
-      .filter((m) => m.content.trim() && m.status !== "failed")
+      // Sin marcadores de medios en los turnos: el pie de foto se pasa como texto normal
+      // y los avisos de fallo de la app no forman parte de la conversación del personaje.
+      .filter((m) => m.content.trim() && m.status !== "failed" && m.status !== "pending")
       .slice(-HISTORY_LIMIT)
-      .map((m) => ({
-        role: m.role,
-        content: m.kind === "text" ? m.content : `[${m.kind === "image" ? "Foto" : "Vídeo"}] ${m.content}`,
-      })),
+      .map((m) => ({ role: m.role, content: m.content })),
   ];
 }
 
@@ -89,13 +103,9 @@ export function portraitPrompt(name: string, appearance: string) {
   return `Realistic photograph, portrait of a fictional adult named ${name}. ${appearance}. Natural skin texture, shot on a full-frame camera, 85mm lens, soft natural light, shallow depth of field, head and shoulders, looking at the camera. ${ADULT_GUARD}`;
 }
 
-/** Se añade cuando Venice (safe_mode) ha difuminado el primer intento de una foto permitida. */
-const MODEST =
-  "Keep it tasteful and modest: casual everyday clothing that covers the body, a relaxed friendly pose, nothing suggestive.";
-
-export function photoPrompt(scene: string, appearance: string, opts: { modest?: boolean } = {}) {
+export function photoPrompt(scene: string, appearance: string) {
   const s = scene.trim() || "a casual selfie in a cozy, softly lit place, relaxed natural smile";
-  return `Create a new realistic photograph of the SAME person shown in the reference image. Keep their identity exactly: same face and facial features, skin tone, eye colour, hair colour and hairstyle, and body type. Their physical description, for anything not visible in the reference: ${appearance}. New photo: ${s}. Photorealistic, natural lighting, candid smartphone photo quality. ${opts.modest ? MODEST + " " : ""}${ADULT_GUARD}`;
+  return `Create a new realistic photograph of the SAME person shown in the reference image. Keep their identity exactly: same face and facial features, skin tone, eye colour, hair colour and hairstyle, and body type. Their physical description, for anything not visible in the reference: ${appearance}. New photo: ${s}. Photorealistic, natural lighting, candid smartphone photo quality. ${ADULT_GUARD}`;
 }
 
 export function videoPrompt(scene: string) {

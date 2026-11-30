@@ -23,6 +23,10 @@ export type ChatMessage = {
   status?: MessageStatus;
   /** Solo vídeos pendientes: token firmado del trabajo en Venice. */
   job?: string;
+  /** Fotos/vídeos: escena realmente generada (para peticiones encadenadas como «ahora de perfil»). */
+  scene?: string;
+  /** Avisos de la app cuando una foto/vídeo no se pudo generar: fase en la que falló y referencia. */
+  notice?: { stage: MediaStage; ref: string };
   createdAt: string;
 };
 
@@ -33,6 +37,17 @@ export type CompanionState = {
 };
 
 export type StorageMode = "supabase" | "local";
+
+/** Fases del flujo de generación de fotos/vídeos, para saber exactamente dónde falla. */
+export type MediaStage =
+  | "context"
+  | "detection"
+  | "composition"
+  | "moderation"
+  | "generation"
+  | "provider_filter"
+  | "age_check"
+  | "storage";
 
 export type ModerationResult =
   | { allowed: true }

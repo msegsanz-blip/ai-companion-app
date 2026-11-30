@@ -99,7 +99,15 @@ function sanitizeHistory(input: unknown): ChatMessage[] {
     )
     // Un historial manipulado no puede colar contenido prohibido en el contexto del modelo.
     .filter((m) => m.role !== "user" || moderateText(m.content).allowed)
-    .map((m) => ({ id: String(m.id), role: m.role, kind: m.kind, content: m.content, status: m.status, createdAt: String(m.createdAt) }));
+    .map((m) => ({
+      id: String(m.id),
+      role: m.role,
+      kind: m.kind,
+      content: m.content,
+      status: m.status,
+      scene: typeof m.scene === "string" ? m.scene.slice(0, 700) : undefined,
+      createdAt: String(m.createdAt),
+    }));
 }
 
 /** Registra un bloqueo en `moderation_events` (solo con Supabase; nunca bloquea la respuesta). */

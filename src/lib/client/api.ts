@@ -3,7 +3,13 @@
 import type { CompanionState, StorageMode } from "@/lib/types";
 
 export class ApiError extends Error {
-  constructor(message: string, public status: number, public code?: string) {
+  constructor(
+    message: string,
+    public status: number,
+    public code?: string,
+    /** Cuerpo completo de la respuesta de error (fase, referencia, aviso para el chat…). */
+    public data: Record<string, unknown> = {},
+  ) {
     super(message);
   }
 }
@@ -29,7 +35,7 @@ export async function api<T>(path: string, init?: { method?: string; body?: unkn
   }
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));
-    throw new ApiError(data.error ?? `Error ${res.status}`, res.status, data.code);
+    throw new ApiError(data.error ?? `Error ${res.status}`, res.status, data.code, data);
   }
   return res.json() as Promise<T>;
 }
@@ -50,7 +56,7 @@ export function localPayload(state: CompanionState, opts: { withPortrait: boolea
     // Las imágenes no se reenvían: solo el texto del historial.
     history: messages
       .filter((m) => m.status !== "pending")
-      .map((m) => ({ id: m.id, role: m.role, kind: m.kind, content: m.content, status: m.status, createdAt: m.createdAt })),
+      .map((m) => ({ id: m.id, role: m.role, kind: m.kind, content: m.content, status: m.status, scene: m.scene, createdAt: m.createdAt })),
     memory,
   };
 }

@@ -10,7 +10,15 @@ import {
   toVeniceMessages,
 } from "@/lib/persona";
 import { MAX_MESSAGE_LENGTH, moderateText } from "@/lib/safety/moderation";
-import { detectMediaIntent, mightRequestMedia } from "@/lib/media-intent";
+import {
+  detectMediaIntent,
+  mediaKindFromText,
+  mightRequestMedia,
+  shouldCheckIntent,
+  simulatesMediaSend,
+  stripSimulatedSends,
+} from "@/lib/media-intent";
+import { logMedia } from "@/lib/server/media-failure";
 import { logModeration, resolveChatContext, type LocalPayload } from "@/lib/server/context";
 import { badRequest, errorResponse, readJson } from "@/lib/server/http";
 import { insertMessages, saveMemory } from "@/lib/server/store";
@@ -46,18 +54,45 @@ export async function POST(request: Request) {
 
     // ¿Pide una foto o un vídeo? Entonces no se responde con texto: el navegador
     // muestra el indicador y genera el contenido por la misma ruta (y moderación) que los botones.
-    if (mightRequestMedia(text)) {
-      const kind = await detectMediaIntent(ctx.character, ctx.history, text);
-      if (kind) {
-        const saved =
-          ctx.mode === "supabase" && ctx.session && ctx.conversation
-            ? await insertMessages(ctx.session, ctx.conversation.id, [userMsg])
-            : [userMsg];
-        return NextResponse.json({ messages: saved, media: { kind, request: text } });
+    // Incluye peticiones encadenadas sin palabra clave («ahora de perfil», «una más»).
+    const routeToMedia = async (kind: "image" | "video", via: string) => {
+      logMedia({ kind, outcome: "routed", via });
+      const saved =
+        ctx.mode === "supabase" && ctx.session && ctx.conversation
+          ? await insertMessages(ctx.session, ctx.conversation.id, [userMsg])
+          : [userMsg];
+      return NextResponse.json({ messages: saved, media: { kind, request: text } });
+    };
+
+    if (shouldCheckIntent(text, ctx.history)) {
+      try {
+        const kind = await detectMediaIntent(ctx.character, ctx.history, text);
+        if (kind) return await routeToMedia(kind, "detector");
+      } catch {
+        // Fallo del detector: se registra y el mensaje sigue como conversación;
+        // la guarda de abajo impide en cualquier caso que se simule un envío.
+        logMedia({ outcome: "failed", stage: "detection", code: "detector_unavailable" });
       }
     }
 
-    const raw = await chatCompletion({ messages: toVeniceMessages(buildSystemPrompt(ctx.character, ctx.memory), history) });
+    const system = buildSystemPrompt(ctx.character, ctx.memory, history);
+    let raw = await chatCompletion({ messages: toVeniceMessages(system, history) });
+
+    // Guarda: el modelo nunca puede "enviar" una foto o vídeo con texto ([Foto], *envía…*).
+    if (simulatesMediaSend(raw)) {
+      logMedia({ outcome: "blocked_simulated_send", stage: "detection" });
+      // Si el usuario estaba pidiendo una foto/vídeo (el detector no lo vio), se genera de verdad.
+      if (mightRequestMedia(text)) return await routeToMedia(mediaKindFromText(text), "guard");
+      // Si no, se repite la respuesta una vez con la corrección explícita y, si insiste, se recorta.
+      raw = await chatCompletion({
+        messages: [
+          ...toVeniceMessages(system, history),
+          { role: "system", content: "Tu respuesta anterior simulaba enviar una foto o un vídeo. Responde de nuevo solo con texto de conversación, sin marcadores ni envíos simulados." },
+        ],
+      });
+      if (simulatesMediaSend(raw)) raw = stripSimulatedSends(raw) || "😊";
+    }
+
     const out = moderateText(raw);
     if (!out.allowed) await logModeration(ctx, out.category, "model_output", raw);
 
