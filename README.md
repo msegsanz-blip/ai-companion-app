@@ -28,9 +28,19 @@ Abre <http://localhost:3000>. La cuenta de Venice necesita saldo: si no lo tiene
 Sin Supabase, cada navegador guarda sus datos en IndexedDB: funciona, pero no se sincroniza entre dispositivos
 y se pierde si el usuario borra los datos del navegador.
 
-`VENICE_SAFE_MODE=true` (el valor por defecto) hace que Venice difumine por completo las imágenes que clasifica
-como contenido adulto, por ejemplo una foto en lencería. Con `false` se reciben sin difuminar. Los controles de
-menores, consentimiento y personas reales siguen activos en ambos casos.
+`safe_mode` de Venice (por defecto activado) difumina por completo las imágenes que clasifica como contenido
+adulto. Se controla por separado:
+- `VENICE_SAFE_MODE` para el retrato;
+- `VENICE_PHOTO_SAFE_MODE` para las fotos del chat (si no se define, hereda el anterior).
+
+Los controles propios de la app (menores, consentimiento, personas reales, contenido ilegal y control de edad de
+cada imagen) se aplican siempre.
+
+**Configuración probada para contenido adulto (solo en Preview):** `VENICE_IMAGE_EDIT_MODEL=qwen-edit-uncensored`
+(modelo privado sin censura, límite de 1.500 caracteres, al que el prompt se ajusta solo) y
+`VENICE_PHOTO_SAFE_MODE=false`. Opcionalmente, `VENICE_PHOTO_FACE_REFINE=wide` añade una segunda pasada que
+ajusta solo la cara al retrato en los planos de cuerpo entero (+0,04 $ por foto afectada; pendiente de probar).
+`MEDIA_DEBUG=1`, que registra prompts y escenas, se ignora siempre en producción (`VERCEL_ENV=production`).
 
 ### Configurar Supabase
 

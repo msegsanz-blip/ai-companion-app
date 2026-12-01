@@ -1,5 +1,5 @@
 import { connection, NextResponse } from "next/server";
-import { veniceModels, veniceSafeMode, videoSettings } from "@/lib/venice/config";
+import { faceRefineMode, mediaDebugEnabled, veniceModels, venicePhotoSafeMode, veniceSafeMode, videoSettings } from "@/lib/venice/config";
 import { isSupabaseConfigured } from "@/lib/server/store";
 
 /**
@@ -16,7 +16,9 @@ export async function GET() {
     veniceKeyConfigured: Boolean(process.env.VENICE_API_KEY),
     models: veniceModels,
     video: videoSettings,
-    safeMode: veniceSafeMode,
+    safeMode: { portrait: veniceSafeMode, chatPhotos: venicePhotoSafeMode },
+    faceRefine: faceRefineMode,
+    sensitiveDebugLogs: mediaDebugEnabled(),
     storage: isSupabaseConfigured() ? "supabase" : "local (IndexedDB)",
   });
 }

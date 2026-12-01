@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
-import { chatCompletion, generateFromReference } from "@/lib/venice/client";
-import { promptLimit, VeniceError, veniceModels, veniceSafeMode } from "@/lib/venice/config";
+import { chatCompletion, generateFromReference, refineFaceIdentity, type GeneratedImage } from "@/lib/venice/client";
+import { faceRefineMode, mediaDebugEnabled, promptLimit, VeniceError, veniceModels, venicePhotoSafeMode } from "@/lib/venice/config";
 import { assertImageShowsAdult, moderateWithAI } from "@/lib/safety/ai-moderation";
 import { MAX_MESSAGE_LENGTH } from "@/lib/safety/moderation";
-import { captionMessages, photoPrompt } from "@/lib/persona";
+import { captionMessages, faceRefinePrompt, isWideShot, photoPrompt } from "@/lib/persona";
 import { composeMediaScene, stripMediaMarkers } from "@/lib/media-intent";
 import { logModeration, resolveChatContext, type ChatContext, type LocalPayload } from "@/lib/server/context";
 import { badRequest, readJson, toDataUrl } from "@/lib/server/http";
@@ -20,8 +20,9 @@ export const maxDuration = 120;
  *
  * Fases: contexto → composición de la escena → moderación → generación (Venice
  * /image/edit con el retrato como imagen de referencia) → filtro del proveedor →
- * control de edad → almacenamiento. Si una fase falla, se informa de cuál y no se
- * envía nada. No hay reintentos automáticos: nunca se sustituye la escena pedida.
+ * (opcional) refuerzo de identidad facial → control de edad → almacenamiento. Si una
+ * fase falla, se informa de cuál y no se envía nada. No hay reintentos automáticos:
+ * nunca se sustituye la escena pedida.
  */
 export async function POST(request: Request) {
   const body = await readJson<LocalPayload & { request?: string; fromChat?: boolean }>(request);
@@ -51,28 +52,47 @@ export async function POST(request: Request) {
       throw new MediaStageError("moderation", mod.reason, 422, mod.category);
     }
 
-    // Solo para diagnóstico local: nunca activado por defecto (las escenas son contenido del usuario).
-    if (process.env.MEDIA_DEBUG === "1") console.info(JSON.stringify({ event: "media_debug", ref, request: detail, scene }));
+    // Diagnóstico con contenido del usuario: solo con MEDIA_DEBUG=1 y nunca en producción.
+    const debug = mediaDebugEnabled();
+    if (debug) console.info(JSON.stringify({ event: "media_debug", ref, request: detail, scene }));
 
     stage = "generation";
     const portrait = await ctx.loadPortrait();
     const captionPromise = chatCompletion({ messages: captionMessages(ctx.character.name, "image", detail, scene), maxTokens: 60 }).catch(() => "");
     const prompt = photoPrompt(scene, ctx.character.appearance, promptLimit(veniceModels.imageEdit));
     const genStarted = Date.now();
-    const image = await generateFromReference({ referenceBase64: portrait.base64, prompt });
-    // Solo para diagnóstico local (MEDIA_DEBUG=1): prompt completo enviado y tiempo de Venice.
-    if (process.env.MEDIA_DEBUG === "1") {
-      console.info(JSON.stringify({ event: "media_debug_generation", ref, model: veniceModels.imageEdit, safeMode: veniceSafeMode, promptLength: prompt.length, prompt, veniceMs: Date.now() - genStarted, blurred: image.blurred }));
+    let image: GeneratedImage = await generateFromReference({ referenceBase64: portrait.base64, prompt });
+    const generationMs = Date.now() - genStarted;
+    if (debug) {
+      console.info(JSON.stringify({ event: "media_debug_generation", ref, model: veniceModels.imageEdit, safeMode: venicePhotoSafeMode, promptLength: prompt.length, prompt, veniceMs: generationMs, blurred: image.blurred }));
     }
 
     if (image.blurred) {
       stage = "provider_filter";
       throw new MediaStageError(
         "provider_filter",
-        veniceSafeMode
+        venicePhotoSafeMode
           ? "El filtro de contenido de Venice ha clasificado la imagen como contenido para adultos y la ha difuminado, así que no se ha enviado."
           : "Venice ha devuelto la imagen difuminada, así que no se ha enviado.",
       );
+    }
+
+    // Refuerzo opcional de identidad (VENICE_PHOTO_FACE_REFINE): misma escena, solo se ajusta la cara.
+    // Si esta segunda pasada falla, se entrega la foto original, que ya es la escena pedida.
+    let refined: "skipped" | "applied" | "failed" = "skipped";
+    if (faceRefineMode === "always" || (faceRefineMode === "wide" && isWideShot(scene))) {
+      const refineStarted = Date.now();
+      try {
+        const better = await refineFaceIdentity({ baseBase64: image.base64, referenceBase64: portrait.base64, prompt: faceRefinePrompt() });
+        if (!better.blurred) {
+          image = better;
+          refined = "applied";
+        } else refined = "failed";
+      } catch (e) {
+        refined = "failed";
+        logMedia({ ref, kind: "image", outcome: "face_refine_failed", code: e instanceof VeniceError ? e.code : "internal" });
+      }
+      if (debug) console.info(JSON.stringify({ event: "media_debug_refine", ref, refined, veniceMs: Date.now() - refineStarted }));
     }
 
     stage = "age_check";
@@ -113,7 +133,7 @@ export async function POST(request: Request) {
       messages = [...(userMsg ? [userMsg] : []), photoMsg];
     }
 
-    logMedia({ ref, kind: "image", outcome: "sent", model: veniceModels.imageEdit, safeMode: veniceSafeMode, ms: Date.now() - started, fromChat });
+    logMedia({ ref, kind: "image", outcome: "sent", model: veniceModels.imageEdit, safeMode: venicePhotoSafeMode, faceRefine: refined, generationMs, ms: Date.now() - started, fromChat });
     return NextResponse.json({ messages, ref });
   } catch (error) {
     return mediaFailure({ error, stage, kind: "image", ref, started, fromChat, ctx, request: detail, scene });

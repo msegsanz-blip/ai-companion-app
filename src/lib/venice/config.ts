@@ -48,9 +48,31 @@ export const videoSettings = {
 
 /**
  * safe_mode de Venice difumina las imágenes clasificadas como contenido adulto.
- * Por defecto activado; poner VENICE_SAFE_MODE=false para desactivar el difuminado.
+ * - VENICE_SAFE_MODE: retrato inicial (/image/generate). Por defecto activado.
+ * - VENICE_PHOTO_SAFE_MODE: fotos del chat (/image/edit y /image/multi-edit). Si no se
+ *   define, hereda VENICE_SAFE_MODE. Por defecto activado.
+ * Los controles propios de la app (menores, consentimiento, personas reales, contenido
+ * ilegal y control de edad de la imagen) se aplican siempre, con independencia de esto.
  */
 export const veniceSafeMode = process.env.VENICE_SAFE_MODE !== "false";
+export const venicePhotoSafeMode = (process.env.VENICE_PHOTO_SAFE_MODE ?? process.env.VENICE_SAFE_MODE) !== "false";
+
+/**
+ * Segunda pasada opcional para reforzar la identidad facial de las fotos del chat:
+ * /image/multi-edit con [foto generada, retrato] pidiendo que solo la cara coincida
+ * con el retrato. Duplica el coste de las fotos afectadas.
+ * - "off" (por defecto): desactivada.
+ * - "wide": solo en planos de cuerpo entero o generales, donde más se pierde la cara.
+ * - "always": en todas las fotos.
+ */
+export type FaceRefineMode = "off" | "wide" | "always";
+export const faceRefineMode: FaceRefineMode = (["wide", "always"] as const).find((m) => m === process.env.VENICE_PHOTO_FACE_REFINE) ?? "off";
+
+/**
+ * Registro de diagnóstico con prompts y escenas (contenido sensible del usuario).
+ * Solo con MEDIA_DEBUG=1 y NUNCA en el entorno de producción de Vercel.
+ */
+export const mediaDebugEnabled = () => process.env.MEDIA_DEBUG === "1" && process.env.VERCEL_ENV !== "production";
 
 export function getVeniceKey(): string {
   const key = process.env.VENICE_API_KEY;

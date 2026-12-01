@@ -1,11 +1,12 @@
 import "server-only";
-import { VENICE_BASE_URL, VeniceError, getVeniceKey, veniceModels, veniceSafeMode, videoSettings } from "./config";
+import { VENICE_BASE_URL, VeniceError, getVeniceKey, veniceModels, venicePhotoSafeMode, veniceSafeMode, videoSettings } from "./config";
 
 /**
  * Cliente de Venice AI (solo servidor). Endpoints usados:
  *  - POST /chat/completions   → conversación y clasificador de seguridad
  *  - POST /image/generate     → retrato inicial
  *  - POST /image/edit         → fotos del chat usando el retrato como imagen de referencia
+ *  - POST /image/multi-edit   → (opcional) refuerzo de la identidad facial con [foto, retrato]
  *  - POST /video/queue        → vídeo (imagen a vídeo) en cola
  *  - POST /video/retrieve     → estado / descarga del vídeo
  *  - POST /video/complete     → borrar el vídeo de Venice tras descargarlo
@@ -142,8 +143,30 @@ export async function generateFromReference(opts: { referenceBase64: string; pro
     prompt: opts.prompt,
     aspect_ratio: "3:4",
     output_format: "webp",
-    safe_mode: veniceSafeMode,
+    safe_mode: venicePhotoSafeMode,
   });
+  return readEditedImage(res);
+}
+
+/**
+ * Segunda pasada de identidad: la foto generada es la imagen base y el retrato,
+ * la referencia. Solo debe cambiar la cara para que coincida con el retrato.
+ * /image/multi-edit usa el campo `modelId` (no `model`) y admite hasta 3 imágenes
+ * en modelos que no declaran maxInputImages (como qwen-edit-uncensored).
+ */
+export async function refineFaceIdentity(opts: { baseBase64: string; referenceBase64: string; prompt: string }): Promise<GeneratedImage> {
+  const res = await veniceFetch("/image/multi-edit", {
+    modelId: veniceModels.imageEdit,
+    images: [opts.baseBase64, opts.referenceBase64],
+    prompt: opts.prompt,
+    aspect_ratio: "3:4",
+    output_format: "webp",
+    safe_mode: venicePhotoSafeMode,
+  });
+  return readEditedImage(res);
+}
+
+async function readEditedImage(res: Response): Promise<GeneratedImage> {
   assertNoContentViolation(res);
   const buf = Buffer.from(await res.arrayBuffer());
   if (!buf.length) throw new VeniceError("Venice no devolvió ninguna imagen.", 502, "upstream");

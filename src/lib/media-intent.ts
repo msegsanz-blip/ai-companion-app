@@ -131,7 +131,7 @@ Rules:
 - Describe setting, clothing, pose/action, expression, framing/camera angle and lighting in plain English, max 70 words.
 - Do not describe the face or change hair, eyes, skin tone or body type: those come from the reference.
 - Do not add nudity or sexual content the user did not ask for.
-${opts.kind === "video" ? "- Describe a simple, natural motion that fits in 5 seconds." : "- It should look like a natural smartphone photo."}
+${opts.kind === "video" ? "- Describe a simple, natural motion that fits in 5 seconds." : "- It should look like a candid, natural photo. Never describe the image as a phone screen, phone photo or device frame (a mirror selfie holding a phone is fine if the user asks for a selfie)."}
 Respond only with JSON.`,
       },
       { role: "user", content: `Conversation:\n${transcript(opts.history, 12)}\n\nREQUEST: ${opts.request || "(no details: something natural that fits the conversation)"}` },

@@ -103,8 +103,21 @@ export function portraitPrompt(name: string, appearance: string) {
   return `Realistic photograph, portrait of a fictional adult named ${name}. ${appearance}. Natural skin texture, shot on a full-frame camera, 85mm lens, soft natural light, shallow depth of field, head and shoulders, looking at the camera. ${ADULT_GUARD}`;
 }
 
-const buildPhotoPrompt = (scene: string, appearance: string) =>
-  `Create a new realistic photograph of the SAME person shown in the reference image. Keep their identity exactly: same face and facial features, skin tone, eye colour, hair colour and hairstyle, and body type. Their physical description, for anything not visible in the reference: ${appearance}. New photo: ${scene}. Photorealistic, natural lighting, candid smartphone photo quality. ${ADULT_GUARD}`;
+/** Plano general o de cuerpo entero: la cara ocupa pocos píxeles y es donde más se pierde la identidad. */
+export const isWideShot = (scene: string) =>
+  /\b(full[- ]?body|full[- ]?length|head[- ]to[- ]toe|wide[- ]shot|long[- ]shot|whole body|entire (body|figure)|cuerpo entero)\b/i.test(scene);
+
+// Sin la palabra "smartphone": con qwen-edit-uncensored provocaba fotos dibujadas dentro del marco de un móvil.
+const NO_FRAME = "Output only the photograph itself, filling the whole image: no phone, device mockup, screen, border or frame around it.";
+const WIDE_FACE =
+  "Even in this full-body shot, the face must be clearly visible, well lit and in sharp focus, with exactly the reference face.";
+
+const buildPhotoPrompt = (scene: string, appearance: string, wide: boolean) =>
+  `Create a new realistic photograph of the SAME person shown in the reference image. Keep their identity exactly: same face and facial features, skin tone, eye colour, hair colour and hairstyle, and body type. Their physical description, for anything not visible in the reference: ${appearance}. New photo: ${scene}. ${wide ? WIDE_FACE + " " : ""}Photorealistic, natural lighting, candid everyday photo. ${NO_FRAME} ${ADULT_GUARD}`;
+
+/** Quita encuadres tipo "smartphone portrait/photo" de la escena (los interpretaba como un móvil dibujado). */
+const stripDeviceFraming = (scene: string) =>
+  scene.replace(/\b(smart)?phone[- ]?(style |camera )?(photo|portrait|picture|framing|aesthetic|quality|shot|snapshot)\b/gi, "candid photo");
 
 /** Recorta en un límite de palabra, marcando el corte. */
 function clip(text: string, max: number) {
@@ -120,17 +133,25 @@ function clip(text: string, max: number) {
  * si hace falta, se acortan la descripción física y la escena (la escena conserva al menos el 60 %).
  */
 export function photoPrompt(scene: string, appearance: string, maxLength = 10000) {
-  const s = scene.trim() || "a casual selfie in a cozy, softly lit place, relaxed natural smile";
+  const s = stripDeviceFraming(scene.trim() || "a casual selfie in a cozy, softly lit place, relaxed natural smile");
   const a = appearance.trim();
-  const full = buildPhotoPrompt(s, a);
+  const wide = isWideShot(s);
+  const full = buildPhotoPrompt(s, a, wide);
   if (full.length <= maxLength) return full;
 
-  const available = maxLength - buildPhotoPrompt("", "").length;
+  const available = maxLength - buildPhotoPrompt("", "", wide).length;
   const sceneBudget = Math.max(Math.floor(available * 0.6), available - a.length);
   const sceneText = clip(s, sceneBudget);
   const appearanceText = clip(a, available - sceneText.length);
-  return buildPhotoPrompt(sceneText, appearanceText).slice(0, maxLength);
+  return buildPhotoPrompt(sceneText, appearanceText, wide).slice(0, maxLength);
 }
+
+/**
+ * Segunda pasada (opcional): imagen 1 = foto generada, imagen 2 = retrato.
+ * Solo cambia la cara; todo lo demás (pose, cuerpo, ropa, fondo, encuadre, luz) se conserva.
+ */
+export const faceRefinePrompt = () =>
+  `Image 1 is the photo to keep. Image 2 shows the same person's face. Keep image 1 exactly as it is: pose, body, clothing, background, framing and lighting. Change only the face of the person in image 1 so it matches image 2 precisely: face shape, eyes and eye colour, eyebrows, nose, lips, skin tone and hairline, with natural lighting that blends with image 1. Photorealistic. ${NO_FRAME} ${ADULT_GUARD}`;
 
 export function videoPrompt(scene: string) {
   const action = scene.trim() || "looks at the camera, smiles warmly and waves hello, subtle natural movement";
