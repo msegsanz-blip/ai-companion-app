@@ -1,63 +1,138 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { DemoBadge, Spinner } from "@/components/ui";
-import { demoStore, extractMemories, uid } from "@/lib/demo/store";
+import { Spinner } from "@/components/ui";
+import { api, ApiError, localPayload, type CompanionResponse } from "@/lib/client/api";
+import { localStore } from "@/lib/client/local-store";
 import { MAX_MESSAGE_LENGTH, moderateText } from "@/lib/safety/moderation";
-import type { Character, ChatMessage } from "@/lib/types";
+import type { Character, ChatMessage, StorageMode } from "@/lib/types";
 
 type Pending = null | "text" | "image" | "video";
+type Sent = { messages: ChatMessage[]; memory?: string[]; media?: { kind: "image" | "video"; request: string } };
+
+const POLL_MS = 6000;
 
 export default function ChatPage() {
   const router = useRouter();
+  const [mode, setMode] = useState<StorageMode | null>(null);
   const [character, setCharacter] = useState<Character | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [memory, setMemory] = useState<string[]>([]);
   const [input, setInput] = useState("");
   const [pending, setPending] = useState<Pending>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [showMemory, setShowMemory] = useState(false);
-  const [ready, setReady] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
+  const noticeTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
-  // Cargar personaje, historial y memoria persistentes.
+  // Cargar personaje, historial y memoria persistentes (Supabase o IndexedDB).
   useEffect(() => {
-    const c = demoStore.getCharacter();
-    if (!c) {
-      router.replace("/");
-      return;
-    }
-    const stored = demoStore.getMessages();
-    const initial = stored.length
-      ? stored
-      : [msg("assistant", `Hola, soy ${c.name} 😊 Me alegra conocerte. ¿Cómo te llamas?`)];
-    /* eslint-disable react-hooks/set-state-in-effect -- hidratación desde localStorage */
-    setCharacter(c);
-    setMessages(initial);
-    setMemory(demoStore.getMemory());
-    setReady(true);
-    /* eslint-enable react-hooks/set-state-in-effect */
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await api<CompanionResponse>("/api/companion");
+        const state = res.mode === "local" ? await localStore.load() : res.state;
+        if (cancelled) return;
+        if (!state) return router.replace("/");
+        setMode(res.mode);
+        setCharacter(state.character);
+        setMessages(state.messages);
+        setMemory(state.memory);
+      } catch (e) {
+        if (!cancelled) setLoadError(e instanceof ApiError ? e.message : "No se pudo cargar la conversación.");
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [router]);
 
+  // Modo local: persistir en IndexedDB cada cambio.
   useEffect(() => {
-    if (ready) demoStore.saveMessages(messages);
-    endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [messages, pending, ready]);
+    if (mode === "local" && character) void localStore.saveMessages(messages);
+  }, [messages, mode, character]);
 
-  if (!character) {
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [messages, pending]);
+
+  const flash = useCallback((text: string) => {
+    setNotice(text);
+    clearTimeout(noticeTimer.current);
+    noticeTimer.current = setTimeout(() => setNotice(null), 6000);
+  }, []);
+
+  const replaceMessage = useCallback((id: string, next: ChatMessage) => {
+    setMessages((list) => list.map((m) => (m.id === id ? next : m)));
+  }, []);
+
+  // Vídeos en cola: consultar el estado en Venice hasta que estén listos.
+  const pendingVideos = messages.filter((m) => m.kind === "video" && m.status === "pending" && m.job);
+  const pendingKey = pendingVideos.map((m) => m.id).join(",");
+  useEffect(() => {
+    if (!pendingKey || !mode) return;
+    let stopped = false;
+    const poll = async () => {
+      for (const video of pendingVideos) {
+        if (stopped) return;
+        try {
+          const res = await fetch("/api/chat/video/status", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ job: video.job }),
+          });
+          const type = res.headers.get("content-type") ?? "";
+          if (type.startsWith("video/")) {
+            const url = await localStore.saveVideo(video.id, await res.blob());
+            replaceMessage(video.id, { ...video, status: "ready", job: undefined, mediaUrl: url });
+            continue;
+          }
+          const data = await res.json();
+          if (data.status === "completed" && data.message) replaceMessage(video.id, data.message);
+          else if (data.status === "failed") {
+            replaceMessage(video.id, data.message ?? { ...video, status: "failed", job: undefined, content: data.error });
+          } else if (!res.ok) flash(data.error ?? "No se pudo consultar el vídeo.");
+        } catch {
+          /* se reintenta en la siguiente vuelta */
+        }
+      }
+    };
+    void poll();
+    const timer = setInterval(poll, POLL_MS);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- se reinicia solo cuando cambia el conjunto de vídeos pendientes
+  }, [pendingKey, mode, replaceMessage, flash]);
+
+  if (!character || !mode) {
     return (
-      <main className="flex flex-1 items-center justify-center">
-        <Spinner className="h-6 w-6 text-white/50" />
+      <main className="flex flex-1 flex-col items-center justify-center gap-4 px-8 text-center">
+        {loadError ? (
+          <>
+            <p className="text-sm text-white/70">{loadError}</p>
+            <button onClick={() => window.location.reload()} className="text-sm text-rose-300">
+              Reintentar
+            </button>
+          </>
+        ) : (
+          <Spinner className="h-6 w-6 text-white/50" />
+        )}
       </main>
     );
   }
 
   const busy = pending !== null;
+  const payload = (withPortrait = false, list: ChatMessage[] = messages) =>
+    mode === "local" ? localPayload({ character, messages: list, memory }, { withPortrait }) : {};
 
-  function flash(text: string) {
-    setNotice(text);
-    setTimeout(() => setNotice(null), 4000);
+  function applyMemory(next?: string[]) {
+    if (!next) return;
+    setMemory(next);
+    if (mode === "local") void localStore.saveMemory(next);
   }
 
   async function sendText() {
@@ -66,78 +141,82 @@ export default function ChatPage() {
     const mod = moderateText(text);
     if (!mod.allowed) return flash(mod.reason);
 
-    const userMsg = msg("user", text);
-    const history = [...messages, userMsg];
-    setMessages(history);
+    const optimistic: ChatMessage = { id: crypto.randomUUID(), role: "user", kind: "text", content: text, createdAt: new Date().toISOString() };
+    const base = messages;
+    setMessages([...base, optimistic]);
     setInput("");
-
-    const facts = extractMemories(text).filter((f) => !memory.includes(f));
-    const nextMemory = facts.length ? [...memory, ...facts] : memory;
-    if (facts.length) {
-      setMemory(nextMemory);
-      demoStore.saveMemory(nextMemory);
-    }
-
     setPending("text");
+    let res: Sent;
     try {
-      const res = await fetch("/api/venice/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ character, history, memory: nextMemory }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error);
-      setMessages((m) => [...m, msg("assistant", data.content)]);
+      res = await api<Sent>("/api/chat", { body: { ...payload(), message: { id: optimistic.id, content: text } } });
     } catch (e) {
-      flash((e as Error).message || "No se pudo enviar el mensaje.");
-    } finally {
+      setMessages(base);
+      setInput(text);
+      flash(e instanceof ApiError ? e.message : "No se pudo enviar el mensaje.");
       setPending(null);
+      return;
     }
+    const list = [...base, ...res.messages];
+    setMessages(list);
+    applyMemory(res.memory);
+    setPending(null);
+
+    // El mensaje pedía una foto o un vídeo: se genera directamente en el chat.
+    if (res.media) await generateMedia(res.media.kind, res.media.request, { fromChat: true, list });
   }
 
+  /** Botones «Pedir foto / vídeo»: accesos rápidos (el texto escrito se usa como detalle). */
   async function requestMedia(kind: "image" | "video") {
     if (busy || !character) return;
     const detail = input.trim();
     const mod = moderateText(detail);
     if (!mod.allowed) return flash(mod.reason);
-
-    const label = kind === "image" ? "📷 ¿Me mandas una foto" : "🎬 ¿Me mandas un vídeo";
-    setMessages((m) => [...m, msg("user", detail ? `${label}? ${detail}` : `${label}?`)]);
     setInput("");
+    const ok = await generateMedia(kind, detail, { fromChat: false, list: messages });
+    if (!ok) setInput(detail);
+  }
+
+  async function generateMedia(kind: "image" | "video", request: string, opts: { fromChat: boolean; list: ChatMessage[] }) {
     setPending(kind);
     try {
-      const res = await fetch(`/api/venice/${kind}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: character.name,
-          appearance: character.appearance,
-          extra: detail,
-          prompt: detail,
-          seed: character.portraitSeed,
-        }),
+      const res = await api<Sent>(kind === "image" ? "/api/chat/photo" : "/api/chat/video", {
+        body: { ...payload(true, opts.list), request, fromChat: opts.fromChat },
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error);
-      setMessages((m) => [
-        ...m,
-        {
-          ...msg("assistant", kind === "image" ? "Aquí tienes 📸" : "Te he grabado esto 🎬"),
-          kind,
-          mediaUrl: data.url,
-        },
-      ]);
+      setMessages((m) => [...m, ...res.messages]);
+      return true;
     } catch (e) {
-      flash((e as Error).message || "No se pudo generar el contenido.");
+      const data = e instanceof ApiError ? e.data : {};
+      const reason = e instanceof ApiError ? e.message : "No se pudo generar el contenido.";
+      const text = typeof data.message === "string" ? data.message : `⚠️ No se ha podido generar ${kind === "image" ? "la foto" : "el vídeo"}. ${reason}`;
+      if (opts.fromChat) {
+        // Aviso honesto en el propio chat (lo crea el servidor con la fase del fallo):
+        // nunca se da a entender que se ha enviado algo.
+        const failed: ChatMessage = (data.notice as ChatMessage | undefined) ?? {
+          id: crypto.randomUUID(),
+          role: "assistant",
+          kind: "text",
+          status: "failed",
+          content: text,
+          createdAt: new Date().toISOString(),
+        };
+        setMessages((m) => [...m, failed]);
+      } else {
+        flash(text);
+      }
+      return false;
     } finally {
       setPending(null);
     }
   }
 
-  function newCharacter() {
-    if (confirm(`¿Crear un personaje nuevo? Se borrará la conversación con ${character!.name}.`)) {
-      demoStore.reset();
+  async function newCharacter() {
+    if (!confirm(`¿Crear un personaje nuevo? Se borrará la conversación con ${character!.name}.`)) return;
+    try {
+      if (mode === "local") await localStore.reset();
+      else await api("/api/companion", { method: "DELETE" });
       router.push("/");
+    } catch (e) {
+      flash(e instanceof ApiError ? e.message : "No se pudo borrar el personaje.");
     }
   }
 
@@ -157,9 +236,10 @@ export default function ChatPage() {
         </div>
         <div className="min-w-0 flex-1">
           <p className="truncate font-semibold leading-tight">{character.name}</p>
-          <p className="text-xs text-white/50">{pending === "text" ? "escribiendo…" : "en línea"}</p>
+          <p className="text-xs text-white/50">
+            {pending === "text" ? "escribiendo…" : pending === "image" ? "preparando una foto…" : pending === "video" ? "preparando un vídeo…" : "en línea"}
+          </p>
         </div>
-        <DemoBadge />
         <button
           onClick={() => setShowMemory((v) => !v)}
           aria-label="Memoria"
@@ -191,7 +271,7 @@ export default function ChatPage() {
               ))}
             </ul>
           ) : (
-            <p className="text-white/50">Aún nada. Prueba a decir «me llamo…» o «me gusta…».</p>
+            <p className="text-white/50">Aún nada. {character.name} irá guardando lo importante que le cuentes cada pocos mensajes.</p>
           )}
         </div>
       )}
@@ -206,6 +286,10 @@ export default function ChatPage() {
             Personaje ficticio generado por IA. Las conversaciones se guardan para recordar lo que le cuentas.
           </p>
         </div>
+
+        {messages.length === 0 && !pending && (
+          <p className="py-6 text-center text-sm text-white/40">Escribe tu primer mensaje para saludar a {character.name}.</p>
+        )}
 
         {messages.map((m) => (
           <Bubble key={m.id} m={m} />
@@ -222,7 +306,7 @@ export default function ChatPage() {
                 </span>
               ) : (
                 <>
-                  <Spinner /> {pending === "image" ? "Preparando foto…" : "Grabando vídeo…"}
+                  <Spinner /> {pending === "image" ? "Preparando foto… (hasta 1 min)" : "Preparando vídeo…"}
                 </>
               )}
             </div>
@@ -279,10 +363,6 @@ export default function ChatPage() {
   );
 }
 
-function msg(role: ChatMessage["role"], content: string): ChatMessage {
-  return { id: uid(), role, kind: "text", content, createdAt: new Date().toISOString() };
-}
-
 function Chip(props: React.ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
     <button
@@ -293,9 +373,35 @@ function Chip(props: React.ButtonHTMLAttributes<HTMLButtonElement>) {
   );
 }
 
+const STAGE_LABEL: Record<string, string> = {
+  context: "contexto",
+  detection: "detección",
+  composition: "composición de la escena",
+  moderation: "moderación",
+  generation: "generación en Venice",
+  provider_filter: "filtro de Venice",
+  age_check: "control de edad",
+  storage: "almacenamiento",
+};
+
 function Bubble({ m }: { m: ChatMessage }) {
   const mine = m.role === "user";
   const time = new Date(m.createdAt).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
+
+  // Aviso de la app (no es un mensaje del personaje): una foto/vídeo no se pudo generar.
+  if (m.role === "assistant" && m.kind === "text" && m.status === "failed") {
+    return (
+      <div className="flex animate-rise justify-center px-2" role="status">
+        <div className="max-w-[90%] rounded-2xl border border-amber-300/25 bg-amber-300/[.07] px-4 py-2.5 text-[13px] leading-relaxed text-amber-50/90">
+          <p className="whitespace-pre-wrap">{m.content}</p>
+          <p className="mt-1 text-[10px] text-amber-100/50">
+            Aviso de la app{m.notice ? ` · fase: ${STAGE_LABEL[m.notice.stage] ?? m.notice.stage} · ref ${m.notice.ref}` : ""} · {time}
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className={`flex animate-rise ${mine ? "justify-end" : "justify-start"}`}>
       <div
@@ -305,30 +411,24 @@ function Bubble({ m }: { m: ChatMessage }) {
             : "rounded-3xl rounded-bl-md bg-white/[.07] text-white/90"
         }`}
       >
-        {m.kind !== "text" && m.mediaUrl && (
-          <div className="relative aspect-[4/5] w-60 overflow-hidden">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={m.mediaUrl}
-              alt=""
-              className={`h-full w-full object-cover ${m.kind === "video" ? "animate-kenburns" : ""}`}
-            />
-            {m.kind === "video" && (
-              <>
-                <div className="absolute inset-0 flex items-center justify-center">
-                  <span className="flex h-14 w-14 items-center justify-center rounded-full bg-black/50 backdrop-blur">
-                    <svg viewBox="0 0 24 24" className="ml-1 h-6 w-6" fill="white">
-                      <path d="M7 4v16l13-8z" />
-                    </svg>
-                  </span>
-                </div>
-                <span className="absolute top-2 left-2 rounded-md bg-black/50 px-1.5 py-0.5 text-[10px]">Vídeo demo · 0:05</span>
-              </>
-            )}
+        {m.kind === "image" && m.mediaUrl && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={m.mediaUrl} alt="Foto" loading="lazy" className="aspect-[3/4] w-60 object-cover" />
+        )}
+        {m.kind === "video" && m.status === "ready" && m.mediaUrl && (
+          <video src={m.mediaUrl} controls playsInline preload="metadata" className="aspect-[3/4] w-60 bg-black object-cover" />
+        )}
+        {m.kind === "video" && m.status === "pending" && (
+          <div className="flex aspect-[3/4] w-60 flex-col items-center justify-center gap-3 bg-black/30 px-6 text-center text-xs text-white/60">
+            <Spinner className="h-6 w-6 text-rose-300" />
+            Generando vídeo… suele tardar unos minutos. Puedes seguir conversando.
           </div>
         )}
         <div className="px-4 py-2.5">
-          <p className="whitespace-pre-wrap">{m.content}</p>
+          {/* El texto de un vídeo pendiente no se muestra hasta que el vídeo existe. */}
+          {m.content && m.status !== "pending" && (
+            <p className={`whitespace-pre-wrap ${m.status === "failed" ? "text-rose-200" : ""}`}>{m.content}</p>
+          )}
           <p className={`mt-0.5 text-right text-[10px] ${mine ? "text-white/70" : "text-white/40"}`}>{time}</p>
         </div>
       </div>

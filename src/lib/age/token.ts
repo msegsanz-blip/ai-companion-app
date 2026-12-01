@@ -17,7 +17,7 @@ function secret() {
   return s ?? "dev-only-insecure-secret";
 }
 
-async function hmac(data: string) {
+export async function hmac(data: string) {
   const enc = new TextEncoder();
   const key = await crypto.subtle.importKey("raw", enc.encode(secret()), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   const sig = await crypto.subtle.sign("HMAC", key, enc.encode(data));

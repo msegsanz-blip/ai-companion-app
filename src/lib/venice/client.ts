@@ -1,68 +1,227 @@
+import "server-only";
+import { VENICE_BASE_URL, VeniceError, getVeniceKey, veniceModels, venicePhotoSafeMode, veniceSafeMode, videoSettings } from "./config";
+
 /**
- * Cliente de Venice AI.
- *
- * MODO DEMO: mientras VENICE_API_KEY no esté definida (o VENICE_DEMO_MODE=true)
- * todas las funciones devuelven respuestas simuladas. Las firmas ya coinciden con
- * lo que necesitará la integración real (ver TODOs).
+ * Cliente de Venice AI (solo servidor). Endpoints usados:
+ *  - POST /chat/completions   → conversación y clasificador de seguridad
+ *  - POST /image/generate     → retrato inicial
+ *  - POST /image/edit         → fotos del chat usando el retrato como imagen de referencia
+ *  - POST /image/multi-edit   → (opcional) refuerzo de la identidad facial con [foto, retrato]
+ *  - POST /video/queue        → vídeo (imagen a vídeo) en cola
+ *  - POST /video/retrieve     → estado / descarga del vídeo
+ *  - POST /video/complete     → borrar el vídeo de Venice tras descargarlo
  */
-import { MEDIA_SAFETY_SUFFIX } from "@/lib/safety/moderation";
-import { placeholderPortrait } from "@/lib/venice/placeholder";
 
-export const VENICE_BASE_URL = "https://api.venice.ai/api/v1";
+type Json = Record<string, unknown>;
 
-export function isDemoMode() {
-  return !process.env.VENICE_API_KEY || process.env.VENICE_DEMO_MODE === "true";
-}
-
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-export async function generatePortrait(opts: { name: string; appearance: string; seed: number }) {
-  const prompt = `Portrait of ${opts.name}. ${opts.appearance}. ${MEDIA_SAFETY_SUFFIX}`;
-  if (isDemoMode()) {
-    await wait(900);
-    return { url: placeholderPortrait(opts.name, opts.seed), prompt };
+async function veniceFetch(path: string, body: Json, signal?: AbortSignal): Promise<Response> {
+  let res: Response;
+  try {
+    res = await fetch(`${VENICE_BASE_URL}${path}`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${getVeniceKey()}`, "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal,
+      cache: "no-store",
+    });
+  } catch (e) {
+    if (e instanceof VeniceError) throw e;
+    throw new VeniceError("No se pudo conectar con Venice AI. Inténtalo de nuevo.", 502, "upstream");
   }
-  // TODO: POST `${VENICE_BASE_URL}/image/generate` con { model, prompt, seed, safe_mode }
-  throw new Error("Integración con Venice Image API pendiente");
+  if (!res.ok) throw await toVeniceError(res);
+  return res;
 }
 
-export async function generateChatReply(opts: {
-  name: string;
-  messages: { role: "system" | "user" | "assistant"; content: string }[];
-}) {
-  if (isDemoMode()) {
-    await wait(700 + Math.random() * 600);
-    const last = [...opts.messages].reverse().find((m) => m.role === "user")?.content ?? "";
-    return { content: demoReply(opts.name, last, opts.messages.length) };
+async function toVeniceError(res: Response): Promise<VeniceError> {
+  let detail = "";
+  try {
+    const data = (await res.json()) as { error?: string | { message?: string } };
+    detail = typeof data.error === "string" ? data.error : (data.error?.message ?? "");
+  } catch {
+    /* cuerpo no JSON */
   }
-  // TODO: POST `${VENICE_BASE_URL}/chat/completions` con { model, messages }
-  throw new Error("Integración con Venice Chat API pendiente");
-}
-
-export async function generateVideo(opts: { name: string; prompt: string; seed: number }) {
-  if (isDemoMode()) {
-    await wait(1400);
-    return { url: placeholderPortrait(opts.name, opts.seed), isPlaceholder: true };
+  const suffix = detail ? ` (${detail})` : "";
+  switch (res.status) {
+    case 401:
+      return new VeniceError(`Venice rechazó la clave de API o el modelo requiere un plan superior${suffix}.`, 502, "unauthorized");
+    case 402:
+      return new VeniceError("La cuenta de Venice no tiene saldo suficiente para esta función.", 402, "insufficient_balance");
+    case 403:
+      return new VeniceError(`Venice ha denegado la solicitud${suffix}.`, 502, "unauthorized");
+    case 404:
+      return new VeniceError(`Venice no encontró el recurso solicitado${suffix}.`, 404, "not_found");
+    case 413:
+      return new VeniceError("La imagen enviada a Venice es demasiado grande.", 413, "bad_request");
+    case 422:
+      return new VeniceError("Venice ha rechazado la petición por su política de contenido. Prueba a reformularla.", 422, "content_policy");
+    case 429:
+      return new VeniceError("Demasiadas peticiones a Venice. Espera unos segundos y vuelve a intentarlo.", 429, "rate_limited");
+    case 500:
+    case 503:
+      return new VeniceError(`El modelo de Venice no está disponible ahora mismo${suffix}. Inténtalo más tarde.`, 503, "model_unavailable");
+    default:
+      return new VeniceError(`Error de Venice (${res.status})${suffix}.`, 502, res.status === 400 ? "bad_request" : "upstream");
   }
-  // TODO: endpoint de vídeo de Venice (cola asíncrona + polling)
-  throw new Error("Integración con Venice Video API pendiente");
 }
 
-function demoReply(name: string, text: string, turn: number): string {
-  const t = text.toLowerCase();
-  if (/^(hola|buenas|hey|hi)\b/.test(t))
-    return `¡Hola! Qué bien que estés aquí 😊 Soy ${name}. ¿Cómo te ha ido el día?`;
-  if (/(triste|mal|cansad|agobiad|estresad)/.test(t))
-    return "Vaya… siento que estés así. Cuéntame qué ha pasado, aquí tienes a alguien que te escucha sin prisa.";
-  if (/(bien|genial|feliz|content)/.test(t))
-    return "¡Me encanta oír eso! ✨ ¿Qué ha sido lo mejor del día?";
-  if (/\?$/.test(t.trim()))
-    return "Buena pregunta… déjame pensarlo. Creo que depende del momento, pero contigo me apetece descubrirlo. ¿Tú qué opinas?";
-  const generic = [
-    "Me gusta cómo lo cuentas. Sigue, que te escucho 👀",
-    "Jaja, no me lo esperaba. ¿Y luego qué pasó?",
-    "Eso dice mucho de ti, ¿sabes? Me lo apunto para acordarme.",
-    "Mmm, interesante. Cuéntame un poco más.",
-  ];
-  return `${generic[turn % generic.length]}\n\n(Respuesta de demostración: Venice Chat aún no está conectado)`;
+function assertNoContentViolation(res: Response) {
+  if (res.headers.get("x-venice-is-content-violation") === "true") {
+    throw new VeniceError("La imagen generada no cumple la política de contenido y se ha descartado.", 422, "content_policy");
+  }
+}
+
+/* ----------------------------------------------------------------- Chat */
+
+export type ChatMessageInput =
+  | { role: "system" | "assistant"; content: string }
+  | { role: "user"; content: string | ({ type: "text"; text: string } | { type: "image_url"; image_url: { url: string } })[] };
+
+export async function chatCompletion(opts: {
+  messages: ChatMessageInput[];
+  model?: string;
+  temperature?: number;
+  maxTokens?: number;
+  responseFormat?: Json;
+}): Promise<string> {
+  const res = await veniceFetch("/chat/completions", {
+    model: opts.model ?? veniceModels.chat,
+    messages: opts.messages,
+    temperature: opts.temperature ?? 0.85,
+    max_tokens: opts.maxTokens ?? 400,
+    ...(opts.responseFormat ? { response_format: opts.responseFormat } : {}),
+    venice_parameters: {
+      include_venice_system_prompt: false,
+      strip_thinking_response: true,
+      // Respuestas directas: en modelos con razonamiento, sin fase de "thinking" (más rápido y barato).
+      disable_thinking: true,
+      enable_web_search: "off",
+    },
+  });
+  const data = (await res.json()) as { choices?: { message?: { content?: string | null } }[] };
+  const content = data.choices?.[0]?.message?.content?.trim();
+  if (!content) throw new VeniceError("Venice devolvió una respuesta vacía.", 502, "upstream");
+  return content;
+}
+
+/* --------------------------------------------------------------- Imagen */
+
+export type GeneratedImage = { base64: string; mime: string; blurred: boolean };
+
+const NEGATIVE_PROMPT =
+  "child, minor, teenager, underage, young-looking, school uniform, cartoon, illustration, anime, 3d render, deformed, extra limbs, watermark, text";
+
+export async function generateImage(opts: { prompt: string; seed?: number }): Promise<GeneratedImage> {
+  const res = await veniceFetch("/image/generate", {
+    model: veniceModels.image,
+    prompt: opts.prompt,
+    negative_prompt: NEGATIVE_PROMPT,
+    aspect_ratio: "3:4",
+    width: 896,
+    height: 1152,
+    format: "webp",
+    safe_mode: veniceSafeMode,
+    hide_watermark: true,
+    variants: 1,
+    ...(opts.seed !== undefined ? { seed: opts.seed } : {}),
+  });
+  assertNoContentViolation(res);
+  const data = (await res.json()) as { images?: string[] };
+  const base64 = data.images?.[0];
+  if (!base64) throw new VeniceError("Venice no devolvió ninguna imagen.", 502, "upstream");
+  return { base64, mime: "image/webp", blurred: res.headers.get("x-venice-is-blurred") === "true" };
+}
+
+/**
+ * Genera una nueva imagen del MISMO personaje: el retrato se envía como imagen
+ * de referencia a /image/edit (modelo de edición con preservación de identidad),
+ * no solo se reutiliza el prompt.
+ */
+export async function generateFromReference(opts: { referenceBase64: string; prompt: string }): Promise<GeneratedImage> {
+  const res = await veniceFetch("/image/edit", {
+    model: veniceModels.imageEdit,
+    image: opts.referenceBase64,
+    prompt: opts.prompt,
+    aspect_ratio: "3:4",
+    output_format: "webp",
+    safe_mode: venicePhotoSafeMode,
+  });
+  return readEditedImage(res);
+}
+
+/**
+ * Segunda pasada de identidad: la foto generada es la imagen base y el retrato,
+ * la referencia. Solo debe cambiar la cara para que coincida con el retrato.
+ * /image/multi-edit usa el campo `modelId` (no `model`) y admite hasta 3 imágenes
+ * en modelos que no declaran maxInputImages (como qwen-edit-uncensored).
+ */
+export async function refineFaceIdentity(opts: { baseBase64: string; referenceBase64: string; prompt: string }): Promise<GeneratedImage> {
+  const res = await veniceFetch("/image/multi-edit", {
+    modelId: veniceModels.imageEdit,
+    images: [opts.baseBase64, opts.referenceBase64],
+    prompt: opts.prompt,
+    aspect_ratio: "3:4",
+    output_format: "webp",
+    safe_mode: venicePhotoSafeMode,
+  });
+  return readEditedImage(res);
+}
+
+async function readEditedImage(res: Response): Promise<GeneratedImage> {
+  assertNoContentViolation(res);
+  const buf = Buffer.from(await res.arrayBuffer());
+  if (!buf.length) throw new VeniceError("Venice no devolvió ninguna imagen.", 502, "upstream");
+  const mime = res.headers.get("content-type")?.split(";")[0] ?? "image/webp";
+  return { base64: buf.toString("base64"), mime, blurred: res.headers.get("x-venice-is-blurred") === "true" };
+}
+
+/* ---------------------------------------------------------------- Vídeo */
+
+export async function queueVideo(opts: { imageDataUrl: string; prompt: string }) {
+  const res = await veniceFetch("/video/queue", {
+    model: veniceModels.video,
+    prompt: opts.prompt,
+    negative_prompt: NEGATIVE_PROMPT,
+    image_url: opts.imageDataUrl,
+    duration: videoSettings.duration,
+    resolution: videoSettings.resolution,
+  });
+  const data = (await res.json()) as { queue_id?: string; download_url?: string; model?: string };
+  if (!data.queue_id) throw new VeniceError("Venice no aceptó la petición de vídeo.", 502, "upstream");
+  return { queueId: data.queue_id, downloadUrl: data.download_url ?? null, model: data.model ?? veniceModels.video };
+}
+
+export type VideoStatus =
+  | { status: "processing"; progress: number | null }
+  | { status: "completed"; stream: ReadableStream<Uint8Array>; mime: string };
+
+/** Lee entero un vídeo terminado (para subirlo a Supabase Storage). */
+export async function readAll(stream: ReadableStream<Uint8Array>) {
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+export async function retrieveVideo(opts: { queueId: string; model: string; downloadUrl: string | null }): Promise<VideoStatus> {
+  const res = await veniceFetch("/video/retrieve", { model: opts.model, queue_id: opts.queueId });
+  const type = res.headers.get("content-type") ?? "";
+
+  if (type.startsWith("video/")) {
+    if (!res.body) throw new VeniceError("Venice devolvió un vídeo vacío.", 502, "upstream");
+    return { status: "completed", stream: res.body, mime: type.split(";")[0] };
+  }
+
+  const data = (await res.json()) as { status?: string; average_execution_time?: number; execution_duration?: number };
+  if (data.status === "COMPLETED" && opts.downloadUrl) {
+    const file = await fetch(opts.downloadUrl, { cache: "no-store" });
+    if (!file.ok) throw new VeniceError("No se pudo descargar el vídeo generado.", 502, "upstream");
+    if (!file.body) throw new VeniceError("No se pudo descargar el vídeo generado.", 502, "upstream");
+    return { status: "completed", stream: file.body, mime: "video/mp4" };
+  }
+  const progress =
+    data.average_execution_time && data.execution_duration
+      ? Math.min(0.95, data.execution_duration / data.average_execution_time)
+      : null;
+  return { status: "processing", progress };
+}
+
+export async function completeVideo(opts: { queueId: string; model: string }) {
+  await veniceFetch("/video/complete", { model: opts.model, queue_id: opts.queueId }).catch(() => undefined);
 }

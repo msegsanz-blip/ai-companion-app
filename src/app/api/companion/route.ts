@@ -1,0 +1,59 @@
+import { NextResponse } from "next/server";
+import { moderateText, MAX_APPEARANCE_LENGTH } from "@/lib/safety/moderation";
+import { badRequest, decodeImageDataUrl, errorResponse, portraitContext, readJson, verifyImageSignature } from "@/lib/server/http";
+import { createCharacter, deleteAll, getCompanion, getSession, isSupabaseConfigured } from "@/lib/server/store";
+import type { StorageMode } from "@/lib/types";
+
+const mode = (): StorageMode => (isSupabaseConfigured() ? "supabase" : "local");
+
+/** Estado del compañero (personaje + historial + memoria). En modo local, el navegador es la fuente. */
+export async function GET() {
+  if (!isSupabaseConfigured()) return NextResponse.json({ mode: "local", state: null });
+  try {
+    const session = await getSession();
+    return NextResponse.json({ mode: mode(), state: await getCompanion(session) });
+  } catch (e) {
+    return errorResponse(e);
+  }
+}
+
+/** Guarda el personaje con la imagen elegida como imagen principal. */
+export async function POST(request: Request) {
+  const body = await readJson<{ name?: string; appearance?: string; portrait?: string; token?: string }>(request);
+  const name = body?.name?.trim() ?? "";
+  const appearance = body?.appearance?.trim() ?? "";
+  if (!name || name.length > 40 || appearance.length < 10 || appearance.length > MAX_APPEARANCE_LENGTH) {
+    return badRequest("Datos del personaje no válidos.");
+  }
+  const mod = moderateText(`${name} ${appearance}`);
+  if (!mod.allowed) return badRequest(mod.reason, 422);
+
+  const portrait = decodeImageDataUrl(body?.portrait);
+  if (!portrait) return badRequest("Falta el retrato o no es válido.");
+  if (!(await verifyImageSignature(portrait.bytes, portraitContext(name, appearance), body?.token))) {
+    return badRequest("El retrato debe haberse generado en esta app.", 422);
+  }
+
+  if (!isSupabaseConfigured()) {
+    // Modo local: el servidor solo valida; el navegador guarda el personaje en IndexedDB.
+    return NextResponse.json({ mode: "local", state: null });
+  }
+  try {
+    const session = await getSession();
+    const state = await createCharacter(session, { name, appearance, portrait: { bytes: portrait.bytes, mime: portrait.mime } });
+    return NextResponse.json({ mode: "supabase", state });
+  } catch (e) {
+    return errorResponse(e);
+  }
+}
+
+/** Borra el personaje actual con su conversación y archivos. */
+export async function DELETE() {
+  if (!isSupabaseConfigured()) return NextResponse.json({ ok: true });
+  try {
+    await deleteAll(await getSession());
+    return NextResponse.json({ ok: true });
+  } catch (e) {
+    return errorResponse(e);
+  }
+}

@@ -1,85 +1,143 @@
-# Alma · Compañía virtual con IA (demo)
+# Alma · Compañía virtual con IA
 
 Aplicación web, pensada para móviles, en la que creas un personaje ficticio adulto y conversas con él.
-Está hecha con **Next.js 16 (App Router) + TypeScript + Tailwind CSS 4**. Más adelante se conectará a **Venice AI**
-(texto, imagen y vídeo) y a **Supabase** (datos).
+Está hecha con **Next.js 16 (App Router) + TypeScript + Tailwind CSS 4**, usa **Venice AI** para el texto, las
+imágenes y los vídeos, y **Supabase** para guardar los datos (opcional).
 
-> **Estado actual: demostración navegable.** Venice y Supabase todavía **no** están conectados.
-> Las respuestas, los retratos y los vídeos son simulados, y los datos se guardan en el `localStorage` del navegador.
-
-## Ver la app en el navegador
+## Puesta en marcha
 
 ```bash
 npm install
+cp .env.example .env.local   # rellena VENICE_API_KEY y AGE_GATE_SECRET
 npm run dev
 ```
 
-Abre <http://localhost:3000>. Para probarla en el móvil, conecta el teléfono a la misma red Wi‑Fi y abre
-`http://IP-DE-TU-ORDENADOR:3000`.
+Abre <http://localhost:3000>. La cuenta de Venice necesita saldo: si no lo tiene, la app muestra el error
+«La cuenta de Venice no tiene saldo suficiente».
 
-Build de producción (en este modo `AGE_GATE_SECRET` es obligatorio):
+### Variables de entorno (en Vercel: Settings → Environment Variables)
 
-```bash
-cp .env.example .env.local   # y pon un AGE_GATE_SECRET largo y aleatorio
-npm run build
-npm start
-```
+| Variable | ¿Obligatoria? | Para qué |
+| --- | --- | --- |
+| `VENICE_API_KEY` | Sí | Clave de Venice. Solo se usa en el servidor; nunca llega al navegador. |
+| `AGE_GATE_SECRET` | Sí | Firma de la cookie de edad, de los retratos y de los trabajos de vídeo. Usa un valor largo y aleatorio. |
+| `NEXT_PUBLIC_SUPABASE_URL` | Recomendada | URL del proyecto de Supabase. |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Recomendada | Clave pública (anon) de Supabase. |
+| `VENICE_*_MODEL`, `VENICE_VIDEO_*`, `VENICE_SAFE_MODE` | No | Permiten cambiar de modelo sin tocar el código (ver `.env.example`). |
 
-### Recorrido de la demo
+Sin Supabase, cada navegador guarda sus datos en IndexedDB: funciona, pero no se sincroniza entre dispositivos
+y se pierde si el usuario borra los datos del navegador.
 
-1. **Verificación de edad** (`/verificar-edad`): fecha de nacimiento y dos casillas de aceptación. Si la persona es
-   menor de edad, se la redirige a `/bloqueado` y se guarda una cookie de bloqueo que impide volver a intentarlo.
-2. **Crear personaje** (`/`): nombre y descripción de su apariencia. Luego *Generar retrato*, *Regenerar* y
-   *Empezar a conversar*.
-3. **Chat** (`/chat`): mensajes, indicador de «escribiendo…», botones *Pedir foto* y *Pedir vídeo* (el texto que
-   haya en el campo de escritura se usa como detalle de la petición) y un panel de memoria (icono del cerebro).
-   Prueba a escribir «me llamo Ana y me gusta el cine». El historial sigue ahí al recargar la página.
+`safe_mode` de Venice (por defecto activado) difumina por completo las imágenes que clasifica como contenido
+adulto. Se controla por separado:
+- `VENICE_SAFE_MODE` para el retrato;
+- `VENICE_PHOTO_SAFE_MODE` para las fotos del chat (si no se define, hereda el anterior).
 
-Para volver a ver la verificación de edad, borra las cookies de `localhost`.
+Los controles propios de la app (menores, consentimiento, personas reales, contenido ilegal y control de edad de
+cada imagen) se aplican siempre.
+
+**Configuración probada para contenido adulto (solo en Preview):** `VENICE_IMAGE_EDIT_MODEL=qwen-edit-uncensored`
+(modelo privado sin censura, límite de 1.500 caracteres, al que el prompt se ajusta solo) y
+`VENICE_PHOTO_SAFE_MODE=false`. Opcionalmente, `VENICE_PHOTO_FACE_REFINE=wide` añade una segunda pasada que
+ajusta solo la cara al retrato en los planos de cuerpo entero (+0,04 $ por foto afectada; pendiente de probar).
+`MEDIA_DEBUG=1`, que registra prompts y escenas, se ignora siempre en producción (`VERCEL_ENV=production`).
+
+### Configurar Supabase
+
+1. Crea un proyecto y ejecuta, en orden, `supabase/migrations/0001_init.sql` y `0002_venice_media.sql` (en el
+   SQL Editor o con `supabase db push`). Esto crea las tablas, las políticas RLS y el bucket privado `media`.
+2. En **Authentication → Sign In / Providers**, activa **Allow anonymous sign-ins**. Cada navegador recibe un
+   usuario anónimo y las políticas RLS aíslan sus datos.
+3. Añade `NEXT_PUBLIC_SUPABASE_URL` y `NEXT_PUBLIC_SUPABASE_ANON_KEY`.
+
+## Cómo funciona
+
+| Función | Endpoint de Venice | Modelo por defecto | Coste aproximado |
+| --- | --- | --- | --- |
+| Retrato del personaje | `POST /image/generate` | `seedream-v5-5` (fotorrealista, 1K) | 0,026 $ por imagen |
+| Chat | `POST /chat/completions` | `gemma-4-uncensored` | ~0,0001 $ por mensaje |
+| Fotos en el chat (mismo personaje) | `POST /image/edit`, con el retrato como **imagen de referencia** | `seedream-v5-5-edit` | 0,026 $ por foto |
+| Vídeos en el chat | `POST /video/queue` y `/video/retrieve`, con el retrato como **primer fotograma** | `wan-2.6-flash-image-to-video` (5 s, 720p, con audio) | 0,28 $ por vídeo |
+| Moderación y memoria | `POST /chat/completions` con JSON Schema (y visión para las imágenes) | `qwen3-6-35b-a3b` | < 0,001 $ por comprobación |
+
+Elegidos tras pruebas reales (noviembre 2026):
+- `seedream-v5-5` da retratos más naturales que `seedream-v4`, a mitad de precio.
+- `gemma-4-uncensored` responde de forma breve y natural y se negó a interpretar a un menor; `deepseek-v4-1-flash` no lo hizo.
+- Para el control de edad por visión, `venice-uncensored-1-2` marcaba como posible menor a una mujer claramente adulta en el 100 % de los intentos; `qwen3-6-35b-a3b` la clasificó bien y acertó en una batería de 10 casos de texto (4 permitidos y 6 prohibidos).
+
+- **Creación:** el retrato se puede regenerar las veces que haga falta. Al pulsar «Empezar a conversar» se guarda
+  el elegido como imagen principal (en Supabase Storage o en IndexedDB).
+- **Chat:** cada respuesta tiene en cuenta la personalidad, los últimos 40 mensajes y la memoria a largo plazo.
+  La memoria es una lista de datos sobre el usuario que el modelo actualiza cada 4 mensajes.
+- **Fotos y vídeos desde el chat:** si un mensaje pide una foto o un vídeo («¿me mandas una foto de cómo
+  estás?», «grábate un vídeo saludándome»), la app lo detecta y lo genera directamente en la conversación.
+  - La detección tiene dos pasos: un filtro de palabras sin coste y, solo si hace falta, el modelo de moderación.
+  - La escena se compone a partir de la petición, los últimos mensajes y la descripción original del personaje.
+  - Los botones «Pedir foto» y «Pedir vídeo» siguen funcionando como accesos rápidos.
+  - Todas las vías pasan por las mismas rutas y la misma moderación.
+- **Si algo falla, no se finge:** si la generación falla o se rechaza, aparece un aviso en el chat («No se ha podido
+  generar la foto…») y el personaje nunca afirma haber enviado algo que no existe.
+- **Peticiones encadenadas:** «ahora con otro vestido», «otra de cuerpo entero», «ahora de perfil» o «una más»
+  se interpretan con el contexto. Se parte de la escena de la foto anterior (guardada con cada foto) y solo
+  cambia lo que pide el usuario.
+- **Nunca se sustituye la escena pedida:** no hay reintentos automáticos con otra ropa u otro lugar. Si Venice
+  difumina la foto (`VENICE_SAFE_MODE=true`) o la rechaza, no se envía nada: se explica el motivo y se ofrece
+  una alternativa permitida, que el usuario puede aceptar con «vale».
+- **Nunca se simulan envíos:** el historial que recibe el modelo de chat no contiene marcadores de medios. Una
+  guarda revisa cada respuesta (`[Foto]`, `*te envía una foto*`, «te mando la foto»…):
+  - si el usuario pedía una foto, se genera de verdad;
+  - si no, la respuesta se rehace sin el envío simulado.
+- **Fallos localizados por fase:** cada fallo se muestra como «Aviso de la app» con la fase (detección,
+  composición, moderación, generación en Venice, filtro de Venice, control de edad o almacenamiento) y una
+  referencia que también aparece en los logs (`{"event":"media",…}`). Los logs no guardan contenido; solo con
+  `MEDIA_DEBUG=1`, para diagnóstico local y nunca en Vercel, se registran las escenas.
+- **Identidad visual:** las fotos y los vídeos no dependen solo del prompt. Siempre parten del retrato guardado,
+  enviado como imagen de referencia o como primer fotograma.
+- **Vídeo:** Venice lo procesa en cola. En las pruebas tardó entre 35 segundos y 4 minutos, según la carga de Venice. El chat muestra «Generando vídeo…», consulta
+  el estado cada 6 segundos y sigue consultándolo aunque se recargue la página.
+- **Errores:** si falta la clave, no hay saldo, el modelo no está disponible o Venice rechaza el contenido, la app
+  muestra un mensaje claro y no inventa ninguna respuesta.
+
+## Seguridad
+
+- La clave de Venice solo se usa en Route Handlers del servidor (`import "server-only"`).
+- **Solo adultos:** el proxy exige la cookie de edad firmada en todas las páginas y APIs, incluido `/api/media`.
+- **Moderación en tres capas:**
+  1. Reglas locales sobre la descripción, los mensajes, las peticiones y las respuestas del modelo.
+  2. Un clasificador de Venice antes de cada retrato, foto o vídeo. Detecta menores, falta de consentimiento,
+     personas reales y contenido ilegal. Si el clasificador falla, la petición se bloquea.
+  3. Un control de visión sobre cada imagen generada: si la persona podría parecer menor de edad, se descarta.
+- **Sin fotos de personas reales:** el servidor firma cada retrato que genera Venice, ligado a su nombre y
+  descripción. No se acepta ninguna imagen sin esa firma como retrato o como referencia, así que nadie puede subir
+  una foto real.
+- Los prompts de imagen y vídeo incluyen siempre «adulto ficticio, mayor de 25 años», y el prompt negativo
+  excluye rasgos infantiles.
+- En modo Supabase, los bloqueos se registran en `moderation_events`.
+- **Pendiente antes de lanzar:**
+  - sustituir la autodeclaración de edad por un proveedor certificado;
+  - añadir un botón para denunciar contenido;
+  - preparar los términos de uso y la política de privacidad;
+  - añadir límites de uso por usuario.
 
 ## Estructura
 
 ```
 src/
-  proxy.ts                      Puerta de acceso +18: sin cookie firmada → /verificar-edad (las APIs devuelven 403)
-  app/
-    verificar-edad/             Pantalla de verificación de edad
-    bloqueado/                  Pantalla para menores
-    page.tsx                    Pantalla 1: crear personaje
-    chat/page.tsx               Pantalla 2: chat
-    api/verificar-edad/         Valida la edad y emite una cookie httpOnly firmada con HMAC
-    api/venice/{chat,image,video}/  Endpoints del servidor: moderación + Venice (simulado)
-  lib/
-    venice/client.ts            Cliente de Venice: modo demo y TODOs para la integración real
-    venice/placeholder.ts       Retratos SVG generativos para la demo
-    safety/moderation.ts        Reglas fijas: menores, contenido no consentido, personas reales, contenido ilegal
-    persona.ts                  Personalidad predefinida (prompt de sistema) y límites
-    age/token.ts                Firma y verificación del token de edad
-    demo/store.ts               Persistencia en localStorage, con la misma forma que las tablas de Supabase
-    supabase/{client,server}.ts Clientes de Supabase, preparados (devuelven null si no hay configuración)
-supabase/migrations/0001_init.sql   Tablas profiles, characters, conversations, messages, memories y moderation_events, con RLS
+  proxy.ts                         Puerta de edad para todas las rutas
+  app/page.tsx                     Pantalla 1: crear personaje
+  app/chat/page.tsx                Pantalla 2: chat
+  app/api/companion/               GET estado · POST guardar personaje · DELETE borrar
+  app/api/companion/portrait/      Generar o regenerar el retrato
+  app/api/chat/                    Mensaje de texto (+ memoria)
+  app/api/chat/photo/              Foto con imagen de referencia
+  app/api/chat/video/ (+ status/)  Vídeo en cola y consulta del estado
+  app/api/status/                  Diagnóstico: modelos, safe mode y almacenamiento en uso (nunca la clave)
+  app/api/media/[...path]/         Comprueba que el archivo es del usuario y redirige a una URL firmada de Supabase
+  lib/venice/                      Cliente y configuración de Venice (solo servidor)
+  lib/safety/                      Reglas locales y moderación con IA
+  lib/server/                      Persistencia en Supabase, contexto de las peticiones y firmas
+  lib/client/                      Llamadas a la API e IndexedDB (modo local)
+  lib/persona.ts                   Personalidad, memoria y prompts
+  lib/media-intent.ts              Detección de peticiones de foto o vídeo en el chat y composición de la escena
+supabase/migrations/               Esquema, RLS y bucket de Storage
 ```
-
-## Seguridad y contenido
-
-- **Solo para adultos:** el proxy bloquea todas las páginas y APIs sin un token de edad válido, firmado y que no
-  haya caducado. La base de datos rechaza fechas de nacimiento de menores (`constraint adult_only`).
-- **Moderación en ambos sentidos:** se aplica a la descripción del personaje, a los mensajes del usuario, a las
-  peticiones de foto y vídeo y también a las respuestas del modelo. Corre en el servidor, aunque el cliente también
-  la usa para avisar al momento.
-- **Prompts protegidos:** todos los prompts de imagen y vídeo llevan un sufijo fijo que exige un adulto ficticio y
-  consentimiento. La personalidad incluye límites que no se pueden saltar.
-- **Pendiente antes de lanzar:**
-  - sustituir la autodeclaración de edad por un proveedor de verificación certificado;
-  - añadir un clasificador de moderación de texto e imagen además de las reglas actuales;
-  - registrar los bloqueos en `moderation_events`;
-  - añadir un botón para denunciar contenido;
-  - preparar los términos de uso y la política de privacidad.
-
-## Próximos pasos
-
-1. Venice: rellenar los `TODO` de `src/lib/venice/client.ts` y definir `VENICE_API_KEY`.
-2. Supabase: ejecutar la migración, añadir autenticación (Supabase Auth) y sustituir `demoStore` por consultas a las
-   tablas.
-3. Memoria a largo plazo: resumir la conversación con el modelo y guardar el resultado en `conversations.summary` y en
-   `memories`.

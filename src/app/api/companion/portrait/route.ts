@@ -1,0 +1,40 @@
+import { NextResponse } from "next/server";
+import { generateImage } from "@/lib/venice/client";
+import { assertImageShowsAdult, moderateWithAI } from "@/lib/safety/ai-moderation";
+import { MAX_APPEARANCE_LENGTH } from "@/lib/safety/moderation";
+import { portraitPrompt } from "@/lib/persona";
+import { badRequest, errorResponse, portraitContext, readJson, signImage, toDataUrl } from "@/lib/server/http";
+
+export const maxDuration = 120;
+
+/**
+ * Genera (o regenera) el retrato con Venice. No se guarda todavía: el usuario
+ * puede regenerarlo las veces que quiera y la imagen elegida se guarda al pulsar
+ * "Empezar a conversar" (POST /api/companion).
+ */
+export async function POST(request: Request) {
+  const body = await readJson<{ name?: string; appearance?: string }>(request);
+  const name = body?.name?.trim() ?? "";
+  const appearance = body?.appearance?.trim() ?? "";
+  if (!name || name.length > 40) return badRequest("Escribe un nombre (máximo 40 caracteres).");
+  if (appearance.length < 10 || appearance.length > MAX_APPEARANCE_LENGTH) {
+    return badRequest(`Describe la apariencia (entre 10 y ${MAX_APPEARANCE_LENGTH} caracteres).`);
+  }
+
+  try {
+    const mod = await moderateWithAI(`Character name: ${name}\nAppearance: ${appearance}`);
+    if (!mod.allowed) return badRequest(mod.reason, 422, { category: mod.category });
+
+    const image = await generateImage({ prompt: portraitPrompt(name, appearance) });
+    await assertImageShowsAdult(image.base64, image.mime);
+
+    const bytes = new Uint8Array(Buffer.from(image.base64, "base64"));
+    return NextResponse.json({
+      image: toDataUrl(image.mime, image.base64),
+      token: await signImage(bytes, portraitContext(name, appearance)),
+      blurred: image.blurred,
+    });
+  } catch (e) {
+    return errorResponse(e);
+  }
+}
