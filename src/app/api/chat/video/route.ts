@@ -37,7 +37,7 @@ export async function POST(request: Request) {
 
     const portrait = await ctx.loadPortrait();
     const [job, caption] = await Promise.all([
-      queueVideo({ imageDataUrl: portrait.dataUrl, prompt: videoPrompt(scene) }),
+      queueVideo({ imageDataUrl: portrait.dataUrl, prompt: videoPrompt(scene, ctx.character.age) }),
       chatCompletion({ messages: captionMessages(ctx.character.name, "video", detail, scene), maxTokens: 60 }).catch(() => ""),
     ]);
     console.info(JSON.stringify({ event: "video_queued", model: job.model, ms: Date.now() - started, fromChat }));

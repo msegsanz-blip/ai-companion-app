@@ -2,6 +2,8 @@ export type Character = {
   id: string;
   name: string;
   appearance: string;
+  /** Edad elegida al crearla (18-80). Contexto permanente en chat, fotos y vídeos. */
+  age?: number;
   /** Imagen principal. Modo Supabase: `/api/media/...`; modo local: data URL. */
   portraitUrl: string;
   /** Modo local: firma del servidor que prueba que el retrato lo generó Venice. */

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { DEFAULT_VOICE_ID, voiceById } from "@/lib/voice/catalog";
+import { isValidCharacterAge } from "@/lib/persona";
 import { moderateText, MAX_APPEARANCE_LENGTH } from "@/lib/safety/moderation";
 import { badRequest, decodeImageDataUrl, errorResponse, portraitContext, readJson, verifyImageSignature } from "@/lib/server/http";
 import { createCharacter, deleteAll, getCompanion, getSession, isSupabaseConfigured } from "@/lib/server/store";
@@ -20,9 +21,11 @@ export async function GET() {
 
 /** Guarda el personaje con la imagen elegida como imagen principal. */
 export async function POST(request: Request) {
-  const body = await readJson<{ name?: string; appearance?: string; portrait?: string; token?: string; voiceId?: string }>(request);
+  const body = await readJson<{ name?: string; appearance?: string; age?: number; portrait?: string; token?: string; voiceId?: string }>(request);
   const name = body?.name?.trim() ?? "";
   const appearance = body?.appearance?.trim() ?? "";
+  const age = body?.age;
+  if (!isValidCharacterAge(age)) return badRequest("Elige una edad entre 18 y 80 años.");
   if (!name || name.length > 40 || appearance.length < 10 || appearance.length > MAX_APPEARANCE_LENGTH) {
     return badRequest("Datos del personaje no válidos.");
   }
@@ -31,7 +34,7 @@ export async function POST(request: Request) {
 
   const portrait = decodeImageDataUrl(body?.portrait);
   if (!portrait) return badRequest("Falta el retrato o no es válido.");
-  if (!(await verifyImageSignature(portrait.bytes, portraitContext(name, appearance), body?.token))) {
+  if (!(await verifyImageSignature(portrait.bytes, portraitContext(name, appearance, age), body?.token))) {
     return badRequest("El retrato debe haberse generado en esta app.", 422);
   }
 
@@ -45,7 +48,7 @@ export async function POST(request: Request) {
   try {
     const session = await getSession();
     // createCharacter sustituye la pareja anterior: una única pareja por usuario.
-    const state = await createCharacter(session, { name, appearance, voiceId, portrait: { bytes: portrait.bytes, mime: portrait.mime } });
+    const state = await createCharacter(session, { name, appearance, age, voiceId, portrait: { bytes: portrait.bytes, mime: portrait.mime } });
     return NextResponse.json({ mode: "supabase", state });
   } catch (e) {
     return errorResponse(e);

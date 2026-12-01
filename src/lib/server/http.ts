@@ -52,8 +52,12 @@ export async function verifyImageSignature(bytes: Uint8Array, context: string, t
   return typeof token === "string" && token.length > 0 && (await signImage(bytes, context)) === token;
 }
 
-/** Contexto al que se liga la firma del retrato: nombre + descripción. */
-export const portraitContext = (name: string, appearance: string) => `${name.trim()}\n${appearance.trim()}`;
+/**
+ * Contexto al que se liga la firma del retrato: nombre + descripción + edad. Cambiar
+ * cualquiera de ellos invalida el retrato. Sin edad (parejas creadas antes), el formato anterior.
+ */
+export const portraitContext = (name: string, appearance: string, age?: number) =>
+  age === undefined ? `${name.trim()}\n${appearance.trim()}` : `${name.trim()}\n${appearance.trim()}\n${age}`;
 
 /* --------------------------------------------------------- Trabajos de vídeo */
 

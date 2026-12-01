@@ -25,7 +25,7 @@ const SCHEMA = {
   },
 };
 
-export async function assignVoice(name: string, appearance: string): Promise<{ voice: VoiceProfile; source: "model" | "heuristic" }> {
+export async function assignVoice(name: string, appearance: string, age?: number): Promise<{ voice: VoiceProfile; source: "model" | "heuristic" }> {
   try {
     const raw = await chatCompletion({
       model: veniceModels.moderation,
@@ -38,13 +38,13 @@ export async function assignVoice(name: string, appearance: string): Promise<{ v
           content:
             "Choose a speaking voice for a fictional adult character from their name and physical description. gender: the character's apparent gender (female or male; if unclear, infer from the name). tone: warm (friendly, close), calm (soft, slow), bright (young-sounding adult, energetic), deep (low, confident, mature). Respond only with JSON.",
         },
-        { role: "user", content: `Name: ${name}\nDescription: ${appearance}` },
+        { role: "user", content: `Name: ${name}${age ? `\nAge: ${age}` : ""}\nDescription: ${appearance}` },
       ],
     });
     const t = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1)) as { gender: VoiceGender; tone: VoiceTone };
     return { voice: voiceFor(t.gender, t.tone), source: "model" };
   } catch {
-    return { voice: heuristicVoice(appearance), source: "heuristic" };
+    return { voice: heuristicVoice(age ? `${appearance} ${age >= 45 ? "madura" : ""}` : appearance), source: "heuristic" };
   }
 }
 

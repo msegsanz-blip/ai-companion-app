@@ -11,6 +11,8 @@ import { localStore } from "@/lib/client/local-store";
 import { MAX_APPEARANCE_LENGTH, moderateText } from "@/lib/safety/moderation";
 import type { VoiceGender } from "@/lib/voice/catalog";
 
+const AGES = Array.from({ length: 80 - 18 + 1 }, (_, i) => 18 + i);
+
 type AssignedVoice = { id: string; label: string; gender: VoiceGender; description: string };
 type Portrait = { image: string; token: string; blurred: boolean; voice: AssignedVoice; for: string };
 type Existing = { name: string; portraitUrl: string };
@@ -23,6 +25,7 @@ type Existing = { name: string; portraitUrl: string };
 export default function CreatePartnerPage() {
   const router = useRouter();
   const [name, setName] = useState("");
+  const [age, setAge] = useState("");
   const [appearance, setAppearance] = useState("");
   const [portrait, setPortrait] = useState<Portrait | null>(null);
   const [loading, setLoading] = useState(false);
@@ -56,9 +59,10 @@ export default function CreatePartnerPage() {
     };
   }, []);
 
-  const canGenerate = name.trim().length > 0 && appearance.trim().length >= 10 && !loading && !saving;
-  const key = `${name.trim()}\n${appearance.trim()}`;
-  // La firma del retrato está ligada al nombre y la descripción con que se generó.
+  const ageNumber = age ? Number(age) : null;
+  const canGenerate = name.trim().length > 0 && ageNumber !== null && appearance.trim().length >= 10 && !loading && !saving;
+  const key = `${name.trim()}\n${appearance.trim()}\n${age}`;
+  // La firma del retrato está ligada al nombre, la descripción y la edad con que se generó.
   const stale = portrait !== null && portrait.for !== key;
   const showForm = checked && (!existing || replacing);
 
@@ -68,7 +72,7 @@ export default function CreatePartnerPage() {
     if (!mod.allowed) return setError(mod.reason);
     setLoading(true);
     try {
-      const res = await api<Omit<Portrait, "for">>("/api/companion/portrait", { body: { name, appearance } });
+      const res = await api<Omit<Portrait, "for">>("/api/companion/portrait", { body: { name, appearance, age: ageNumber } });
       setPortrait({ ...res, for: key });
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "No se pudo generar el retrato.");
@@ -83,13 +87,14 @@ export default function CreatePartnerPage() {
     setError(null);
     setSaving(true);
     try {
-      const body = { name: name.trim(), appearance: appearance.trim(), portrait: portrait.image, token: portrait.token, voiceId: portrait.voice.id };
+      const body = { name: name.trim(), age: ageNumber!, appearance: appearance.trim(), portrait: portrait.image, token: portrait.token, voiceId: portrait.voice.id };
       const res = await api<CompanionResponse & { voiceId?: string }>("/api/companion", { body });
       if (res.mode === "local") {
         await localStore.saveCharacter({
           id: crypto.randomUUID(),
           name: body.name,
           appearance: body.appearance,
+          age: body.age,
           portraitUrl: portrait.image,
           portraitToken: portrait.token,
           voiceId: res.voiceId ?? portrait.voice.id,
@@ -168,6 +173,30 @@ export default function CreatePartnerPage() {
                     autoComplete="off"
                     className="h-12 w-full rounded-2xl border border-line bg-paper px-4 outline-none transition placeholder:text-ink-soft/60 focus:border-brand"
                   />
+                </label>
+
+                <label className="block">
+                  <span className="mb-2 block text-sm font-semibold">Edad</span>
+                  <span className="relative block">
+                    <select
+                      value={age}
+                      required
+                      onChange={(e) => setAge(e.target.value)}
+                      className={`h-12 w-full appearance-none rounded-2xl border border-line bg-paper pl-4 pr-11 outline-none transition focus:border-brand ${age ? "text-ink" : "text-ink-soft/60"}`}
+                    >
+                      <option value="" disabled>
+                        Elige su edad
+                      </option>
+                      {AGES.map((a) => (
+                        <option key={a} value={a}>
+                          {a} años
+                        </option>
+                      ))}
+                    </select>
+                    <svg aria-hidden viewBox="0 0 24 24" className="pointer-events-none absolute right-4 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-soft" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="m6 9 6 6 6-6" />
+                    </svg>
+                  </span>
                 </label>
 
                 <label className="block">
@@ -258,7 +287,7 @@ export default function CreatePartnerPage() {
                   )}
                   {stale && (
                     <p className="rounded-2xl border border-line bg-cream-2 px-4 py-3 text-sm text-ink-soft">
-                      Has cambiado el nombre o la descripción: regenera el retrato para continuar.
+                      Has cambiado el nombre, la edad o la descripción: regenera el retrato para continuar.
                     </p>
                   )}
 

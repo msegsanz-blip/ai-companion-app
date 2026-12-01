@@ -54,7 +54,7 @@ function fail(context: string, error: { message: string } | null): never {
   throw new StoreError(`Error de base de datos (${context}): ${error?.message ?? "desconocido"}`);
 }
 
-type CharacterRow = { id: string; name: string; appearance: string; portrait_path: string; voice_id: string | null; created_at: string };
+type CharacterRow = { id: string; name: string; appearance: string; age: number | null; portrait_path: string; voice_id: string | null; created_at: string };
 type MessageRow = {
   id: string;
   role: ChatMessage["role"];
@@ -72,6 +72,7 @@ const toCharacter = (r: CharacterRow): Character => ({
   id: r.id,
   name: r.name,
   appearance: r.appearance,
+  age: r.age ?? undefined,
   portraitUrl: mediaUrl(r.portrait_path),
   voiceId: r.voice_id ?? undefined,
   createdAt: r.created_at,
@@ -95,7 +96,7 @@ export type Conversation = { id: string; character: CharacterRow; memory: string
 export async function getConversation({ supabase, userId }: Session): Promise<Conversation | null> {
   const { data, error } = await supabase
     .from("conversations")
-    .select("id, memory, character:characters(id, name, appearance, portrait_path, voice_id, created_at)")
+    .select("id, memory, character:characters(id, name, appearance, age, portrait_path, voice_id, created_at)")
     .eq("user_id", userId)
     .order("created_at", { ascending: false })
     .limit(1)
@@ -151,7 +152,7 @@ const extFor = (mime: string) => (mime.includes("png") ? "png" : mime.includes("
 
 export async function createCharacter(
   session: Session,
-  input: { name: string; appearance: string; voiceId: string; portrait: { bytes: Uint8Array; mime: string } },
+  input: { name: string; appearance: string; age: number; voiceId: string; portrait: { bytes: Uint8Array; mime: string } },
 ): Promise<CompanionState> {
   // Sin catálogo: un único personaje activo por usuario. Se elimina el anterior.
   await deleteAll(session);
@@ -166,8 +167,8 @@ export async function createCharacter(
 
   const { data: character, error } = await session.supabase
     .from("characters")
-    .insert({ id: characterId, user_id: session.userId, name: input.name, appearance: input.appearance, portrait_path: path, voice_id: input.voiceId })
-    .select("id, name, appearance, portrait_path, voice_id, created_at")
+    .insert({ id: characterId, user_id: session.userId, name: input.name, appearance: input.appearance, age: input.age, portrait_path: path, voice_id: input.voiceId })
+    .select("id, name, appearance, age, portrait_path, voice_id, created_at")
     .single();
   if (error) fail("crear personaje", error);
 

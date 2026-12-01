@@ -59,7 +59,7 @@ export async function POST(request: Request) {
     stage = "generation";
     const portrait = await ctx.loadPortrait();
     const captionPromise = chatCompletion({ messages: captionMessages(ctx.character.name, "image", detail, scene), maxTokens: 60 }).catch(() => "");
-    const prompt = photoPrompt(scene, ctx.character.appearance, promptLimit(veniceModels.imageEdit));
+    const prompt = photoPrompt(scene, ctx.character.appearance, promptLimit(veniceModels.imageEdit), ctx.character.age);
     const genStarted = Date.now();
     let image: GeneratedImage = await generateFromReference({ referenceBase64: portrait.base64, prompt });
     const generationMs = Date.now() - genStarted;
@@ -83,7 +83,7 @@ export async function POST(request: Request) {
     if (faceRefineMode === "always" || (faceRefineMode === "wide" && isWideShot(scene))) {
       const refineStarted = Date.now();
       try {
-        const better = await refineFaceIdentity({ baseBase64: image.base64, referenceBase64: portrait.base64, prompt: faceRefinePrompt() });
+        const better = await refineFaceIdentity({ baseBase64: image.base64, referenceBase64: portrait.base64, prompt: faceRefinePrompt(ctx.character.age) });
         if (!better.blurred) {
           image = better;
           refined = "applied";

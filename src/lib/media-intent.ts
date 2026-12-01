@@ -109,7 +109,7 @@ const SCENE_SCHEMA = {
  */
 export async function composeMediaScene(opts: {
   kind: MediaKind;
-  character: { name: string; appearance: string };
+  character: { name: string; appearance: string; age?: number };
   history: ChatMessage[];
   request: string;
 }): Promise<string> {
@@ -122,7 +122,7 @@ export async function composeMediaScene(opts: {
       {
         role: "system",
         content: `You write the scene description for a ${opts.kind === "image" ? "photo" : "5-second video"} of a fictional adult character, ${opts.character.name}, generated from a reference portrait.
-Character's original physical description (keep consistent): ${opts.character.appearance}
+Character's original physical description (keep consistent): ${opts.character.appearance}${opts.character.age ? `\nCharacter's age (fixed, adult): ${opts.character.age} years old.` : ""}
 Rules:
 - FAITHFULNESS: include every element the user explicitly asks for (clothing, place, pose, framing, angle, activity) exactly as asked. Never replace, soften or omit any of them, and never swap them for something else.
 - FOLLOW-UPS: if the request refers to a previous photo ("another dress", "full body", "from the side", "one more", "the same but…"), copy the most recent sent scene and change ONLY what the user asks. Keep the SAME place, background, props, framing and lighting unless the user explicitly asks to change them. Example: previous "sitting at an outdoor café table with a latte, beige linen shirt" + "ahora con otro vestido" → "sitting at the same outdoor café table with a latte, now wearing a different dress (e.g. a green midi dress)". "One more"/"otra" means a new photo in the same scene with a slightly different pose or expression.

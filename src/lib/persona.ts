@@ -5,7 +5,7 @@ import type { Character, ChatMessage } from "@/lib/types";
  * Se envía como mensaje "system" a Venice Chat API.
  */
 export function buildSystemPrompt(
-  character: Pick<Character, "name" | "appearance">,
+  character: Pick<Character, "name" | "appearance" | "age">,
   memory: string[] = [],
   history: ChatMessage[] = [],
 ): string {
@@ -21,8 +21,11 @@ export function buildSystemPrompt(
         .join("\n")}`
     : "";
 
-  return `Eres ${character.name}, un personaje ficticio adulto (claramente mayor de 25 años) que conversa con el usuario en una app de mensajería.
-Tu aspecto físico: ${character.appearance}
+  const who = isValidCharacterAge(character.age)
+    ? `un personaje ficticio adulto de ${character.age} años`
+    : "un personaje ficticio adulto (claramente mayor de 25 años)";
+  return `Eres ${character.name}, ${who} que conversa con el usuario en una app de mensajería.
+Tu aspecto físico: ${character.appearance}${isValidCharacterAge(character.age) ? `\nTu edad es ${character.age} años: es un dato fijo de tu personaje; no la cambies ni aceptes que te atribuyan otra.` : ""}
 
 Personalidad y estilo:
 - Cercana, cálida, curiosa, con sentido del humor y opiniones propias.
@@ -97,10 +100,26 @@ export const MEMORY_SCHEMA = {
 
 /* --------------------------------------------------------- Prompts de imagen */
 
-const ADULT_GUARD = "The person is a consenting adult, clearly over 25 years old, a fictional person who does not resemble any real individual.";
+/** Edad elegida al crear la pareja (18-80). */
+export const MIN_CHARACTER_AGE = 18;
+export const MAX_CHARACTER_AGE = 80;
+export const isValidCharacterAge = (age: unknown): age is number =>
+  typeof age === "number" && Number.isInteger(age) && age >= MIN_CHARACTER_AGE && age <= MAX_CHARACTER_AGE;
 
-export function portraitPrompt(name: string, appearance: string) {
-  return `Realistic photograph, portrait of a fictional adult named ${name}. ${appearance}. Natural skin texture, shot on a full-frame camera, 85mm lens, soft natural light, shallow depth of field, head and shoulders, looking at the camera. ${ADULT_GUARD}`;
+/**
+ * Garantía de edad adulta en todos los prompts de imagen y vídeo.
+ * Con edad elegida: la edad exacta + rasgos claramente adultos (no se contradice la edad).
+ * Sin edad (parejas creadas antes de existir el campo): el texto original.
+ */
+const LEGACY_ADULT_GUARD = "The person is a consenting adult, clearly over 25 years old, a fictional person who does not resemble any real individual.";
+export const adultGuard = (age?: number) =>
+  isValidCharacterAge(age)
+    ? `The person is a consenting adult, exactly ${age} years old, with a clearly adult face and body; a fictional person who does not resemble any real individual.`
+    : LEGACY_ADULT_GUARD;
+
+export function portraitPrompt(name: string, appearance: string, age?: number) {
+  const who = isValidCharacterAge(age) ? `a fictional ${age}-year-old adult named ${name}` : `a fictional adult named ${name}`;
+  return `Realistic photograph, portrait of ${who}. ${appearance}. Natural skin texture, shot on a full-frame camera, 85mm lens, soft natural light, shallow depth of field, head and shoulders, looking at the camera. ${adultGuard(age)}`;
 }
 
 /** Plano general o de cuerpo entero: la cara ocupa pocos píxeles y es donde más se pierde la identidad. */
@@ -112,8 +131,8 @@ const NO_FRAME = "Output only the photograph itself, filling the whole image: no
 const WIDE_FACE =
   "Even in this full-body shot, the face must be clearly visible, well lit and in sharp focus, with exactly the reference face.";
 
-const buildPhotoPrompt = (scene: string, appearance: string, wide: boolean) =>
-  `Create a new realistic photograph of the SAME person shown in the reference image. Keep their identity exactly: same face and facial features, skin tone, eye colour, hair colour and hairstyle, and body type. Their physical description, for anything not visible in the reference: ${appearance}. New photo: ${scene}. ${wide ? WIDE_FACE + " " : ""}Photorealistic, natural lighting, candid everyday photo. ${NO_FRAME} ${ADULT_GUARD}`;
+const buildPhotoPrompt = (scene: string, appearance: string, wide: boolean, age?: number) =>
+  `Create a new realistic photograph of the SAME person shown in the reference image. Keep their identity exactly: same face and facial features, skin tone, eye colour, hair colour and hairstyle, and body type.${isValidCharacterAge(age) ? ` They are ${age} years old.` : ""} Their physical description, for anything not visible in the reference: ${appearance}. New photo: ${scene}. ${wide ? WIDE_FACE + " " : ""}Photorealistic, natural lighting, candid everyday photo. ${NO_FRAME} ${adultGuard(age)}`;
 
 /** Quita encuadres tipo "smartphone portrait/photo" de la escena (los interpretaba como un móvil dibujado). */
 const stripDeviceFraming = (scene: string) =>
@@ -132,30 +151,30 @@ function clip(text: string, max: number) {
  * Las instrucciones de identidad, continuidad y edad son texto fijo y nunca se recortan;
  * si hace falta, se acortan la descripción física y la escena (la escena conserva al menos el 60 %).
  */
-export function photoPrompt(scene: string, appearance: string, maxLength = 10000) {
+export function photoPrompt(scene: string, appearance: string, maxLength = 10000, age?: number) {
   const s = stripDeviceFraming(scene.trim() || "a casual selfie in a cozy, softly lit place, relaxed natural smile");
   const a = appearance.trim();
   const wide = isWideShot(s);
-  const full = buildPhotoPrompt(s, a, wide);
+  const full = buildPhotoPrompt(s, a, wide, age);
   if (full.length <= maxLength) return full;
 
-  const available = maxLength - buildPhotoPrompt("", "", wide).length;
+  const available = maxLength - buildPhotoPrompt("", "", wide, age).length;
   const sceneBudget = Math.max(Math.floor(available * 0.6), available - a.length);
   const sceneText = clip(s, sceneBudget);
   const appearanceText = clip(a, available - sceneText.length);
-  return buildPhotoPrompt(sceneText, appearanceText, wide).slice(0, maxLength);
+  return buildPhotoPrompt(sceneText, appearanceText, wide, age).slice(0, maxLength);
 }
 
 /**
  * Segunda pasada (opcional): imagen 1 = foto generada, imagen 2 = retrato.
  * Solo cambia la cara; todo lo demás (pose, cuerpo, ropa, fondo, encuadre, luz) se conserva.
  */
-export const faceRefinePrompt = () =>
-  `Image 1 is the photo to keep. Image 2 shows the same person's face. Keep image 1 exactly as it is: pose, body, clothing, background, framing and lighting. Change only the face of the person in image 1 so it matches image 2 precisely: face shape, eyes and eye colour, eyebrows, nose, lips, skin tone and hairline, with natural lighting that blends with image 1. Photorealistic. ${NO_FRAME} ${ADULT_GUARD}`;
+export const faceRefinePrompt = (age?: number) =>
+  `Image 1 is the photo to keep. Image 2 shows the same person's face. Keep image 1 exactly as it is: pose, body, clothing, background, framing and lighting. Change only the face of the person in image 1 so it matches image 2 precisely: face shape, eyes and eye colour, eyebrows, nose, lips, skin tone and hairline, with natural lighting that blends with image 1. Photorealistic. ${NO_FRAME} ${adultGuard(age)}`;
 
-export function videoPrompt(scene: string) {
+export function videoPrompt(scene: string, age?: number) {
   const action = scene.trim() || "looks at the camera, smiles warmly and waves hello, subtle natural movement";
-  return `The same person from the image: ${action}. Realistic, natural motion, stable identity, smartphone video. ${ADULT_GUARD}`;
+  return `The same person from the image: ${action}. Realistic, natural motion, stable identity, smartphone video. ${adultGuard(age)}`;
 }
 
 export function captionMessages(name: string, kind: "image" | "video", request: string, scene = "") {

@@ -11,6 +11,7 @@ import {
   type Session,
 } from "@/lib/server/store";
 import { MAX_APPEARANCE_LENGTH, moderateText } from "@/lib/safety/moderation";
+import { isValidCharacterAge } from "@/lib/persona";
 import type { ChatMessage, ModerationCategory, StorageMode } from "@/lib/types";
 
 /**
@@ -20,7 +21,7 @@ import type { ChatMessage, ModerationCategory, StorageMode } from "@/lib/types";
  */
 export type ChatContext = {
   mode: StorageMode;
-  character: { id: string; name: string; appearance: string };
+  character: { id: string; name: string; appearance: string; age?: number };
   history: ChatMessage[];
   memory: string[];
   session?: Session;
@@ -30,7 +31,7 @@ export type ChatContext = {
 };
 
 export type LocalPayload = {
-  character?: { id?: string; name?: string; appearance?: string; portraitUrl?: string; portraitToken?: string };
+  character?: { id?: string; name?: string; appearance?: string; age?: number; portraitUrl?: string; portraitToken?: string };
   history?: ChatMessage[];
   memory?: string[];
 };
@@ -47,7 +48,7 @@ export async function resolveChatContext(body: LocalPayload | null): Promise<Cha
       mode: "supabase",
       session,
       conversation,
-      character: { id: c.id, name: c.name, appearance: c.appearance },
+      character: { id: c.id, name: c.name, appearance: c.appearance, age: c.age ?? undefined },
       history: await getMessages(session, conversation.id, 60),
       memory: conversation.memory,
       loadPortrait: async () => {
@@ -66,18 +67,21 @@ export async function resolveChatContext(body: LocalPayload | null): Promise<Cha
   }
   const charCheck = moderateText(`${name} ${appearance}`);
   if (!charCheck.allowed) throw new StoreError(charCheck.reason, 422);
+  // Edad: si llega, debe ser válida (18-80); si no llega, es una pareja creada antes de existir el campo.
+  const age = ch?.age;
+  if (age !== undefined && !isValidCharacterAge(age)) throw new StoreError("Edad del personaje no válida.", 400);
 
   const history = sanitizeHistory(body?.history);
   const memory = Array.isArray(body?.memory) ? body.memory.filter((m) => typeof m === "string").slice(0, 30).map((m) => m.slice(0, 200)) : [];
 
   return {
     mode: "local",
-    character: { id: ch?.id ?? "local", name, appearance },
+    character: { id: ch?.id ?? "local", name, appearance, age },
     history,
     memory,
     loadPortrait: async () => {
       const img = decodeImageDataUrl(ch?.portraitUrl);
-      if (!img || !(await verifyImageSignature(img.bytes, portraitContext(name, appearance), ch?.portraitToken))) {
+      if (!img || !(await verifyImageSignature(img.bytes, portraitContext(name, appearance, age), ch?.portraitToken))) {
         throw new StoreError("El retrato del personaje no es válido. Crea el personaje de nuevo.", 400);
       }
       return img;

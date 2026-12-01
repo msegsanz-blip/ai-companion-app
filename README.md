@@ -2,8 +2,10 @@
 
 > En transformación desde Alma (rama `claude/kascai-diseno`):
 > - **Landing pública** en `/`.
-> - **Creación en una sola pantalla** en `/crear`: nombre y descripción física, retrato con Venice, voz asignada
->   automáticamente y confirmación, que lleva directamente al chat.
+> - **Creación en una sola pantalla** en `/crear`: nombre, edad (18-80, obligatoria) y descripción física, retrato
+>   con Venice, voz asignada automáticamente y confirmación, que lleva directamente al chat. La edad es un atributo
+>   propio del personaje (migración `0005_character_age.sql`) y se usa siempre como contexto en el chat, las fotos y
+>   los vídeos.
 > - **Una pareja por usuario.** La migración `supabase/migrations/0004_voice_one_partner.sql` añade la voz y la
 >   restricción en la base de datos.
 > - **Voces:** el catálogo (`src/lib/voice/catalog.ts`) aún no tiene proveedor de audio.
