@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { generateImage } from "@/lib/venice/client";
+import { assignVoice } from "@/lib/voice/assign";
 import { assertImageShowsAdult, moderateWithAI } from "@/lib/safety/ai-moderation";
 import { MAX_APPEARANCE_LENGTH } from "@/lib/safety/moderation";
 import { portraitPrompt } from "@/lib/persona";
@@ -25,7 +26,8 @@ export async function POST(request: Request) {
     const mod = await moderateWithAI(`Character name: ${name}\nAppearance: ${appearance}`);
     if (!mod.allowed) return badRequest(mod.reason, 422, { category: mod.category });
 
-    const image = await generateImage({ prompt: portraitPrompt(name, appearance) });
+    // La voz se asigna a la vez que se genera el retrato (no añade espera).
+    const [image, assigned] = await Promise.all([generateImage({ prompt: portraitPrompt(name, appearance) }), assignVoice(name, appearance)]);
     await assertImageShowsAdult(image.base64, image.mime);
 
     const bytes = new Uint8Array(Buffer.from(image.base64, "base64"));
@@ -33,6 +35,7 @@ export async function POST(request: Request) {
       image: toDataUrl(image.mime, image.base64),
       token: await signImage(bytes, portraitContext(name, appearance)),
       blurred: image.blurred,
+      voice: { id: assigned.voice.id, label: assigned.voice.label, gender: assigned.voice.gender, description: assigned.voice.description },
     });
   } catch (e) {
     return errorResponse(e);

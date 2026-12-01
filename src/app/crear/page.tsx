@@ -1,0 +1,281 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { KascaiLogo } from "@/components/kascai/brand";
+import { Icon } from "@/components/kascai/icons";
+import { btn } from "@/components/kascai/ui";
+import { api, ApiError, type CompanionResponse } from "@/lib/client/api";
+import { localStore } from "@/lib/client/local-store";
+import { MAX_APPEARANCE_LENGTH, moderateText } from "@/lib/safety/moderation";
+import type { VoiceGender } from "@/lib/voice/catalog";
+
+type AssignedVoice = { id: string; label: string; gender: VoiceGender; description: string };
+type Portrait = { image: string; token: string; blurred: boolean; voice: AssignedVoice; for: string };
+type Existing = { name: string; portraitUrl: string };
+
+/**
+ * Crear pareja en una única pantalla: nombre + descripción física → retrato
+ * (Venice) y voz asignada automáticamente → confirmar → chat.
+ * Una sola pareja por usuario: crear otra sustituye a la actual.
+ */
+export default function CreatePartnerPage() {
+  const router = useRouter();
+  const [name, setName] = useState("");
+  const [appearance, setAppearance] = useState("");
+  const [portrait, setPortrait] = useState<Portrait | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [existing, setExisting] = useState<Existing | null>(null);
+  const [checked, setChecked] = useState(false);
+  const [replacing, setReplacing] = useState(false);
+  const portraitRef = useRef<HTMLElement>(null);
+
+  // En móvil el retrato queda bajo el formulario: se muestra al terminar de generarse.
+  useEffect(() => {
+    if (portrait) portraitRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [portrait]);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await api<CompanionResponse>("/api/companion");
+        const state = res.mode === "local" ? await localStore.load() : res.state;
+        if (!cancelled && state) setExisting({ name: state.character.name, portraitUrl: state.character.portraitUrl });
+      } catch {
+        /* sin pareja previa */
+      } finally {
+        if (!cancelled) setChecked(true);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const canGenerate = name.trim().length > 0 && appearance.trim().length >= 10 && !loading && !saving;
+  const key = `${name.trim()}\n${appearance.trim()}`;
+  // La firma del retrato está ligada al nombre y la descripción con que se generó.
+  const stale = portrait !== null && portrait.for !== key;
+  const showForm = checked && (!existing || replacing);
+
+  async function generate() {
+    setError(null);
+    const mod = moderateText(`${name} ${appearance}`);
+    if (!mod.allowed) return setError(mod.reason);
+    setLoading(true);
+    try {
+      const res = await api<Omit<Portrait, "for">>("/api/companion/portrait", { body: { name, appearance } });
+      setPortrait({ ...res, for: key });
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "No se pudo generar el retrato.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function confirm() {
+    if (!portrait || stale) return;
+    if (existing && !window.confirm(`${portrait.for.split("\n")[0]} sustituirá a ${existing.name} y se borrará vuestra conversación. ¿Continuar?`)) return;
+    setError(null);
+    setSaving(true);
+    try {
+      const body = { name: name.trim(), appearance: appearance.trim(), portrait: portrait.image, token: portrait.token, voiceId: portrait.voice.id };
+      const res = await api<CompanionResponse & { voiceId?: string }>("/api/companion", { body });
+      if (res.mode === "local") {
+        await localStore.saveCharacter({
+          id: crypto.randomUUID(),
+          name: body.name,
+          appearance: body.appearance,
+          portraitUrl: portrait.image,
+          portraitToken: portrait.token,
+          voiceId: res.voiceId ?? portrait.voice.id,
+          createdAt: new Date().toISOString(),
+        });
+      }
+      router.push("/chat");
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "No se pudo guardar tu pareja.");
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="min-h-dvh bg-cream text-ink">
+      <header className="border-b border-line/70 bg-cream/85 backdrop-blur-xl">
+        <div className="mx-auto flex h-16 max-w-5xl items-center justify-between px-5">
+          <KascaiLogo />
+          {existing && (
+            <Link href="/chat" className={`${btn.base} ${btn.ghost} ${btn.size.md}`}>
+              Ir al chat
+            </Link>
+          )}
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-5xl px-5 pb-16 pt-10 md:pt-14">
+        {!checked && <p className="py-20 text-center text-ink-soft">Cargando…</p>}
+
+        {checked && existing && !replacing && (
+          <section className="mx-auto max-w-lg animate-rise rounded-[1.75rem] border border-line bg-paper p-7 text-center shadow-soft">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={existing.portraitUrl} alt={`Retrato de ${existing.name}`} className="mx-auto h-28 w-28 rounded-[1.75rem] object-cover" />
+            <h1 className="mt-5 font-display text-2xl font-bold tracking-tight">Ya tienes pareja: {existing.name}</h1>
+            <p className="mt-2 text-ink-soft">En Kascai cada persona tiene una única pareja.</p>
+            <div className="mt-7 flex flex-col gap-3">
+              <Link href="/chat" className={`${btn.base} ${btn.brand} ${btn.size.lg}`}>
+                Seguir hablando con {existing.name}
+              </Link>
+              <button type="button" onClick={() => setReplacing(true)} className={`${btn.base} ${btn.ghost} ${btn.size.md}`}>
+                Crear otra en su lugar
+              </button>
+            </div>
+            <p className="mt-4 text-xs text-ink-soft">Si creas otra, sustituirá a {existing.name} y se borrará vuestra conversación.</p>
+          </section>
+        )}
+
+        {showForm && (
+          <div className="grid items-start gap-10 md:grid-cols-[1fr_minmax(0,380px)]">
+            <section className="animate-rise">
+              <p className="text-[13px] font-semibold uppercase tracking-[0.14em] text-brand">Crear tu pareja</p>
+              <h1 className="mt-3 font-display text-3xl font-bold tracking-tight text-balance md:text-[2.6rem] md:leading-[1.1]">
+                ¿Cómo es?
+              </h1>
+              <p className="mt-3 max-w-[48ch] text-[17px] leading-relaxed text-ink-soft">
+                Dale un nombre y descríbela físicamente con tus palabras. Nosotros le damos cara y voz.
+              </p>
+
+              {replacing && existing && (
+                <p className="mt-5 rounded-2xl border border-gold/50 bg-gold/10 px-4 py-3 text-sm text-ink">
+                  La nueva pareja sustituirá a {existing.name} cuando la confirmes.{" "}
+                  <button type="button" onClick={() => setReplacing(false)} className="font-semibold underline underline-offset-2">
+                    Cancelar
+                  </button>
+                </p>
+              )}
+
+              <div className="mt-8 space-y-5">
+                <label className="block">
+                  <span className="mb-2 block text-sm font-semibold">Nombre</span>
+                  <input
+                    value={name}
+                    maxLength={40}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="Ej. Nora"
+                    autoComplete="off"
+                    className="h-12 w-full rounded-2xl border border-line bg-paper px-4 outline-none transition placeholder:text-ink-soft/60 focus:border-brand"
+                  />
+                </label>
+
+                <label className="block">
+                  <span className="mb-2 flex items-baseline justify-between text-sm font-semibold">
+                    Descripción física
+                    <span className="text-xs font-normal text-ink-soft tabular-nums">
+                      {appearance.length}/{MAX_APPEARANCE_LENGTH}
+                    </span>
+                  </span>
+                  <textarea
+                    value={appearance}
+                    maxLength={MAX_APPEARANCE_LENGTH}
+                    onChange={(e) => setAppearance(e.target.value)}
+                    rows={5}
+                    placeholder="Ej. Mujer de unos 30 años, pelo castaño ondulado, ojos verdes, pecas y una sonrisa cálida."
+                    className="w-full resize-none rounded-2xl border border-line bg-paper px-4 py-3 leading-relaxed outline-none transition placeholder:text-ink-soft/60 focus:border-brand"
+                  />
+                </label>
+
+                <p className="flex gap-2 text-sm leading-relaxed text-ink-soft">
+                  <Icon name="shield" className="mt-0.5 h-4 w-4 shrink-0 text-brand" />
+                  Describe a una persona adulta y ficticia. No se permiten menores, personas reales ni contenido no consentido.
+                </p>
+
+                {error && (
+                  <p role="alert" className="rounded-2xl border border-brand/30 bg-brand-soft px-4 py-3 text-sm text-brand-deep">
+                    {error}
+                  </p>
+                )}
+
+                <button
+                  type="button"
+                  onClick={generate}
+                  disabled={!canGenerate}
+                  className={`${btn.base} ${portrait ? btn.ghost : btn.primary} ${btn.size.lg} w-full md:w-auto`}
+                >
+                  {loading ? "Generando…" : portrait ? "Regenerar retrato" : "Generar retrato"}
+                </button>
+              </div>
+            </section>
+
+            <aside ref={portraitRef} className="scroll-mt-4 space-y-4 md:sticky md:top-8">
+              <div className="relative aspect-[4/5] overflow-hidden rounded-[1.75rem] border border-line bg-paper shadow-soft">
+                {portrait ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={portrait.image} alt={`Retrato de ${portrait.for.split("\n")[0]}`} className="h-full w-full object-cover" />
+                ) : (
+                  <div className={`flex h-full flex-col items-center justify-center gap-3 bg-gradient-to-br from-cream-2 to-brand-soft/60 p-8 text-center text-ink-soft ${loading ? "invisible" : ""}`}>
+                    <Icon name="photo" className="h-9 w-9" />
+                    <p className="text-sm">Aquí aparecerá su retrato</p>
+                  </div>
+                )}
+                {loading && (
+                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-paper/85 backdrop-blur-sm" role="status">
+                    <span className="h-8 w-8 animate-spin rounded-full border-2 border-brand border-t-transparent" />
+                    <p className="font-semibold">Creando su retrato…</p>
+                    <p className="text-xs text-ink-soft">Suele tardar unos 20 segundos</p>
+                  </div>
+                )}
+                {portrait && !loading && (
+                  <p className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-ink/70 to-transparent px-5 pb-4 pt-10 font-display text-xl font-bold text-paper">
+                    {portrait.for.split("\n")[0]}
+                  </p>
+                )}
+              </div>
+
+              {portrait && !loading && (
+                <div className="animate-rise space-y-4">
+                  <div className="flex items-center gap-3 rounded-2xl border border-line bg-paper p-4">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand-soft text-brand-deep">
+                      <Icon name="voice" className="h-5 w-5" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-semibold">
+                        Su voz: {portrait.voice.label} · {portrait.voice.gender === "female" ? "femenina" : "masculina"}
+                      </p>
+                      <p className="text-xs text-ink-soft">Asignada según su descripción. Podrás escucharla y cambiarla muy pronto.</p>
+                    </div>
+                    <button type="button" disabled aria-label="Escuchar su voz (próximamente)" title="Próximamente" className="flex h-9 w-9 items-center justify-center rounded-full border border-line text-ink-soft opacity-50">
+                      <Icon name="play" className="ml-0.5 h-3.5 w-3.5" />
+                    </button>
+                  </div>
+
+                  {portrait.blurred && (
+                    <p className="rounded-2xl border border-line bg-cream-2 px-4 py-3 text-sm text-ink-soft">
+                      Venice ha difuminado el retrato por su filtro de contenido. Prueba a regenerarlo.
+                    </p>
+                  )}
+                  {stale && (
+                    <p className="rounded-2xl border border-line bg-cream-2 px-4 py-3 text-sm text-ink-soft">
+                      Has cambiado el nombre o la descripción: regenera el retrato para continuar.
+                    </p>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={confirm}
+                    disabled={saving || stale}
+                    className={`${btn.base} ${btn.brand} ${btn.size.lg} w-full`}
+                  >
+                    {saving ? "Guardando…" : `Confirmar y hablar con ${portrait.for.split("\n")[0]}`}
+                  </button>
+                </div>
+              )}
+            </aside>
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}

@@ -1,15 +1,15 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { AGE_COOKIE, verifyAgeToken } from "@/lib/age/token";
+import { isPublicPath } from "@/lib/age/public-paths";
 
 /**
- * Puerta de acceso para adultos: ninguna pantalla ni API de la app es
- * accesible sin una cookie de verificación de edad válida y firmada.
+ * Puerta de acceso para adultos: crear pareja, chat y todas las APIs exigen una
+ * cookie de verificación de edad válida y firmada. La landing ("/" exacto), las
+ * páginas legales y la propia verificación son públicas (ver isPublicPath).
  */
-const PUBLIC_PATHS = ["/verificar-edad", "/bloqueado", "/api/verificar-edad"];
-
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
-  if (PUBLIC_PATHS.some((p) => pathname.startsWith(p))) return NextResponse.next();
+  if (isPublicPath(pathname)) return NextResponse.next();
 
   if (request.cookies.get("age_blocked")?.value === "1") {
     return NextResponse.redirect(new URL("/bloqueado", request.url));

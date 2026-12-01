@@ -1,4 +1,15 @@
-# Alma · Compañía virtual con IA
+# Kascai · Pareja virtual con IA
+
+> En transformación desde Alma (rama `claude/kascai-diseno`):
+> - **Landing pública** en `/`.
+> - **Creación en una sola pantalla** en `/crear`: nombre y descripción física, retrato con Venice, voz asignada
+>   automáticamente y confirmación, que lleva directamente al chat.
+> - **Una pareja por usuario.** La migración `supabase/migrations/0004_voice_one_partner.sql` añade la voz y la
+>   restricción en la base de datos.
+> - **Voces:** el catálogo (`src/lib/voice/catalog.ts`) aún no tiene proveedor de audio.
+> - **Verificación de edad:** obligatoria antes de `/crear`, `/chat` y todas las APIs.
+
+## Origen: Alma · Compañía virtual con IA
 
 Aplicación web, pensada para móviles, en la que creas un personaje ficticio adulto y conversas con él.
 Está hecha con **Next.js 16 (App Router) + TypeScript + Tailwind CSS 4**, usa **Venice AI** para el texto, las

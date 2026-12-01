@@ -6,6 +6,8 @@ export type Character = {
   portraitUrl: string;
   /** Modo local: firma del servidor que prueba que el retrato lo generó Venice. */
   portraitToken?: string;
+  /** Voz asignada automáticamente (id del catálogo de src/lib/voice/catalog.ts). */
+  voiceId?: string;
   createdAt: string;
 };
 
