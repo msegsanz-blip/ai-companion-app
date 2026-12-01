@@ -103,9 +103,33 @@ export function portraitPrompt(name: string, appearance: string) {
   return `Realistic photograph, portrait of a fictional adult named ${name}. ${appearance}. Natural skin texture, shot on a full-frame camera, 85mm lens, soft natural light, shallow depth of field, head and shoulders, looking at the camera. ${ADULT_GUARD}`;
 }
 
-export function photoPrompt(scene: string, appearance: string) {
+const buildPhotoPrompt = (scene: string, appearance: string) =>
+  `Create a new realistic photograph of the SAME person shown in the reference image. Keep their identity exactly: same face and facial features, skin tone, eye colour, hair colour and hairstyle, and body type. Their physical description, for anything not visible in the reference: ${appearance}. New photo: ${scene}. Photorealistic, natural lighting, candid smartphone photo quality. ${ADULT_GUARD}`;
+
+/** Recorta en un límite de palabra, marcando el corte. */
+function clip(text: string, max: number) {
+  if (text.length <= max) return text;
+  const cut = text.slice(0, Math.max(0, max - 1));
+  const space = cut.lastIndexOf(" ");
+  return `${(space > max * 0.6 ? cut.slice(0, space) : cut).trim()}…`;
+}
+
+/**
+ * Prompt de la foto ajustado al límite del modelo (p. ej. 1.500 en qwen-edit-uncensored).
+ * Las instrucciones de identidad, continuidad y edad son texto fijo y nunca se recortan;
+ * si hace falta, se acortan la descripción física y la escena (la escena conserva al menos el 60 %).
+ */
+export function photoPrompt(scene: string, appearance: string, maxLength = 10000) {
   const s = scene.trim() || "a casual selfie in a cozy, softly lit place, relaxed natural smile";
-  return `Create a new realistic photograph of the SAME person shown in the reference image. Keep their identity exactly: same face and facial features, skin tone, eye colour, hair colour and hairstyle, and body type. Their physical description, for anything not visible in the reference: ${appearance}. New photo: ${s}. Photorealistic, natural lighting, candid smartphone photo quality. ${ADULT_GUARD}`;
+  const a = appearance.trim();
+  const full = buildPhotoPrompt(s, a);
+  if (full.length <= maxLength) return full;
+
+  const available = maxLength - buildPhotoPrompt("", "").length;
+  const sceneBudget = Math.max(Math.floor(available * 0.6), available - a.length);
+  const sceneText = clip(s, sceneBudget);
+  const appearanceText = clip(a, available - sceneText.length);
+  return buildPhotoPrompt(sceneText, appearanceText).slice(0, maxLength);
 }
 
 export function videoPrompt(scene: string) {

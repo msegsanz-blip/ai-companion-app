@@ -30,6 +30,17 @@ export const veniceModels = {
   video: process.env.VENICE_VIDEO_MODEL ?? "wan-2.6-flash-image-to-video",
 };
 
+/**
+ * Límite de caracteres del prompt por modelo de edición (GET /models → promptCharacterLimit).
+ * Para modelos no listados se usa 1.500, el más bajo entre los de edición que usamos.
+ */
+const PROMPT_LIMITS: Record<string, number> = {
+  "seedream-v5-5-edit": 10000,
+  "seedream-v4-edit": 10000,
+  "qwen-edit-uncensored": 1500,
+};
+export const promptLimit = (model: string) => PROMPT_LIMITS[model] ?? 1500;
+
 export const videoSettings = {
   duration: process.env.VENICE_VIDEO_DURATION ?? "5s",
   resolution: process.env.VENICE_VIDEO_RESOLUTION ?? "720p",

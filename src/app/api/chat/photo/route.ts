@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { chatCompletion, generateFromReference } from "@/lib/venice/client";
-import { VeniceError, veniceModels, veniceSafeMode } from "@/lib/venice/config";
+import { promptLimit, VeniceError, veniceModels, veniceSafeMode } from "@/lib/venice/config";
 import { assertImageShowsAdult, moderateWithAI } from "@/lib/safety/ai-moderation";
 import { MAX_MESSAGE_LENGTH } from "@/lib/safety/moderation";
 import { captionMessages, photoPrompt } from "@/lib/persona";
@@ -57,7 +57,13 @@ export async function POST(request: Request) {
     stage = "generation";
     const portrait = await ctx.loadPortrait();
     const captionPromise = chatCompletion({ messages: captionMessages(ctx.character.name, "image", detail, scene), maxTokens: 60 }).catch(() => "");
-    const image = await generateFromReference({ referenceBase64: portrait.base64, prompt: photoPrompt(scene, ctx.character.appearance) });
+    const prompt = photoPrompt(scene, ctx.character.appearance, promptLimit(veniceModels.imageEdit));
+    const genStarted = Date.now();
+    const image = await generateFromReference({ referenceBase64: portrait.base64, prompt });
+    // Solo para diagnóstico local (MEDIA_DEBUG=1): prompt completo enviado y tiempo de Venice.
+    if (process.env.MEDIA_DEBUG === "1") {
+      console.info(JSON.stringify({ event: "media_debug_generation", ref, model: veniceModels.imageEdit, safeMode: veniceSafeMode, promptLength: prompt.length, prompt, veniceMs: Date.now() - genStarted, blurred: image.blurred }));
+    }
 
     if (image.blurred) {
       stage = "provider_filter";
