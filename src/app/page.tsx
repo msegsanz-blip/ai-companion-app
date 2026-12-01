@@ -1,188 +1,199 @@
-"use client";
+import Link from "next/link";
+import { KascaiLogo } from "@/components/kascai/brand";
+import { ChatPreview } from "@/components/kascai/chat-preview";
+import { Icon } from "@/components/kascai/icons";
+import { ButtonLink, Pill, SectionHeading } from "@/components/kascai/ui";
+import { FAQ, FEATURES, PLANS, STEPS } from "@/lib/kascai/content";
 
-import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
-import { Button, Notice, Spinner } from "@/components/ui";
-import { api, ApiError, type CompanionResponse } from "@/lib/client/api";
-import { localStore } from "@/lib/client/local-store";
-import { MAX_APPEARANCE_LENGTH, moderateText } from "@/lib/safety/moderation";
+const NAV = [
+  { href: "#como-funciona", label: "Cómo funciona" },
+  { href: "#caracteristicas", label: "Características" },
+  { href: "#planes", label: "Planes" },
+  { href: "#faq", label: "FAQ" },
+];
 
-type Portrait = { image: string; token: string; blurred: boolean; for: string };
-
-export default function CreateCharacterPage() {
-  const router = useRouter();
-  const [name, setName] = useState("");
-  const [appearance, setAppearance] = useState("");
-  const [portrait, setPortrait] = useState<Portrait | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [existing, setExisting] = useState<string | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await api<CompanionResponse>("/api/companion");
-        const state = res.mode === "local" ? await localStore.load() : res.state;
-        if (!cancelled && state) setExisting(state.character.name);
-      } catch {
-        /* sin personaje previo */
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const canGenerate = name.trim().length > 0 && appearance.trim().length >= 10;
-  const key = `${name.trim()}\n${appearance.trim()}`;
-  // La firma del retrato está ligada al nombre y la descripción con que se generó.
-  const stale = portrait !== null && portrait.for !== key;
-
-  async function generate() {
-    setError(null);
-    const mod = moderateText(`${name} ${appearance}`);
-    if (!mod.allowed) return setError(mod.reason);
-    setLoading(true);
-    try {
-      const res = await api<Omit<Portrait, "for">>("/api/companion/portrait", { body: { name, appearance } });
-      setPortrait({ ...res, for: key });
-    } catch (e) {
-      setError(e instanceof ApiError ? e.message : "No se pudo generar el retrato.");
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function startChat() {
-    if (!portrait) return;
-    setError(null);
-    setSaving(true);
-    try {
-      const body = { name: name.trim(), appearance: appearance.trim(), portrait: portrait.image, token: portrait.token };
-      const res = await api<CompanionResponse>("/api/companion", { body });
-      if (res.mode === "local") {
-        await localStore.saveCharacter({
-          id: crypto.randomUUID(),
-          name: body.name,
-          appearance: body.appearance,
-          portraitUrl: portrait.image,
-          portraitToken: portrait.token,
-          createdAt: new Date().toISOString(),
-        });
-      }
-      router.push("/chat");
-    } catch (e) {
-      setError(e instanceof ApiError ? e.message : "No se pudo guardar el personaje.");
-      setSaving(false);
-    }
-  }
-
+export default function Landing() {
   return (
-    <main className="flex flex-1 flex-col px-5 pt-6 pb-safe">
-      <header className="mb-6 flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <span className="font-display text-2xl font-semibold tracking-tight">Alma</span>
+    <div className="min-h-dvh bg-cream text-ink">
+      <header className="sticky top-0 z-30 border-b border-line/70 bg-cream/85 backdrop-blur-xl">
+        <div className="mx-auto flex h-16 max-w-6xl items-center gap-6 px-5">
+          <KascaiLogo />
+          <nav aria-label="Secciones" className="hidden flex-1 justify-center gap-7 text-[15px] text-ink-soft md:flex">
+            {NAV.map((n) => (
+              <a key={n.href} href={n.href} className="transition hover:text-ink">
+                {n.label}
+              </a>
+            ))}
+          </nav>
+          <ButtonLink href="/crear" variant="primary" className="ml-auto md:ml-0">
+            Crear mi pareja
+          </ButtonLink>
         </div>
-        {existing && (
-          <button onClick={() => router.push("/chat")} className="text-sm text-rose-300 hover:text-rose-200">
-            Volver con {existing} →
-          </button>
-        )}
+        <nav aria-label="Secciones" className="flex gap-5 overflow-x-auto px-5 pb-3 text-sm text-ink-soft [scrollbar-width:none] md:hidden">
+          {NAV.map((n) => (
+            <a key={n.href} href={n.href} className="shrink-0 transition hover:text-ink">
+              {n.label}
+            </a>
+          ))}
+        </nav>
       </header>
 
-      <section className="animate-rise">
-        <h1 className="font-display text-[28px] font-semibold leading-tight">Crea a tu compañía</h1>
-        <p className="mt-2 text-[15px] text-white/60">Dale un nombre y describe cómo es. Nosotros le damos rostro.</p>
-      </section>
-
-      {/* Retrato */}
-      <div className="relative mx-auto mt-6 aspect-[4/5] w-full max-w-[280px] overflow-hidden rounded-[28px] border border-white/10 bg-white/[.04] shadow-2xl shadow-black/40">
-        {portrait ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={portrait.image} alt={`Retrato de ${name}`} className="h-full w-full object-cover" />
-        ) : (
-          <div className={`flex h-full flex-col items-center justify-center gap-2 p-6 text-center text-white/40 ${loading ? "invisible" : ""}`}>
-            <svg viewBox="0 0 24 24" className="h-10 w-10" fill="none" stroke="currentColor" strokeWidth="1.5">
-              <path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 9a7 7 0 0 1 14 0" strokeLinecap="round" />
-            </svg>
-            <span className="text-sm">Aquí aparecerá su retrato</span>
+      <main>
+        {/* Hero */}
+        <section className="relative overflow-hidden">
+          <div aria-hidden className="absolute inset-x-0 top-0 -z-0 h-[520px] bg-gradient-to-b from-cream-2/70 to-transparent" />
+          <div className="relative mx-auto grid max-w-6xl items-center gap-14 px-5 pb-20 pt-12 md:grid-cols-[1.1fr_1fr] md:pb-28 md:pt-20">
+            <div className="animate-rise">
+              <Pill>
+                <span className="h-1.5 w-1.5 rounded-full bg-brand" /> Solo +18 · Personajes ficticios con IA
+              </Pill>
+              <h1 className="mt-6 font-display text-[2.6rem] font-extrabold leading-[1.03] tracking-[-0.03em] text-balance md:text-[4rem]">
+                Tu pareja virtual, <span className="text-brand">a tu manera</span>.
+              </h1>
+              <p className="mt-5 max-w-[46ch] text-[18px] leading-relaxed text-ink-soft text-pretty">
+                Descríbela en una frase, conoce su cara y su voz, y empieza a hablar. Texto, fotos, vídeos y notas de voz con
+                alguien que se acuerda de ti.
+              </p>
+              <div className="mt-8 flex flex-wrap gap-3">
+                <ButtonLink href="/crear" variant="brand" size="lg">
+                  Crear mi pareja
+                </ButtonLink>
+                <ButtonLink href="#como-funciona" variant="ghost" size="lg">
+                  Ver cómo funciona
+                </ButtonLink>
+              </div>
+              <p className="mt-5 text-sm text-ink-soft">Gratis para empezar. Sin tarjeta.</p>
+            </div>
+            <ChatPreview />
           </div>
-        )}
-        {loading && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/60 backdrop-blur-sm">
-            <Spinner className="h-7 w-7 text-rose-300" />
-            <span className="text-sm text-white/80">Generando retrato…</span>
-            <span className="text-xs text-white/50">Puede tardar hasta un minuto</span>
+        </section>
+
+        {/* Cómo funciona */}
+        <section id="como-funciona" className="scroll-mt-24 border-t border-line/70 bg-paper py-20 md:py-28">
+          <div className="mx-auto max-w-6xl px-5">
+            <SectionHeading eyebrow="Cómo funciona" title="En un minuto, sin formularios eternos" intro="Una sola pantalla para crearla. Todo lo demás pasa conversando." />
+            <ol className="mt-14 grid gap-5 md:grid-cols-3">
+              {STEPS.map((s, i) => (
+                <li key={s.title} className="rounded-[1.75rem] border border-line bg-cream p-7">
+                  <span className="flex h-10 w-10 items-center justify-center rounded-full bg-ink font-display text-sm font-bold text-paper">{i + 1}</span>
+                  <h3 className="mt-5 font-display text-xl font-bold tracking-tight">{s.title}</h3>
+                  <p className="mt-2 leading-relaxed text-ink-soft">{s.body}</p>
+                </li>
+              ))}
+            </ol>
           </div>
-        )}
-        {portrait && !loading && (
-          <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent p-4">
-            <p className="font-display text-xl font-semibold">{name}</p>
+        </section>
+
+        {/* Características */}
+        <section id="caracteristicas" className="scroll-mt-24 py-20 md:py-28">
+          <div className="mx-auto max-w-6xl px-5">
+            <SectionHeading
+              eyebrow="Características"
+              title="Una relación que se siente de verdad"
+              intro="Habla como hablarías con cualquiera: con mensajes, fotos y audios. Kascai se encarga de que siempre sea la misma persona."
+            />
+            <ul className="mt-14 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+              {FEATURES.map((f) => (
+                <li key={f.title} className="rounded-[1.75rem] border border-line bg-paper p-7 shadow-soft">
+                  <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-brand-soft text-brand-deep">
+                    <Icon name={f.icon} />
+                  </span>
+                  <h3 className="mt-5 font-display text-lg font-bold tracking-tight">{f.title}</h3>
+                  <p className="mt-2 leading-relaxed text-ink-soft">{f.body}</p>
+                </li>
+              ))}
+            </ul>
           </div>
-        )}
-      </div>
+        </section>
 
-      {/* Formulario */}
-      <div className="mt-6 space-y-4">
-        <label className="block">
-          <span className="mb-2 block text-sm font-medium text-white/80">Nombre</span>
-          <input
-            value={name}
-            maxLength={40}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="Ej. Lucía"
-            className="h-12 w-full rounded-2xl border border-white/10 bg-white/5 px-4 outline-none placeholder:text-white/30 focus:border-rose-400/60"
-          />
-        </label>
+        {/* Planes (visual, sin pasarela de pago) */}
+        <section id="planes" className="scroll-mt-24 border-y border-line/70 bg-cream-2/50 py-20 md:py-28">
+          <div className="mx-auto max-w-6xl px-5">
+            <SectionHeading eyebrow="Planes" title="Empieza gratis y sube cuando quieras" intro="Precios orientativos: los pagos todavía no están disponibles." />
+            <div className="mt-14 grid gap-5 lg:grid-cols-3">
+              {PLANS.map((p) => (
+                <article
+                  key={p.id}
+                  className={`relative flex flex-col rounded-[1.75rem] border p-7 ${p.highlight ? "border-brand bg-paper shadow-lift" : "border-line bg-paper"}`}
+                >
+                  {p.highlight && (
+                    <span className="absolute -top-3 left-7 rounded-full bg-brand px-3 py-1 text-xs font-semibold text-paper">Más elegido</span>
+                  )}
+                  <h3 className="font-display text-xl font-bold">{p.name}</h3>
+                  <p className="mt-1 text-sm text-ink-soft">{p.tagline}</p>
+                  <p className="mt-6 flex items-baseline gap-2">
+                    <span className="font-display text-4xl font-extrabold tracking-tight">{p.price}</span>
+                    <span className="text-sm text-ink-soft">{p.period}</span>
+                  </p>
+                  <ul className="mt-6 flex-1 space-y-3 text-[15px]">
+                    {p.features.map((f) => (
+                      <li key={f.label} className={`flex gap-3 ${f.included ? "" : "text-ink-soft/70 line-through decoration-ink-soft/30"}`}>
+                        <Icon name={f.included ? "check" : "minus"} className={`mt-0.5 h-5 w-5 shrink-0 ${f.included ? "text-brand" : "text-ink-soft/60"}`} />
+                        {f.label}
+                      </li>
+                    ))}
+                  </ul>
+                  {p.id === "gratis" ? (
+                    <ButtonLink href="/crear" variant="primary" className="mt-8 w-full">
+                      Empezar gratis
+                    </ButtonLink>
+                  ) : (
+                    <button type="button" disabled className="mt-8 h-11 w-full rounded-full border border-line bg-cream-2 text-[15px] font-semibold text-ink-soft">
+                      Próximamente
+                    </button>
+                  )}
+                </article>
+              ))}
+            </div>
+          </div>
+        </section>
 
-        <label className="block">
-          <span className="mb-2 flex items-baseline justify-between text-sm font-medium text-white/80">
-            Apariencia
-            <span className="text-xs font-normal text-white/40">
-              {appearance.length}/{MAX_APPEARANCE_LENGTH}
-            </span>
-          </span>
-          <textarea
-            value={appearance}
-            maxLength={MAX_APPEARANCE_LENGTH}
-            onChange={(e) => setAppearance(e.target.value)}
-            rows={4}
-            placeholder="Describe a un personaje adulto: edad aproximada, pelo, ojos, estilo…"
-            className="w-full resize-none rounded-2xl border border-white/10 bg-white/5 px-4 py-3 leading-relaxed outline-none placeholder:text-white/30 focus:border-rose-400/60"
-          />
-        </label>
+        {/* FAQ */}
+        <section id="faq" className="scroll-mt-24 py-20 md:py-28">
+          <div className="mx-auto max-w-3xl px-5">
+            <SectionHeading eyebrow="Preguntas frecuentes" title="Lo que suele preguntarse" />
+            <div className="mt-12 divide-y divide-line rounded-[1.75rem] border border-line bg-paper">
+              {FAQ.map((f) => (
+                <details key={f.q} className="group px-6 py-5 [&_summary::-webkit-details-marker]:hidden">
+                  <summary className="flex cursor-pointer list-none items-center justify-between gap-4 font-semibold">
+                    {f.q}
+                    <Icon name="plus" className="h-5 w-5 shrink-0 text-ink-soft transition group-open:rotate-45" />
+                  </summary>
+                  <p className="mt-3 leading-relaxed text-ink-soft">{f.a}</p>
+                </details>
+              ))}
+            </div>
+          </div>
+        </section>
 
-        <p className="text-xs leading-relaxed text-white/40">
-          Solo personajes ficticios y adultos. No se permiten menores, personas reales ni contenido no consentido.
-        </p>
+        {/* Llamada final */}
+        <section className="px-5 pb-20 md:pb-28">
+          <div className="mx-auto max-w-6xl rounded-[2rem] bg-ink px-8 py-14 text-center text-paper md:py-20">
+            <h2 className="font-display text-3xl font-bold tracking-tight text-balance md:text-5xl">¿Cómo sería tu pareja ideal?</h2>
+            <p className="mx-auto mt-4 max-w-xl text-paper/75">Descríbela y conócela en menos de un minuto.</p>
+            <ButtonLink href="/crear" variant="brand" size="lg" className="mt-8">
+              Crear mi pareja
+            </ButtonLink>
+          </div>
+        </section>
+      </main>
 
-        {portrait?.blurred && (
-          <Notice tone="info">Venice ha difuminado la imagen por su filtro de contenido adulto. Prueba a regenerarla.</Notice>
-        )}
-        {portrait && stale && (
-          <Notice tone="info">Has cambiado el nombre o la descripción: regenera el retrato para continuar.</Notice>
-        )}
-        {error && <Notice>{error}</Notice>}
-      </div>
-
-      <div className="mt-auto space-y-3 pt-6">
-        {portrait ? (
-          <>
-            <Button className="w-full" onClick={startChat} loading={saving} disabled={loading || stale}>
-              Empezar a conversar
-            </Button>
-            <Button variant="soft" className="w-full" onClick={generate} loading={loading} disabled={saving || !canGenerate}>
-              ↻ Regenerar retrato
-            </Button>
-          </>
-        ) : (
-          <Button className="w-full" onClick={generate} loading={loading} disabled={!canGenerate}>
-            ✦ Generar retrato
-          </Button>
-        )}
-      </div>
-    </main>
+      <footer className="border-t border-line/70 bg-paper">
+        <div className="mx-auto flex max-w-6xl flex-col gap-6 px-5 py-10 md:flex-row md:items-start md:justify-between">
+          <div className="max-w-sm">
+            <KascaiLogo />
+            <p className="mt-3 text-sm leading-relaxed text-ink-soft">
+              Servicio exclusivo para mayores de 18 años. Los personajes son ficticios y están generados por inteligencia artificial.
+            </p>
+          </div>
+          <nav aria-label="Legal" className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-ink-soft">
+            <Link href="/legal/terminos" className="hover:text-ink">Términos</Link>
+            <Link href="/legal/privacidad" className="hover:text-ink">Privacidad</Link>
+            <Link href="/legal/cookies" className="hover:text-ink">Cookies</Link>
+          </nav>
+        </div>
+        <p className="border-t border-line/70 py-5 text-center text-xs text-ink-soft">© 2026 Kascai</p>
+      </footer>
+    </div>
   );
 }

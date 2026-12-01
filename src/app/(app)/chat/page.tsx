@@ -35,7 +35,7 @@ export default function ChatPage() {
         const res = await api<CompanionResponse>("/api/companion");
         const state = res.mode === "local" ? await localStore.load() : res.state;
         if (cancelled) return;
-        if (!state) return router.replace("/");
+        if (!state) return router.replace("/crear");
         setMode(res.mode);
         setCharacter(state.character);
         setMessages(state.messages);
@@ -214,7 +214,7 @@ export default function ChatPage() {
     try {
       if (mode === "local") await localStore.reset();
       else await api("/api/companion", { method: "DELETE" });
-      router.push("/");
+      router.push("/crear");
     } catch (e) {
       flash(e instanceof ApiError ? e.message : "No se pudo borrar el personaje.");
     }
@@ -224,7 +224,7 @@ export default function ChatPage() {
     <main className="flex h-dvh flex-col">
       {/* Cabecera */}
       <header className="sticky top-0 z-10 flex items-center gap-3 border-b border-white/5 bg-[#0b0710]/80 px-3 py-2.5 backdrop-blur-xl">
-        <button onClick={() => router.push("/")} aria-label="Volver" className="rounded-full p-2 text-white/70 hover:bg-white/5">
+        <button onClick={() => router.push("/crear")} aria-label="Volver" className="rounded-full p-2 text-white/70 hover:bg-white/5">
           <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2">
             <path d="m15 18-6-6 6-6" strokeLinecap="round" strokeLinejoin="round" />
           </svg>

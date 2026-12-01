@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Button, Notice } from "@/components/ui";
+import { KascaiLogo } from "@/components/kascai/brand";
+import { btn } from "@/components/kascai/ui";
 
 export default function AgeGatePage() {
   const [birthdate, setBirthdate] = useState("");
@@ -34,13 +35,14 @@ export default function AgeGatePage() {
   }
 
   return (
-    <main className="flex flex-1 flex-col justify-center px-6 py-10">
+    <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-center px-6 py-10">
+      <KascaiLogo href={null} className="mb-10" />
       <div className="animate-rise">
-        <div className="mb-6 inline-flex h-14 w-14 items-center justify-center rounded-2xl border border-white/10 bg-white/5 text-xl font-bold">
+        <div className="mb-6 inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-brand-soft text-xl font-bold text-brand-deep">
           18+
         </div>
-        <h1 className="font-display text-3xl font-semibold leading-tight">Contenido solo para adultos</h1>
-        <p className="mt-3 text-[15px] leading-relaxed text-white/65">
+        <h1 className="font-display text-3xl font-bold leading-tight tracking-tight">Contenido solo para adultos</h1>
+        <p className="mt-3 text-[15px] leading-relaxed text-ink-soft">
           Esta aplicación ofrece conversaciones con personajes ficticios generados por IA y puede incluir temas para
           adultos. Para continuar debes confirmar que eres mayor de edad.
         </p>
@@ -48,13 +50,13 @@ export default function AgeGatePage() {
 
       <form onSubmit={submit} className="mt-8 space-y-5">
         <label className="block">
-          <span className="mb-2 block text-sm font-medium text-white/80">Fecha de nacimiento</span>
+          <span className="mb-2 block text-sm font-medium text-ink">Fecha de nacimiento</span>
           <input
             type="date"
             required
             value={birthdate}
             onChange={(e) => setBirthdate(e.target.value)}
-            className="h-12 w-full rounded-2xl border border-white/10 bg-white/5 px-4 text-white outline-none focus:border-rose-400/60"
+            className="h-12 w-full rounded-2xl border border-line bg-paper px-4 text-ink outline-none focus:border-brand"
           />
         </label>
 
@@ -67,12 +69,16 @@ export default function AgeGatePage() {
           no consentido, de personas reales o ilegal. Las infracciones conllevan el cierre de la cuenta.
         </Check>
 
-        {error && <Notice>{error}</Notice>}
+        {error && (
+          <p role="alert" className="rounded-2xl border border-brand/30 bg-brand-soft px-4 py-3 text-sm text-brand-deep">
+            {error}
+          </p>
+        )}
 
-        <Button type="submit" className="w-full" loading={loading} disabled={!birthdate || !acceptTerms || !acceptRules}>
-          Entrar
-        </Button>
-        <p className="text-center text-xs text-white/40">
+        <button type="submit" disabled={loading || !birthdate || !acceptTerms || !acceptRules} className={`${btn.base} ${btn.brand} ${btn.size.lg} w-full`}>
+          {loading ? "Comprobando…" : "Entrar"}
+        </button>
+        <p className="text-center text-xs text-ink-soft">
           Verificación provisional por autodeclaración. Antes del lanzamiento se usará un proveedor de verificación de edad
           certificado.
         </p>
@@ -83,12 +89,12 @@ export default function AgeGatePage() {
 
 function Check({ checked, onChange, children }: { checked: boolean; onChange: (v: boolean) => void; children: React.ReactNode }) {
   return (
-    <label className="flex cursor-pointer gap-3 rounded-2xl border border-white/10 bg-white/[.03] p-4 text-sm leading-relaxed text-white/75">
+    <label className="flex cursor-pointer gap-3 rounded-2xl border border-line bg-paper p-4 text-sm leading-relaxed text-ink-soft">
       <input
         type="checkbox"
         checked={checked}
         onChange={(e) => onChange(e.target.checked)}
-        className="mt-0.5 h-5 w-5 shrink-0 accent-rose-500"
+        className="mt-0.5 h-5 w-5 shrink-0 accent-[var(--brand)]"
       />
       <span>{children}</span>
     </label>
