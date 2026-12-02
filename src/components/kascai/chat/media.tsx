@@ -49,32 +49,49 @@ export function Lightbox({ src, alt, onClose }: { src: string; alt: string; onCl
   );
 }
 
-/* ------------------------------------------------- Notas de voz (preparado) */
+/* ------------------------------------------------------------- Notas de voz */
+
+const fmtTime = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
 /**
- * Reproductor de notas de voz. Preparado para cuando haya proveedor de audio:
- * hoy no se renderiza porque no existen mensajes de tipo "audio".
+ * Reproductor de notas de voz (grabaciones del usuario y respuestas de la pareja), con
+ * reproducción, pausa y barra de progreso pulsable.
  */
-export function VoiceNotePlayer({ src, mine }: { src: string; mine: boolean }) {
+export function VoiceNotePlayer({ src, mine, label = "nota de voz" }: { src: string; mine: boolean; label?: string }) {
   const audio = useRef<HTMLAudioElement>(null);
   const [playing, setPlaying] = useState(false);
-  const [progress, setProgress] = useState(0);
+  const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);
-  const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+  const probing = useRef(false);
+  const progress = duration ? Math.min(1, time / duration) : 0;
   return (
-    <div className="flex w-56 items-center gap-3">
+    <div className="flex w-60 max-w-full items-center gap-3">
       <button
         type="button"
-        aria-label={playing ? "Pausar nota de voz" : "Reproducir nota de voz"}
-        onClick={() => (playing ? audio.current?.pause() : audio.current?.play())}
-        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${mine ? "bg-paper text-ink" : "bg-brand text-paper"}`}
+        aria-label={playing ? `Pausar ${label}` : `Reproducir ${label}`}
+        onClick={() => (playing ? audio.current?.pause() : void audio.current?.play())}
+        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition active:scale-95 ${mine ? "bg-paper text-ink" : "bg-brand text-paper"}`}
       >
-        <Icon name={playing ? "pause" : "play"} className="h-4 w-4" />
+        <Icon name={playing ? "pause" : "play"} className={`h-4 w-4 ${playing ? "" : "ml-0.5"}`} />
       </button>
-      <span className={`h-1 flex-1 overflow-hidden rounded-full ${mine ? "bg-paper/30" : "bg-ink/10"}`}>
+      <span
+        role="slider"
+        tabIndex={0}
+        aria-label={`Progreso de ${label}`}
+        aria-valuemin={0}
+        aria-valuemax={Math.round(duration)}
+        aria-valuenow={Math.round(time)}
+        onClick={(e) => {
+          const el = audio.current;
+          if (!el || !duration) return;
+          const r = e.currentTarget.getBoundingClientRect();
+          el.currentTime = ((e.clientX - r.left) / r.width) * duration;
+        }}
+        className={`relative h-1.5 flex-1 cursor-pointer overflow-hidden rounded-full ${mine ? "bg-paper/30" : "bg-ink/10"}`}
+      >
         <span className={`block h-full ${mine ? "bg-paper" : "bg-brand"}`} style={{ width: `${progress * 100}%` }} />
       </span>
-      <span className="text-[11px] tabular-nums opacity-70">{fmt(playing ? progress * duration : duration)}</span>
+      <span className="w-9 text-right text-[11px] tabular-nums opacity-70">{fmtTime(playing || time ? time : duration)}</span>
       <audio
         ref={audio}
         src={src}
@@ -83,48 +100,143 @@ export function VoiceNotePlayer({ src, mine }: { src: string; mine: boolean }) {
         onPause={() => setPlaying(false)}
         onEnded={() => {
           setPlaying(false);
-          setProgress(0);
+          setTime(0);
         }}
-        onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || 0)}
-        onTimeUpdate={(e) => setProgress(e.currentTarget.duration ? e.currentTarget.currentTime / e.currentTarget.duration : 0)}
+        onLoadedMetadata={(e) => {
+          const el = e.currentTarget;
+          // Las grabaciones WebM de Chrome no indican su duración: se averigua saltando al final.
+          if (el.duration === Infinity || Number.isNaN(el.duration)) {
+            probing.current = true;
+            el.currentTime = 1e7;
+          } else setDuration(el.duration);
+        }}
+        onDurationChange={(e) => {
+          const d = e.currentTarget.duration;
+          if (Number.isFinite(d) && d > 0) setDuration(d);
+        }}
+        onTimeUpdate={(e) => {
+          const el = e.currentTarget;
+          if (probing.current) {
+            probing.current = false;
+            if (Number.isFinite(el.duration)) setDuration(el.duration);
+            el.currentTime = 0;
+            return;
+          }
+          setTime(el.currentTime);
+        }}
       />
     </div>
   );
 }
 
-/** Grabación de notas de voz (MediaRecorder). Preparado: se usará cuando haya proveedor de audio. */
-export function useVoiceRecorder(maxSeconds = 120) {
+/** Formato de grabación compatible: Opus en WebM (Chrome, Firefox, Android) o AAC en MP4 (Safari, iOS). */
+function recordingMime() {
+  if (typeof MediaRecorder === "undefined") return undefined;
+  return ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus"].find((t) => MediaRecorder.isTypeSupported(t));
+}
+
+export const canRecordVoice = () => typeof window !== "undefined" && !!navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== "undefined";
+
+export type VoiceNoteState = "idle" | "recording" | "preview";
+
+/**
+ * Grabación de notas de voz con MediaRecorder: grabar → escuchar → enviar o descartar.
+ * Se detiene sola al llegar al máximo y queda lista para escucharla.
+ */
+export function useVoiceNote(maxSeconds = 60) {
   const recorder = useRef<MediaRecorder | null>(null);
   const chunks = useRef<Blob[]>([]);
-  const [recording, setRecording] = useState(false);
-  const [seconds, setSeconds] = useState(0);
   const timer = useRef<ReturnType<typeof setInterval>>(undefined);
+  const [state, setState] = useState<VoiceNoteState>("idle");
+  const [seconds, setSeconds] = useState(0);
+  const [note, setNote] = useState<{ blob: Blob; url: string; seconds: number } | null>(null);
+  const secondsRef = useRef(0);
 
-  async function start() {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    const rec = new MediaRecorder(stream);
-    chunks.current = [];
-    rec.ondataavailable = (e) => e.data.size && chunks.current.push(e.data);
-    rec.start();
-    recorder.current = rec;
-    setSeconds(0);
-    setRecording(true);
-    timer.current = setInterval(() => setSeconds((s) => (s + 1 >= maxSeconds ? (void stop(), s + 1) : s + 1)), 1000);
-  }
+  useEffect(
+    () => () => {
+      clearInterval(timer.current);
+      recorder.current?.stream.getTracks().forEach((t) => t.stop());
+    },
+    [],
+  );
 
-  function stop(): Promise<Blob | null> {
+  function stop() {
     clearInterval(timer.current);
     const rec = recorder.current;
-    if (!rec || rec.state === "inactive") return Promise.resolve(null);
-    return new Promise((resolve) => {
-      rec.onstop = () => {
-        rec.stream.getTracks().forEach((t) => t.stop());
-        setRecording(false);
-        resolve(new Blob(chunks.current, { type: rec.mimeType || "audio/webm" }));
-      };
-      rec.stop();
-    });
+    if (rec && rec.state !== "inactive") rec.stop();
   }
 
-  return { recording, seconds, start, stop };
+  async function start() {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    const mimeType = recordingMime();
+    const rec = new MediaRecorder(stream, mimeType ? { mimeType, audioBitsPerSecond: 48000 } : undefined);
+    chunks.current = [];
+    rec.ondataavailable = (e) => {
+      if (e.data.size) chunks.current.push(e.data);
+    };
+    rec.onstop = () => {
+      stream.getTracks().forEach((t) => t.stop());
+      recorder.current = null;
+      const blob = new Blob(chunks.current, { type: (rec.mimeType || mimeType || "audio/webm").split(";")[0] });
+      if (secondsRef.current < 1 || blob.size < 500) {
+        setState("idle");
+        return;
+      }
+      setNote({ blob, url: URL.createObjectURL(blob), seconds: secondsRef.current });
+      setState("preview");
+    };
+    rec.start(250);
+    recorder.current = rec;
+    secondsRef.current = 0;
+    setSeconds(0);
+    setState("recording");
+    timer.current = setInterval(() => {
+      secondsRef.current += 1;
+      setSeconds(secondsRef.current);
+      if (secondsRef.current >= maxSeconds) stop();
+    }, 1000);
+  }
+
+  /** Descarta la grabación (o la cancela si aún se está grabando). */
+  function discard() {
+    if (recorder.current) {
+      recorder.current.onstop = () => recorder.current?.stream.getTracks().forEach((t) => t.stop());
+      clearInterval(timer.current);
+      const rec = recorder.current;
+      rec.stream.getTracks().forEach((t) => t.stop());
+      if (rec.state !== "inactive") rec.stop();
+      recorder.current = null;
+    }
+    if (note) URL.revokeObjectURL(note.url);
+    setNote(null);
+    setState("idle");
+  }
+
+  /** Entrega la grabación para enviarla y vuelve al estado inicial (la URL la gestiona quien la recibe). */
+  function take() {
+    const n = note;
+    setNote(null);
+    setState("idle");
+    return n;
+  }
+
+  /** Vuelve a dejar una grabación en vista previa (p. ej. si el envío falla). */
+  function restore(n: { blob: Blob; url: string; seconds: number }) {
+    setNote(n);
+    setState("preview");
+  }
+
+  return { state, seconds, note, maxSeconds, start, stop, discard, take, restore };
 }
+
+/** Convierte una grabación en data URL para enviarla al servidor. */
+export function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
+export { fmtTime };

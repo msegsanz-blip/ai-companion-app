@@ -5,17 +5,24 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/kascai/icons";
 import { btn } from "@/components/kascai/ui";
-import { Lightbox, prepareUserPhoto, useVoiceRecorder, VoiceNotePlayer } from "@/components/kascai/chat/media";
+import { blobToDataUrl, canRecordVoice, fmtTime, Lightbox, prepareUserPhoto, useVoiceNote, VoiceNotePlayer } from "@/components/kascai/chat/media";
 import { api, ApiError, localPayload, type AppFeatures, type CompanionResponse } from "@/lib/client/api";
 import { localStore } from "@/lib/client/local-store";
 import { MAX_MESSAGE_LENGTH, moderateText } from "@/lib/safety/moderation";
 import { voiceById, voiceSummary } from "@/lib/voice/catalog";
 import type { Character, ChatMessage, StorageMode } from "@/lib/types";
 
-type Pending = null | "text" | "image" | "video";
+type Pending = null | "text" | "image" | "video" | "voice";
 type Sent = { messages: ChatMessage[]; memory?: string[]; media?: { kind: "image" | "video"; request: string } };
 
 const POLL_MS = 6000;
+const AUDIO_FAILED = "No se ha podido generar el audio de este mensaje.";
+
+function omit<T>(record: Record<string, T>, key: string): Record<string, T> {
+  const next = { ...record };
+  delete next[key];
+  return next;
+}
 
 const STAGE_LABEL: Record<string, string> = {
   context: "contexto",
@@ -46,6 +53,10 @@ export default function ChatPage() {
   const fileRef = useRef<HTMLInputElement>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
   const noticeTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const voiceNote = useVoiceNote(60);
+  // Respuestas que se están convirtiendo en audio y avisos discretos por mensaje.
+  const [speaking, setSpeaking] = useState<Record<string, boolean>>({});
+  const [audioErrors, setAudioErrors] = useState<Record<string, string>>({});
 
   // Cargar pareja, historial y memoria persistentes (Supabase o IndexedDB).
   useEffect(() => {
@@ -272,6 +283,82 @@ export default function ChatPage() {
     }
   }
 
+  /** Envía la nota de voz grabada: se transcribe en el servidor y sigue el camino de un mensaje escrito. */
+  async function sendVoiceNote() {
+    if (busy || !character) return;
+    const note = voiceNote.take();
+    if (!note) return;
+    clearNotice();
+    const optimistic: ChatMessage = {
+      id: crypto.randomUUID(),
+      role: "user",
+      kind: "audio",
+      content: "",
+      mediaUrl: note.url,
+      status: "pending",
+      createdAt: new Date().toISOString(),
+    };
+    const base = messages;
+    setMessages([...base, optimistic]);
+    setPending("voice");
+    let res: Sent;
+    try {
+      res = await api<Sent>("/api/chat", {
+        body: { ...payload(), message: { id: optimistic.id, audio: await blobToDataUrl(note.blob) } },
+      });
+    } catch (e) {
+      setMessages(base);
+      voiceNote.restore(note);
+      flash(e instanceof ApiError ? e.message : "No se pudo enviar la nota de voz.");
+      setPending(null);
+      return;
+    }
+    // La grabación se conserva: en Supabase la sirve el servidor; en modo local, IndexedDB.
+    const saved = res.messages.map((m) => (m.id === optimistic.id && m.kind === "audio" ? { ...m, mediaUrl: m.mediaUrl ?? note.url } : m));
+    if (mode === "local") await localStore.saveVoiceNote(optimistic.id, note.blob);
+    const list = [...base, ...saved];
+    setMessages(list);
+    applyMemory(res.memory);
+    setPending(null);
+    if (res.media) await generateMedia(res.media.kind, res.media.request, { fromChat: true, list });
+  }
+
+  /**
+   * Convierte una respuesta de la pareja en audio, solo a petición del usuario. Una sola llamada:
+   * si se rechaza, el texto se conserva y se muestra un aviso discreto (sin reintentos automáticos).
+   */
+  async function listen(m: ChatMessage) {
+    if (speaking[m.id] || m.audioUrl) return;
+    setSpeaking((s) => ({ ...s, [m.id]: true }));
+    setAudioErrors((s) => omit(s, m.id));
+    try {
+      const res = await fetch("/api/chat/speak", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...payload(), messageId: m.id }),
+        cache: "no-store",
+      });
+      const type = res.headers.get("content-type") ?? "";
+      let audioUrl: string;
+      if (res.ok && type.startsWith("audio/")) {
+        audioUrl = await localStore.saveReplyAudio(m.id, await res.blob());
+      } else {
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.audioUrl) {
+          const reason = data.code === "tts_rejected" ? AUDIO_FAILED : (data.error ?? AUDIO_FAILED);
+          setAudioErrors((s) => ({ ...s, [m.id]: reason }));
+          return;
+        }
+        audioUrl = data.audioUrl;
+      }
+      setMessages((list) => list.map((x) => (x.id === m.id ? { ...x, audioUrl } : x)));
+    } catch {
+      setAudioErrors((s) => ({ ...s, [m.id]: "Sin conexión. No se ha podido generar el audio." }));
+    } finally {
+      setSpeaking((s) => omit(s, m.id));
+    }
+  }
+
   async function replacePartner() {
     if (!confirm(`¿Crear otra pareja en su lugar? Se borrarán ${character!.name} y vuestra conversación.`)) return;
     try {
@@ -284,7 +371,7 @@ export default function ChatPage() {
   }
 
   const status =
-    pending === "text" ? "escribiendo…" : pending === "image" ? "preparando una foto…" : pending === "video" ? "preparando un vídeo…" : "en línea";
+    pending === "text" || pending === "voice" ? "escribiendo…" : pending === "image" ? "preparando una foto…" : pending === "video" ? "preparando un vídeo…" : "en línea";
 
   return (
     <div className="flex h-dvh flex-col bg-cream text-ink">
@@ -376,7 +463,13 @@ export default function ChatPage() {
           )}
 
           {messages.map((m) => (
-            <Bubble key={m.id} m={m} name={character.name} onOpen={(src, alt) => setViewer({ src, alt })} />
+            <Bubble
+              key={m.id}
+              m={m}
+              name={character.name}
+              onOpen={(src, alt) => setViewer({ src, alt })}
+              voice={features.voiceNotes ? { speaking: !!speaking[m.id], error: audioErrors[m.id], onListen: () => void listen(m) } : undefined}
+            />
           ))}
 
           {pending && <PendingBubble kind={pending} />}
@@ -394,6 +487,10 @@ export default function ChatPage() {
             </p>
           )}
 
+          {voiceNote.state !== "idle" ? (
+            <VoiceNotePanel rec={voiceNote} busy={busy} onSend={() => void sendVoiceNote()} />
+          ) : (
+          <>
           {!attachment && (
             <div className="mb-2 flex gap-2 overflow-x-auto [scrollbar-width:none]">
               <Chip onClick={() => requestMedia("image")} disabled={busy} icon="photo">
@@ -455,7 +552,23 @@ export default function ChatPage() {
               className="min-h-12 flex-1 resize-none rounded-3xl border border-line bg-cream px-4 py-3 text-base leading-snug outline-none transition placeholder:text-ink-soft/60 focus:border-brand"
             />
             {features.voiceNotes && !input.trim() && !attachment ? (
-              <VoiceButton disabled={busy} onError={flash} />
+              <button
+                type="button"
+                disabled={busy}
+                aria-label="Grabar nota de voz"
+                onClick={async () => {
+                  if (!canRecordVoice()) return flash("Este navegador no permite grabar audio.");
+                  try {
+                    clearNotice();
+                    await voiceNote.start();
+                  } catch {
+                    flash("No se puede acceder al micrófono. Revisa los permisos del navegador.");
+                  }
+                }}
+                className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-brand text-paper shadow-lift transition active:scale-95 disabled:bg-ink/15 disabled:text-ink-soft disabled:shadow-none"
+              >
+                <Icon name="voice" className="h-5 w-5" />
+              </button>
             ) : (
               <button
                 type="submit"
@@ -467,6 +580,8 @@ export default function ChatPage() {
               </button>
             )}
           </form>
+          </>
+          )}
         </div>
       </footer>
 
@@ -488,33 +603,57 @@ function Chip({ children, icon, ...props }: React.ButtonHTMLAttributes<HTMLButto
   );
 }
 
-/**
- * Nota de voz: solo se muestra si el servidor indica que hay proveedor de audio
- * (features.voiceNotes). Hoy no hay proveedor, así que nunca aparece.
- */
-function VoiceButton({ disabled, onError }: { disabled: boolean; onError: (m: string) => void }) {
-  const rec = useVoiceRecorder();
+/** Grabación en curso o lista para escuchar: grabar → escuchar → enviar o descartar. */
+function VoiceNotePanel({ rec, busy, onSend }: { rec: ReturnType<typeof useVoiceNote>; busy: boolean; onSend: () => void }) {
   return (
-    <button
-      type="button"
-      disabled={disabled}
-      aria-label={rec.recording ? `Detener grabación (${rec.seconds} s)` : "Grabar nota de voz"}
-      onClick={async () => {
-        try {
-          if (rec.recording) await rec.stop();
-          else await rec.start();
-        } catch {
-          onError("No se puede acceder al micrófono.");
-        }
-      }}
-      className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-paper transition active:scale-95 ${rec.recording ? "bg-ink" : "bg-brand"}`}
-    >
-      <Icon name={rec.recording ? "stop" : "voice"} className="h-5 w-5" />
-    </button>
+    <div className="mb-1 flex items-center gap-2 rounded-3xl border border-line bg-cream p-2" aria-live="polite">
+      <button
+        type="button"
+        onClick={rec.discard}
+        aria-label={rec.state === "recording" ? "Cancelar la grabación" : "Descartar la nota de voz"}
+        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-ink-soft hover:bg-cream-2"
+      >
+        <Icon name="close" className="h-5 w-5" />
+      </button>
+      {rec.state === "recording" ? (
+        <>
+          <span className="flex flex-1 items-center gap-2 text-sm">
+            <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-brand" />
+            Grabando… <span className="tabular-nums text-ink-soft">{fmtTime(rec.seconds)} / {fmtTime(rec.maxSeconds)}</span>
+          </span>
+          <button
+            type="button"
+            onClick={rec.stop}
+            aria-label="Detener la grabación"
+            className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-ink text-paper transition active:scale-95"
+          >
+            <Icon name="stop" className="h-5 w-5" />
+          </button>
+        </>
+      ) : (
+        rec.note && (
+          <>
+            <div className="min-w-0 flex-1">
+              <VoiceNotePlayer src={rec.note.url} mine={false} label="tu grabación" />
+            </div>
+            <button
+              type="button"
+              onClick={onSend}
+              disabled={busy}
+              aria-label="Enviar la nota de voz"
+              className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-brand text-paper shadow-lift transition active:scale-95 disabled:bg-ink/15 disabled:text-ink-soft disabled:shadow-none"
+            >
+              <Icon name="send" className="h-5 w-5" />
+            </button>
+          </>
+        )
+      )}
+    </div>
   );
 }
 
 function PendingBubble({ kind }: { kind: Exclude<Pending, null> }) {
+  if (kind === "voice") return null; // la propia nota muestra «Transcribiendo…»
   return (
     <div className="flex justify-start animate-rise" role="status">
       <div className="flex items-center gap-2.5 rounded-3xl rounded-bl-md bg-paper px-4 py-3 text-sm text-ink-soft shadow-soft">
@@ -535,7 +674,9 @@ function PendingBubble({ kind }: { kind: Exclude<Pending, null> }) {
   );
 }
 
-function Bubble({ m, name, onOpen }: { m: ChatMessage; name: string; onOpen: (src: string, alt: string) => void }) {
+type VoiceActions = { speaking: boolean; error?: string; onListen: () => void };
+
+function Bubble({ m, name, onOpen, voice }: { m: ChatMessage; name: string; onOpen: (src: string, alt: string) => void; voice?: VoiceActions }) {
   const mine = m.role === "user";
   const time = new Date(m.createdAt).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
 
@@ -581,10 +722,42 @@ function Bubble({ m, name, onOpen }: { m: ChatMessage; name: string; onOpen: (sr
             <VoiceNotePlayer src={m.mediaUrl} mine={mine} />
           </div>
         )}
+        {/* Respuesta de la pareja convertida en voz: el texto se conserva debajo. */}
+        {m.audioUrl && (
+          <div className="px-3 pt-3">
+            <VoiceNotePlayer src={m.audioUrl} mine={false} label={`audio de ${name}`} />
+          </div>
+        )}
         <div className="px-4 py-2.5">
+          {m.kind === "audio" && m.status === "pending" && <p className={`text-sm ${mine ? "text-paper/70" : "text-ink-soft"}`}>Transcribiendo…</p>}
           {/* El texto de un vídeo pendiente no se muestra hasta que el vídeo existe. */}
-          {m.content && m.status !== "pending" && <p className="whitespace-pre-wrap">{m.content}</p>}
-          <p className={`mt-0.5 text-right text-[10px] ${mine ? "text-paper/60" : "text-ink-soft"}`}>{time}</p>
+          {m.content && m.status !== "pending" && (
+            <p className={`whitespace-pre-wrap ${m.kind === "audio" ? "text-[14px] opacity-85" : ""}`}>{m.content}</p>
+          )}
+          <div className="mt-0.5 flex items-center justify-end gap-2">
+            {voice && !mine && m.kind === "text" && !m.audioUrl && m.content.trim() && (
+              <button
+                type="button"
+                onClick={voice.onListen}
+                disabled={voice.speaking}
+                aria-label={voice.speaking ? "Generando el audio" : "Escuchar este mensaje"}
+                className="mr-auto inline-flex h-7 items-center gap-1.5 rounded-full border border-line px-2.5 text-[11px] font-semibold text-brand-deep transition hover:bg-cream-2 disabled:opacity-60"
+              >
+                {voice.speaking ? (
+                  <span className="h-3 w-3 animate-spin rounded-full border-2 border-brand border-t-transparent" />
+                ) : (
+                  <Icon name="play" className="h-3 w-3" />
+                )}
+                {voice.speaking ? "Generando audio…" : "Escuchar"}
+              </button>
+            )}
+            <p className={`text-[10px] ${mine ? "text-paper/60" : "text-ink-soft"}`}>{time}</p>
+          </div>
+          {voice?.error && !mine && (
+            <p role="status" className="mt-1 text-[11px] text-ink-soft">
+              {voice.error}
+            </p>
+          )}
         </div>
       </div>
     </div>

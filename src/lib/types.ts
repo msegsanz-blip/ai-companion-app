@@ -14,7 +14,7 @@ export type Character = {
 };
 
 export type MessageRole = "user" | "assistant";
-/** "audio": notas de voz (preparado; se activa cuando haya proveedor de audio). */
+/** "audio": nota de voz del usuario (mediaUrl = grabación, content = transcripción). */
 export type MessageKind = "text" | "image" | "video" | "audio";
 export type MessageStatus = "ready" | "pending" | "failed";
 
@@ -24,6 +24,11 @@ export type ChatMessage = {
   kind: MessageKind;
   content: string;
   mediaUrl?: string;
+  /**
+   * Respuestas de la pareja convertidas en voz a petición del usuario. El texto se conserva en
+   * `content`; el audio se genera una sola vez y se reutiliza.
+   */
+  audioUrl?: string;
   /** Solo vídeos: "pending" mientras Venice lo genera. */
   status?: MessageStatus;
   /** Solo vídeos pendientes: token firmado del trabajo en Venice. */

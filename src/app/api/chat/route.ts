@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { chatCompletion, type ChatMessageInput } from "@/lib/venice/client";
-import { VeniceError, veniceModels } from "@/lib/venice/config";
+import { chatCompletion, transcribeAudio, type ChatMessageInput } from "@/lib/venice/client";
+import { VeniceError, veniceModels, voiceProvider } from "@/lib/venice/config";
 import { AgeCheckError, assertImageShowsAdult } from "@/lib/safety/ai-moderation";
 import {
   buildSystemPrompt,
@@ -21,7 +21,9 @@ import {
 } from "@/lib/media-intent";
 import { logMedia } from "@/lib/server/media-failure";
 import { logModeration, resolveChatContext, type LocalPayload } from "@/lib/server/context";
-import { badRequest, decodeImageDataUrl, errorResponse, readJson } from "@/lib/server/http";
+import { badRequest, decodeAudioDataUrl, decodeImageDataUrl, errorResponse, readJson } from "@/lib/server/http";
+import { assertWithinLimit, recordUsage } from "@/lib/server/usage";
+import { logVoice } from "@/lib/voice/server";
 import { insertMessages, saveMediaForCharacter, saveMemory } from "@/lib/server/store";
 import type { ChatMessage } from "@/lib/types";
 
@@ -30,15 +32,38 @@ export const maxDuration = 60;
 const FALLBACK_REFUSAL = "Prefiero no seguir por ahí. ¿Hablamos de otra cosa? 💬";
 
 export async function POST(request: Request) {
-  const body = await readJson<LocalPayload & { message?: { id?: string; content?: string; image?: string } }>(request);
-  const text = body?.message?.content?.trim() ?? "";
+  const body = await readJson<LocalPayload & { message?: { id?: string; content?: string; image?: string; audio?: string } }>(request);
+  let text = body?.message?.content?.trim() ?? "";
   // Foto adjuntada por el usuario (opcional): data URL JPEG/PNG/WebP de hasta 8 MB.
   const photo = body?.message?.image !== undefined ? decodeImageDataUrl(body.message.image) : null;
   if (body?.message?.image !== undefined && !photo) return badRequest("La foto no es válida (JPEG, PNG o WebP de hasta 8 MB).");
-  if ((!text && !photo) || text.length > MAX_MESSAGE_LENGTH) return badRequest("Mensaje no válido.");
+  // Nota de voz del usuario (opcional): se transcribe y sigue el mismo camino que un mensaje escrito.
+  const audio = body?.message?.audio !== undefined ? decodeAudioDataUrl(body.message.audio) : null;
+  if (body?.message?.audio !== undefined) {
+    if (!voiceProvider) return badRequest("Las notas de voz no están activadas.", 404);
+    if (!audio) return badRequest("La nota de voz no es válida (máximo 1 minuto).");
+    if (photo || text) return badRequest("Una nota de voz se envía sola, sin texto ni foto.");
+  }
+  if ((!text && !photo && !audio) || text.length > MAX_MESSAGE_LENGTH) return badRequest("Mensaje no válido.");
 
+  const ref = crypto.randomUUID().slice(0, 8);
   try {
     const ctx = await resolveChatContext(body);
+
+    if (audio) {
+      await assertWithinLimit("voice_asr");
+      const started = Date.now();
+      try {
+        text = await transcribeAudio(audio);
+      } catch (e) {
+        logVoice({ ref, op: "asr", outcome: "failed", code: e instanceof VeniceError ? e.code : "internal", bytes: audio.bytes.length, ms: Date.now() - started });
+        throw e;
+      }
+      logVoice({ ref, op: "asr", outcome: text ? "ok" : "empty", bytes: audio.bytes.length, chars: text.length, ms: Date.now() - started });
+      recordUsage({ ref, feature: "voice_asr", units: audio.bytes.length, unit: "bytes" });
+      if (!text) return badRequest("No se ha entendido la nota de voz. Prueba a grabarla de nuevo, más cerca del micrófono.", 422);
+      if (text.length > MAX_MESSAGE_LENGTH) return badRequest("La nota de voz es demasiado larga. Prueba con una más breve.", 422);
+    }
 
     const mod = moderateText(text);
     if (!mod.allowed) {
@@ -67,11 +92,17 @@ export async function POST(request: Request) {
     const userMsg: ChatMessage = {
       id: isUuid(body?.message?.id) ? body!.message!.id! : crypto.randomUUID(),
       role: "user",
-      kind: photo ? "image" : "text",
+      kind: photo ? "image" : audio ? "audio" : "text",
       content: text,
       createdAt: new Date(now).toISOString(),
     };
     const history = [...ctx.history, userMsg];
+
+    // La grabación se guarda (Supabase) junto al mensaje; en modo local la guarda el navegador.
+    const userMediaPath = async () =>
+      ctx.mode === "supabase" && ctx.session && (photo || audio)
+        ? await saveMediaForCharacter(ctx.session, ctx.character.id, (photo ?? audio)!.bytes, (photo ?? audio)!.mime)
+        : undefined;
 
     // ¿Pide una foto o un vídeo? Entonces no se responde con texto: el navegador
     // muestra el indicador y genera el contenido por la misma ruta (y moderación) que los botones.
@@ -80,7 +111,7 @@ export async function POST(request: Request) {
       logMedia({ kind, outcome: "routed", via });
       const saved =
         ctx.mode === "supabase" && ctx.session && ctx.conversation
-          ? await insertMessages(ctx.session, ctx.conversation.id, [userMsg])
+          ? await insertMessages(ctx.session, ctx.conversation.id, [{ ...userMsg, mediaPath: await userMediaPath() }])
           : [userMsg];
       return NextResponse.json({ messages: saved, media: { kind, request: text } });
     };
@@ -145,8 +176,7 @@ export async function POST(request: Request) {
 
     let messages: ChatMessage[] = [userMsg, reply];
     if (ctx.mode === "supabase" && ctx.session && ctx.conversation) {
-      const mediaPath = photo ? await saveMediaForCharacter(ctx.session, ctx.character.id, photo.bytes, photo.mime) : undefined;
-      messages = await insertMessages(ctx.session, ctx.conversation.id, [{ ...userMsg, mediaPath }, reply]);
+      messages = await insertMessages(ctx.session, ctx.conversation.id, [{ ...userMsg, mediaPath: await userMediaPath() }, reply]);
       if (memory) await saveMemory(ctx.session, ctx.conversation.id, memory);
     }
     if (photo && ctx.mode === "local") messages = [{ ...userMsg, mediaUrl: photo.dataUrl }, reply];

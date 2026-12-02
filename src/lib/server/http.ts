@@ -35,6 +35,23 @@ export function decodeImageDataUrl(dataUrl: unknown): DecodedImage | null {
   return { mime: m[1], base64: m[2], bytes, dataUrl };
 }
 
+/* --------------------------------------------------------- Audio (data URL) */
+
+const MAX_AUDIO_BYTES = 3 * 1024 * 1024;
+// MediaRecorder: audio/webm;codecs=opus (Chrome, Firefox, Android) o audio/mp4 (Safari, iOS).
+const AUDIO_DATA_URL_RE = /^data:(audio\/(?:webm|ogg|mp4|mpeg|wav|x-m4a|aac))(?:;codecs=[A-Za-z0-9.,"-]+)?;base64,([A-Za-z0-9+/=]+)$/;
+
+export type DecodedAudio = { mime: string; bytes: Uint8Array };
+
+export function decodeAudioDataUrl(dataUrl: unknown): DecodedAudio | null {
+  if (typeof dataUrl !== "string") return null;
+  const m = AUDIO_DATA_URL_RE.exec(dataUrl);
+  if (!m) return null;
+  const bytes = new Uint8Array(Buffer.from(m[2], "base64"));
+  if (bytes.length < 500 || bytes.length > MAX_AUDIO_BYTES) return null;
+  return { mime: m[1], bytes };
+}
+
 export const toDataUrl = (mime: string, base64: string) => `data:${mime};base64,${base64}`;
 
 /* -------------------------------------------------- Firma de imágenes de Venice */

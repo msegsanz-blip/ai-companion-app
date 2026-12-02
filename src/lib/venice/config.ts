@@ -26,6 +26,14 @@ export const veniceModels = {
   image: process.env.VENICE_IMAGE_MODEL ?? "seedream-v5-5",
   /** Fotos en el chat: edición con el retrato como imagen de referencia (~0,026 $ por imagen). */
   imageEdit: process.env.VENICE_IMAGE_EDIT_MODEL ?? "seedream-v5-5-edit",
+  /**
+   * Voz de la pareja (notas de voz bajo demanda). Gemini 3.1 Flash TTS: la voz más natural en español
+   * de la comparativa (187,50 $ por millón de caracteres, ~0,05 $ por nota de 20 s). Privacidad
+   * «anonymized»: Google ve el texto, pero no quién lo envía.
+   */
+  tts: process.env.VENICE_TTS_MODEL ?? "tts-gemini-3-1-flash",
+  /** Transcripción de las notas de voz del usuario (privado, sin retención; 0,0001 $ por segundo). */
+  asr: process.env.VENICE_ASR_MODEL ?? "openai/whisper-large-v3",
   /** Vídeo: imagen a vídeo con el retrato como primer fotograma (5 s a 720p ≈ 0,28 $). */
   video: process.env.VENICE_VIDEO_MODEL ?? "wan-2.6-flash-image-to-video",
 };
@@ -69,12 +77,22 @@ export type FaceRefineMode = "off" | "wide" | "always";
 export const faceRefineMode: FaceRefineMode = (["wide", "always"] as const).find((m) => m === process.env.VENICE_PHOTO_FACE_REFINE) ?? "off";
 
 /**
- * Proveedor de audio para notas de voz (síntesis y transcripción). Sin configurar,
- * las notas de voz están desactivadas y la interfaz no muestra sus controles.
- * Pendiente de elegir tras la comparativa Kokoro / Gemini.
+ * Proveedor de audio para las notas de voz (síntesis y transcripción). Solo se admite "venice"
+ * (Gemini TTS + Whisper a través de Venice). Sin configurar, o con otro valor, las notas de voz
+ * están desactivadas, la interfaz no muestra sus controles y las rutas de audio responden 404.
  */
-export const voiceProvider: string | null = process.env.VOICE_PROVIDER?.trim() || null;
+export const voiceProvider: "venice" | null = process.env.VOICE_PROVIDER?.trim().toLowerCase() === "venice" ? "venice" : null;
 export const appFeatures = () => ({ voiceNotes: voiceProvider !== null, userPhotos: true });
+
+/** Límites de las notas de voz (control de costes). */
+export const voiceLimits = {
+  /** Caracteres máximos de un mensaje para convertirlo en audio (1.200 caracteres ≈ 0,23 $ con Gemini). */
+  ttsMaxChars: Number(process.env.VOICE_TTS_MAX_CHARS) || 1200,
+  /** Tamaño máximo de una nota de voz del usuario (holgado para 1 minuto en Opus o AAC). */
+  recordingMaxBytes: 3 * 1024 * 1024,
+  /** Duración máxima de grabación (1 minuto ≈ 900 caracteres, dentro del límite de un mensaje). */
+  recordingMaxSeconds: 60,
+};
 
 /**
  * Registro de diagnóstico con prompts y escenas (contenido sensible del usuario).

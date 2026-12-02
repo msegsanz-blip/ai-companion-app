@@ -52,6 +52,7 @@ export function localPayload(state: CompanionState, opts: { withPortrait: boolea
       name: character.name,
       appearance: character.appearance,
       age: character.age,
+      voiceId: character.voiceId,
       // El retrato (imagen de referencia) solo viaja en las peticiones de foto y vídeo.
       ...(opts.withPortrait ? { portraitUrl: character.portraitUrl, portraitToken: character.portraitToken } : {}),
     },

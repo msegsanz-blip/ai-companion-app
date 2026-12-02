@@ -10,6 +10,8 @@ import { VENICE_BASE_URL, VeniceError, getVeniceKey, veniceModels, venicePhotoSa
  *  - POST /video/queue        → vídeo (imagen a vídeo) en cola
  *  - POST /video/retrieve     → estado / descarga del vídeo
  *  - POST /video/complete     → borrar el vídeo de Venice tras descargarlo
+ *  - POST /audio/speech       → notas de voz de la pareja (Gemini TTS)
+ *  - POST /audio/transcriptions → transcripción de las notas de voz del usuario (Whisper)
  */
 
 type Json = Record<string, unknown>;
@@ -224,4 +226,66 @@ export async function retrieveVideo(opts: { queueId: string; model: string; down
 
 export async function completeVideo(opts: { queueId: string; model: string }) {
   await veniceFetch("/video/complete", { model: opts.model, queue_id: opts.queueId }).catch(() => undefined);
+}
+
+/* ---------------------------------------------------------------- Audio */
+
+/** Venice rechaza por política de contenido con 400 o 422 y un mensaje explícito. */
+const CONTENT_POLICY_RE = /content polic/i;
+
+/**
+ * Convierte en voz el texto exacto de un mensaje, sin modificarlo. Una sola llamada: si Venice o el
+ * proveedor lo rechazan, se lanza `content_policy` y no se reintenta ni se cambia de proveedor.
+ */
+export async function synthesizeSpeech(opts: { text: string; voice: string }): Promise<{ bytes: Uint8Array; mime: string }> {
+  let res: Response;
+  try {
+    res = await fetch(`${VENICE_BASE_URL}/audio/speech`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${getVeniceKey()}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ model: veniceModels.tts, voice: opts.voice, input: opts.text, response_format: "mp3" }),
+      cache: "no-store",
+    });
+  } catch (e) {
+    if (e instanceof VeniceError) throw e;
+    throw new VeniceError("No se pudo conectar con Venice AI. Inténtalo de nuevo.", 502, "upstream");
+  }
+  if (!res.ok) {
+    const body = await res.text().catch(() => "");
+    if ((res.status === 400 || res.status === 422) && CONTENT_POLICY_RE.test(body)) {
+      throw new VeniceError("No se ha podido generar el audio de este mensaje.", 422, "content_policy");
+    }
+    throw await toVeniceError(new Response(body, { status: res.status }));
+  }
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  if (!bytes.length) throw new VeniceError("Venice devolvió un audio vacío.", 502, "upstream");
+  return { bytes, mime: "audio/mpeg" };
+}
+
+/** Transcribe una nota de voz en español. Devuelve el texto tal cual lo reconoce el modelo. */
+export async function transcribeAudio(opts: { bytes: Uint8Array; mime: string }): Promise<string> {
+  const ext = opts.mime.includes("mp4") || opts.mime.includes("m4a") || opts.mime.includes("aac") ? "m4a" : opts.mime.includes("ogg") ? "ogg" : opts.mime.includes("mpeg") ? "mp3" : opts.mime.includes("wav") ? "wav" : "webm";
+  const form = new FormData();
+  form.append("file", new Blob([opts.bytes as BlobPart], { type: opts.mime }), `nota.${ext}`);
+  form.append("model", veniceModels.asr);
+  form.append("language", "es");
+  form.append("response_format", "json");
+  let res: Response;
+  try {
+    res = await fetch(`${VENICE_BASE_URL}/audio/transcriptions`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${getVeniceKey()}` },
+      body: form,
+      cache: "no-store",
+    });
+  } catch (e) {
+    if (e instanceof VeniceError) throw e;
+    throw new VeniceError("No se pudo conectar con Venice AI. Inténtalo de nuevo.", 502, "upstream");
+  }
+  if (!res.ok) {
+    if (res.status === 422) throw new VeniceError("No se ha podido procesar la nota de voz. Prueba a grabarla de nuevo.", 422, "bad_request");
+    throw await toVeniceError(res);
+  }
+  const data = (await res.json()) as { text?: string };
+  return (data.text ?? "").trim();
 }

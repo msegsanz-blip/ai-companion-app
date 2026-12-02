@@ -1,7 +1,7 @@
 "use client";
 /**
  * Almacenamiento en el navegador (IndexedDB) para cuando Supabase no está
- * configurado. Guarda personaje, historial, memoria y los vídeos (Blob).
+ * configurado. Guarda personaje, historial, memoria, vídeos y notas de voz (Blob).
  * IndexedDB no tiene el límite de ~5 MB de localStorage, así que admite imágenes.
  */
 import type { Character, ChatMessage, CompanionState } from "@/lib/types";
@@ -43,15 +43,19 @@ export const localStore = {
     const character = await get<Character>(KV, "character");
     if (!character) return null;
     const messages = (await get<ChatMessage[]>(KV, "messages")) ?? [];
-    // Los vídeos se guardan como Blob aparte; se crean URLs locales al cargar.
+    // Vídeos y notas de voz se guardan como Blob aparte; se crean URLs locales al cargar.
+    // Clave = id del mensaje (vídeo o nota del usuario) o "tts:<id>" (audio de una respuesta).
+    const keys = new Set((await tx<IDBValidKey[]>(MEDIA, "readonly", (s) => s.getAllKeys())).map(String));
+    const url = async (key: string) => {
+      const blob = await get<Blob>(MEDIA, key);
+      if (!blob) return undefined;
+      const u = URL.createObjectURL(blob);
+      objectUrls.push(u);
+      return u;
+    };
     for (const m of messages) {
-      if (m.kind === "video" && m.status === "ready" && !m.mediaUrl) {
-        const blob = await get<Blob>(MEDIA, m.id);
-        if (blob) {
-          m.mediaUrl = URL.createObjectURL(blob);
-          objectUrls.push(m.mediaUrl);
-        }
-      }
+      if ((m.kind === "video" || m.kind === "audio") && m.status !== "pending" && !m.mediaUrl && keys.has(m.id)) m.mediaUrl = await url(m.id);
+      if (m.role === "assistant" && keys.has(`tts:${m.id}`)) m.audioUrl = await url(`tts:${m.id}`);
     }
     return { character, messages, memory: (await get<string[]>(KV, "memory")) ?? [] };
   },
@@ -66,14 +70,32 @@ export const localStore = {
     await put(
       KV,
       "messages",
-      messages.map((m) => (m.mediaUrl?.startsWith("blob:") ? { ...m, mediaUrl: undefined } : m)),
+      messages.map((m) => ({
+        ...m,
+        mediaUrl: m.mediaUrl?.startsWith("blob:") ? undefined : m.mediaUrl,
+        audioUrl: m.audioUrl?.startsWith("blob:") ? undefined : m.audioUrl,
+      })),
     );
   },
 
   saveMemory: (memory: string[]) => put(KV, "memory", memory),
 
-  async saveVideo(messageId: string, blob: Blob) {
-    await put(MEDIA, messageId, blob);
+  saveVideo(messageId: string, blob: Blob) {
+    return this.saveBlob(messageId, blob);
+  },
+
+  /** Nota de voz del usuario (clave = id del mensaje). */
+  saveVoiceNote(messageId: string, blob: Blob) {
+    return this.saveBlob(messageId, blob);
+  },
+
+  /** Audio generado de una respuesta de la pareja: se guarda para no volver a pagarlo. */
+  saveReplyAudio(messageId: string, blob: Blob) {
+    return this.saveBlob(`tts:${messageId}`, blob);
+  },
+
+  async saveBlob(key: string, blob: Blob) {
+    await put(MEDIA, key, blob);
     const url = URL.createObjectURL(blob);
     objectUrls.push(url);
     return url;

@@ -71,7 +71,8 @@ export const MEMORY_MAX = 25;
 
 export function memoryExtractionMessages(existing: string[], recent: ChatMessage[]) {
   const transcript = recent
-    .filter((m) => m.kind === "text")
+    // Las notas de voz del usuario cuentan como texto (su transcripción).
+    .filter((m) => m.kind === "text" || m.kind === "audio")
     .slice(-16)
     .map((m) => `${m.role === "user" ? "USUARIO" : "PERSONAJE"}: ${m.content}`)
     .join("\n");

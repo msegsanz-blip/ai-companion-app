@@ -21,7 +21,7 @@ import type { ChatMessage, ModerationCategory, StorageMode } from "@/lib/types";
  */
 export type ChatContext = {
   mode: StorageMode;
-  character: { id: string; name: string; appearance: string; age?: number };
+  character: { id: string; name: string; appearance: string; age?: number; voiceId?: string };
   history: ChatMessage[];
   memory: string[];
   session?: Session;
@@ -31,7 +31,7 @@ export type ChatContext = {
 };
 
 export type LocalPayload = {
-  character?: { id?: string; name?: string; appearance?: string; age?: number; portraitUrl?: string; portraitToken?: string };
+  character?: { id?: string; name?: string; appearance?: string; age?: number; voiceId?: string; portraitUrl?: string; portraitToken?: string };
   history?: ChatMessage[];
   memory?: string[];
 };
@@ -48,7 +48,7 @@ export async function resolveChatContext(body: LocalPayload | null): Promise<Cha
       mode: "supabase",
       session,
       conversation,
-      character: { id: c.id, name: c.name, appearance: c.appearance, age: c.age ?? undefined },
+      character: { id: c.id, name: c.name, appearance: c.appearance, age: c.age ?? undefined, voiceId: c.voice_id ?? undefined },
       history: await getMessages(session, conversation.id, 60),
       memory: conversation.memory,
       loadPortrait: async () => {
@@ -76,7 +76,7 @@ export async function resolveChatContext(body: LocalPayload | null): Promise<Cha
 
   return {
     mode: "local",
-    character: { id: ch?.id ?? "local", name, appearance, age },
+    character: { id: ch?.id ?? "local", name, appearance, age, voiceId: typeof ch?.voiceId === "string" ? ch.voiceId.slice(0, 40) : undefined },
     history,
     memory,
     loadPortrait: async () => {
@@ -97,7 +97,7 @@ function sanitizeHistory(input: unknown): ChatMessage[] {
       (m): m is ChatMessage =>
         m &&
         (m.role === "user" || m.role === "assistant") &&
-        ["text", "image", "video"].includes(m.kind) &&
+        ["text", "image", "video", "audio"].includes(m.kind) &&
         typeof m.content === "string" &&
         m.content.length <= 4000,
     )

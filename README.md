@@ -12,12 +12,26 @@
 >     ese turno (nunca se usan como referencia para generar);
 >   - accesos rápidos de foto y vídeo, avisos por fase e indicadores de estado.
 >
->   Las notas de voz están preparadas (reproductor, grabación y tipo de mensaje `audio`, migración
->   `0006_audio_messages.sql`), pero ocultas hasta configurar `VOICE_PROVIDER`. **No definas esa variable antes de
->   integrar el audio.**
+> - **Notas de voz bidireccionales** (activas solo con `VOICE_PROVIDER=venice`):
+>   - El usuario graba hasta 1 minuto, lo escucha y lo envía o lo descarta. Whisper (Venice, privado) lo transcribe
+>     y la transcripción sigue el mismo camino que un mensaje escrito: moderación, conversación, memoria y peticiones
+>     de foto o vídeo. La nota se ve en el chat con su reproductor y su transcripción.
+>   - Cada respuesta de la pareja tiene un botón «Escuchar». Solo entonces se genera el audio con Gemini TTS
+>     (`tts-gemini-3-1-flash`), con el texto exacto y la voz fija de la pareja. El texto se conserva.
+>   - Un audio generado no se vuelve a pagar: en Supabase vive en `media/<usuario>/<pareja>/tts-<mensaje>.mp3`; en
+>     modo local, en IndexedDB.
+>   - Si Venice o Gemini lo rechazan, se muestra «No se ha podido generar el audio de este mensaje». Sin
+>     reintentos automáticos, sin cambiar de proveedor y sin tocar el texto.
+>   - Registros `{"event":"voice",…}` y `{"event":"usage",…}` solo con metadatos (operación, resultado, código,
+>     caracteres, bytes, tiempo, coste estimado). Nunca el texto, la transcripción ni el audio.
+>   - Límites por plan: estructura preparada en `src/lib/server/usage.ts` (hoy sin límites). Un mensaje de más de
+>     1.200 caracteres (`VOICE_TTS_MAX_CHARS`) no se convierte en audio.
+>   - En Supabase hace falta la migración `0006_audio_messages.sql` (tipo de mensaje `audio`).
 > - **Una pareja por usuario.** La migración `supabase/migrations/0004_voice_one_partner.sql` añade la voz y la
 >   restricción en la base de datos.
-> - **Voces:** el catálogo (`src/lib/voice/catalog.ts`) aún no tiene proveedor de audio.
+> - **Voces:** el catálogo (`src/lib/voice/catalog.ts`) asigna a cada uno de los 8 perfiles una voz de Gemini
+>   (Sulafat, Vindemiatrix, Autonoe, Gacrux, Achird, Algieba, Puck, Charon). La pareja guarda su perfil; las creadas
+>   antes reciben uno fijo a partir de su descripción.
 > - **Verificación de edad:** obligatoria antes de `/crear`, `/chat` y todas las APIs.
 
 ## Origen: Alma · Compañía virtual con IA
@@ -80,6 +94,8 @@ ajusta solo la cara al retrato en los planos de cuerpo entero (+0,04 $ por foto 
 | Chat | `POST /chat/completions` | `gemma-4-uncensored` | ~0,0001 $ por mensaje |
 | Fotos en el chat (mismo personaje) | `POST /image/edit`, con el retrato como **imagen de referencia** | `seedream-v5-5-edit` | 0,026 $ por foto |
 | Vídeos en el chat | `POST /video/queue` y `/video/retrieve`, con el retrato como **primer fotograma** | `wan-2.6-flash-image-to-video` (5 s, 720p, con audio) | 0,28 $ por vídeo |
+| Voz de la pareja (bajo demanda) | `POST /audio/speech` | `tts-gemini-3-1-flash` | ~0,05 $ por nota de 20 s |
+| Transcripción de notas de voz | `POST /audio/transcriptions` | `openai/whisper-large-v3` | 0,0001 $ por segundo |
 | Moderación y memoria | `POST /chat/completions` con JSON Schema (y visión para las imágenes) | `qwen3-6-35b-a3b` | < 0,001 $ por comprobación |
 
 Elegidos tras pruebas reales (noviembre 2026):

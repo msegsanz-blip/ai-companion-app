@@ -273,7 +273,7 @@ export default function CreatePartnerPage() {
                       <p className="text-sm font-semibold">
                         Su voz: {portrait.voice.label} · {portrait.voice.gender === "female" ? "femenina" : "masculina"}
                       </p>
-                      <p className="text-xs text-ink-soft">Asignada según su descripción. Podrás escucharla y cambiarla muy pronto.</p>
+                      <p className="text-xs text-ink-soft">Asignada según su descripción. La oirás en el chat cuando pidas escuchar sus mensajes.</p>
                     </div>
                     <button type="button" disabled aria-label="Escuchar su voz (próximamente)" title="Próximamente" className="flex h-9 w-9 items-center justify-center rounded-full border border-line text-ink-soft opacity-50">
                       <Icon name="play" className="ml-0.5 h-3.5 w-3.5" />

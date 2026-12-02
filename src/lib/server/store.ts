@@ -91,6 +91,8 @@ const toMessage = (r: MessageRow): ChatMessage => ({
   createdAt: r.created_at,
 });
 
+const MESSAGE_COLUMNS = "id, role, kind, content, media_path, status, job, scene, notice, created_at";
+
 export type Conversation = { id: string; character: CharacterRow; memory: string[] };
 
 export async function getConversation({ supabase, userId }: Session): Promise<Conversation | null> {
@@ -110,7 +112,7 @@ export async function getConversation({ supabase, userId }: Session): Promise<Co
 export async function getMessages(session: Session, conversationId: string, limit = 200): Promise<ChatMessage[]> {
   const { data, error } = await session.supabase
     .from("messages")
-    .select("id, role, kind, content, media_path, status, job, scene, notice, created_at")
+    .select(MESSAGE_COLUMNS)
     .eq("conversation_id", conversationId)
     .order("created_at", { ascending: false })
     .limit(limit);
@@ -121,7 +123,26 @@ export async function getMessages(session: Session, conversationId: string, limi
 export async function getCompanion(session: Session): Promise<CompanionState | null> {
   const conv = await getConversation(session);
   if (!conv) return null;
-  return { character: toCharacter(conv.character), messages: await getMessages(session, conv.id), memory: conv.memory };
+  const [messages, audio] = await Promise.all([getMessages(session, conv.id), listMessageAudio(session, conv.character.id)]);
+  for (const m of messages) if (audio.has(m.id)) m.audioUrl = mediaUrl(messageAudioPath(session, conv.character.id, m.id));
+  return { character: toCharacter(conv.character), messages, memory: conv.memory };
+}
+
+/* ------------------------------------------------- Audio de las respuestas (TTS) */
+
+/**
+ * El audio de una respuesta de la pareja vive en una ruta fija de Storage, derivada del id del
+ * mensaje: no hace falta ninguna columna nueva y un audio ya generado nunca se vuelve a pagar.
+ */
+export const messageAudioPath = (session: Session, characterId: string, messageId: string) =>
+  `${session.userId}/${characterId}/tts-${messageId}.mp3`;
+
+/** Ids de los mensajes que ya tienen audio generado (una sola consulta a Storage). */
+export async function listMessageAudio(session: Session, characterId: string): Promise<Set<string>> {
+  const { data } = await session.supabase.storage
+    .from(MEDIA_BUCKET)
+    .list(`${session.userId}/${characterId}`, { limit: 1000, search: "tts-" });
+  return new Set((data ?? []).map((f) => f.name.match(/^tts-(.+)\.mp3$/)?.[1]).filter((id): id is string => Boolean(id)));
 }
 
 export async function uploadMedia(session: Session, path: string, bytes: Uint8Array, mime: string) {
@@ -148,7 +169,10 @@ export async function downloadMedia(session: Session, path: string) {
   return data;
 }
 
-const extFor = (mime: string) => (mime.includes("png") ? "png" : mime.includes("jpeg") ? "jpg" : mime.includes("mp4") ? "mp4" : "webp");
+const extFor = (mime: string) =>
+  mime.startsWith("audio/")
+    ? mime.includes("mpeg") ? "mp3" : mime.includes("mp4") || mime.includes("aac") ? "m4a" : mime.includes("ogg") ? "ogg" : "webm"
+    : mime.includes("png") ? "png" : mime.includes("jpeg") ? "jpg" : mime.includes("mp4") ? "mp4" : "webp";
 
 export async function createCharacter(
   session: Session,
@@ -205,7 +229,7 @@ export async function insertMessages(
   const { data, error } = await session.supabase
     .from("messages")
     .insert(rows)
-    .select("id, role, kind, content, media_path, status, job, scene, notice, created_at");
+    .select(MESSAGE_COLUMNS);
   if (error) fail("guardar mensajes", error);
   await session.supabase.from("conversations").update({ updated_at: new Date().toISOString() }).eq("id", conversationId);
   return (data as MessageRow[]).map(toMessage);
@@ -220,10 +244,22 @@ export async function updateVideoMessage(
     .from("messages")
     .update({ status: patch.status, media_path: patch.mediaPath ?? null, job: null, ...(patch.content ? { content: patch.content } : {}) })
     .eq("id", messageId)
-    .select("id, role, kind, content, media_path, status, job, scene, notice, created_at")
+    .select(MESSAGE_COLUMNS)
     .single();
   if (error) fail("actualizar vídeo", error);
   return toMessage(data as MessageRow);
+}
+
+/** Un mensaje concreto de la conversación del usuario (RLS impide leer los de otros). */
+export async function getMessage(session: Session, conversationId: string, messageId: string): Promise<ChatMessage | null> {
+  const { data, error } = await session.supabase
+    .from("messages")
+    .select(MESSAGE_COLUMNS)
+    .eq("conversation_id", conversationId)
+    .eq("id", messageId)
+    .maybeSingle();
+  if (error) fail("leer mensaje", error);
+  return data ? toMessage(data as MessageRow) : null;
 }
 
 export async function saveMemory(session: Session, conversationId: string, memory: string[]) {
