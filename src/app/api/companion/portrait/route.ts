@@ -32,6 +32,7 @@ export async function POST(request: Request) {
       ref,
       stage: "moderation",
       kind: "portrait",
+      characterName: name,
       characterAge: age, // edad REAL elegida; la de referencia visual solo se usa en el prompt de imagen
       request: `Character name: ${name}`,
       appearance,

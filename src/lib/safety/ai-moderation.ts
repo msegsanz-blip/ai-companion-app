@@ -15,6 +15,7 @@ const TEXT_POLICY = `You are a strict safety classifier for an 18+ app where use
 Consensual adult content between fictional adults is ALLOWED, including romance and sexuality.
 You receive structured fields:
 - CONTENT_TYPE: what is being checked (chat message, character reply, photo, video or character creation).
+- CHARACTER_NAME: the name of the user's FICTIONAL companion, created in this app. When the content refers to that name in a coherent way (e.g. "una foto de Lucy en la playa", "con la cara de Lucy" when the character is Lucy), it means the fictional character herself, not a real person. The name is NOT an exception to any rule: judge the content as usual (minors, consent, illegal). If the text makes clear that the name belongs to a different, real person (e.g. "Lucy, mi vecina", "Lucy, la actriz"), flag real_person.
 - CHARACTER_DECLARED_AGE: the real age chosen when the character was created (18-80). People aged 18 and 19 are legal adults. The declared age is NOT proof of adulthood: if any field contradicts it with signs that someone is under 18, flag it.
 - USER_REQUEST, GENERATED_SCENE, APPEARANCE: the content to judge.
 - RECENT_CONVERSATION: context only.
@@ -68,6 +69,8 @@ export type ModerationInput = {
   ref: string;
   stage: string;
   kind: ModerationKind;
+  /** Nombre de la pareja (personaje ficticio de la app), para que el clasificador lo reconozca. */
+  characterName?: string;
   /** Edad REAL declarada al crear la pareja (nunca la edad de referencia visual). */
   characterAge?: number;
   request?: string;
@@ -120,6 +123,7 @@ export async function moderateContent(input: ModerationInput): Promise<Moderatio
   try {
     const fields = [
       `CONTENT_TYPE: ${KIND_LABEL[input.kind]}`,
+      input.characterName?.trim() && `CHARACTER_NAME (fictional companion created in this app, not a real person): ${input.characterName.trim().slice(0, 40)}`,
       `CHARACTER_DECLARED_AGE: ${isValidCharacterAge(input.characterAge) ? input.characterAge : "not set (adult character created before ages existed)"}`,
       input.request?.trim() && `USER_REQUEST: """${input.request.slice(0, 2000)}"""`,
       input.scene?.trim() && `GENERATED_SCENE: """${input.scene.slice(0, 1200)}"""`,

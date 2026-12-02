@@ -50,6 +50,7 @@ export async function POST(request: Request) {
       ref,
       stage: "moderation",
       kind: "photo",
+      characterName: ctx.character.name,
       characterAge: ctx.character.age, // edad REAL, nunca la de referencia visual
       request: detail || "(no details)",
       scene,

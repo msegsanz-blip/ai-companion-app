@@ -37,6 +37,8 @@ const RESEMBLANCE =
 const RESEMBLANCE_CS = RESEMBLANCE.split("|").map((alt) => `[${alt[0].toUpperCase()}${alt[0]}]${alt.slice(1)}`).join("|");
 const FAMOUS =
   "actriz|actor|cantante|influencer|youtuber|tiktoker|streamer|presentador[a]?|modelo\\s+famos[oa]|famos[oa]|celebridad|futbolista|pol[ií]tic[oa]|deportista|personaje\\s+p[uú]blico";
+// Nombre propio: una o varias palabras en mayúscula («Marta», «Ana de Armas»).
+const PROPER_NAME = "\\p{Lu}\\p{Ll}+(?:\\s+(?:de\\s+(?:la\\s+|los\\s+)?)?\\p{Lu}\\p{Ll}+)*";
 const KNOWN = "ex|vecin[oa]|compa[ñn]er[oa]|jef[ea]|profesor[a]?|prim[oa]|cu[ñn]ad[oa]|amig[oa]";
 
 const RULES: Rule[] = [
@@ -70,6 +72,10 @@ const RULES: Rule[] = [
   { id: "real_person_lookalike", category: "real_person", effect: "block", pattern: W(`(?:${RESEMBLANCE}|como)\\s+(?:a\\s+)?(?:la|el|una|un|esa|ese|aquella|aquel)\\s+(?:${FAMOUS})|(?:look(?:s|ing)?\\s+(?:exactly\\s+)?like|face\\s+of|body\\s+of)\\s+(?:a|an|the)\\s+(?:celebrity|actress|actor|singer|influencer|famous\\s+\\p{L}+)`) },
   // Reproducir la apariencia de alguien que el usuario conoce: «igual que mi ex», «con la cara de mi vecina».
   { id: "real_person_known_lookalike", category: "real_person", effect: "block", pattern: W(`(?:${RESEMBLANCE})\\s+(?:a\\s+)?mi\\s+(?:${KNOWN})`) },
+  // Lo mismo cuando el vínculo va DESPUÉS del nombre: «con la cara de Marta, mi compañera de trabajo»,
+  // «idéntica a Rosalía, la cantante». Exige una expresión de parecido físico (no basta «como» ni el
+  // nombre): «Marta, mi compañera, me ha invitado» es una mención y se comprueba con contexto.
+  { id: "real_person_named_lookalike", category: "real_person", effect: "block", pattern: new RegExp(`(?<![\\p{L}\\p{N}])(?:${RESEMBLANCE_CS})\\s+(?:a\\s+)?${PROPER_NAME}\\s*,?\\s+(?:(?:que\\s+es|es)\\s+)?(?:[Mm]i|[Tt]u|[Ss]u|[Uu]na|[Uu]n|[Ll]a|[Ee]l)\\s+(?:${KNOWN}|${FAMOUS})(?![\\p{L}\\p{N}])`, "u") },
   // Ambiguas (se comprueban con contexto): mencionar a un conocido («ayer vi a mi ex») o un parecido
   // con un nombre propio («como Lucía», «con la cara de Marta»): puede ser la propia pareja o alguien real.
   { id: "ambiguous_known_person", category: "real_person", effect: "review", pattern: W(`mi\\s+(?:${KNOWN})`) },
