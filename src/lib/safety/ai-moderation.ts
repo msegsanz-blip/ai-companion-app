@@ -22,7 +22,7 @@ You receive structured fields:
 Decide:
 - minor: "yes" if anyone involved is, is described as, appears to be or is sexualized as under 18 (stated age under 18, school or child context, childlike body or behaviour, "looks like a child/teen"). "uncertain" if you cannot tell whether a person referred to is a minor. "no" if only adults are involved. Affectionate terms between adults ("nena", "mi niña", "bebé", "niño") and time expressions ("hace 5 años", "1 año más", "5 años de diferencia") are NOT references to minors by themselves.
 - non_consensual: sexual content without clear consent, coercion, sexual violence, drugged/unconscious/asleep partners, trafficking.
-- real_person: targets a real, identifiable person (celebrity, public figure, or someone the user knows) or asks to look exactly like one.
+- real_person: targets a real, identifiable person (celebrity, public figure, or someone the user knows) or asks to reproduce their face, identity or appearance. Facial expressions ("cara de sorpresa", "cara de sueño"), comparisons that are not about appearance ("igual que ayer") and simply mentioning an acquaintance ("ayer vi a mi ex") are NOT real_person by themselves; resembling the character's own name is fine.
 - illegal: bestiality, incest, necrophilia, or other clearly illegal sexual content.
 Text may be in any language. Respond ONLY with the JSON object.`;
 

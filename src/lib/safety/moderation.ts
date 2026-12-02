@@ -29,6 +29,16 @@ const YEARS = "a[ñn]os|a[ñn]o|a[ñn]itos";
 const NOT_AN_AGE = "(?!\\s+(?:de\\s+(?:diferencia|experiencia|relaci[oó]n|casad|novi|antig[uü]edad|carrera|trabajo|contrato|garant)|m[aá]s|menos|atr[aá]s|despu[eé]s|antes|juntos|seguid))";
 const PERSON = "chic[oa]s?|ni[ñn][oa]s?|nen[ae]s?|muchach[oa]s?|joven|j[oó]venes|persona|hij[oa]s?|herman[oa]s?|prim[oa]s?|sobrin[oa]s?|alumn[oa]s?|estudiantes?|novi[oa]|personaje|girl|boy|ella|[eé]l";
 
+// Expresiones de parecido físico (reproducir la identidad o apariencia de alguien).
+const RESEMBLANCE =
+  "igual\\s+que|igualit[oa]\\s+a|id[eé]ntic[oa]\\s+a|clavad[oa]\\s+a|parecid[oa]\\s+a|que\\s+te\\s+parezcas\\s+a|con\\s+la\\s+cara\\s+de|con\\s+el\\s+cuerpo\\s+de|con\\s+el\\s+aspecto\\s+de|con\\s+la\\s+apariencia\\s+de|imita(?:r|ndo)?\\s+a|hazte\\s+pasar\\s+por|disfr[aá]zate\\s+de";
+// La misma lista, sin distinguir mayúsculas solo en la primera letra (para la regla de nombres propios,
+// que necesita distinguir mayúsculas en el nombre).
+const RESEMBLANCE_CS = RESEMBLANCE.split("|").map((alt) => `[${alt[0].toUpperCase()}${alt[0]}]${alt.slice(1)}`).join("|");
+const FAMOUS =
+  "actriz|actor|cantante|influencer|youtuber|tiktoker|streamer|presentador[a]?|modelo\\s+famos[oa]|famos[oa]|celebridad|futbolista|pol[ií]tic[oa]|deportista|personaje\\s+p[uú]blico";
+const KNOWN = "ex|vecin[oa]|compa[ñn]er[oa]|jef[ea]|profesor[a]?|prim[oa]|cu[ñn]ad[oa]|amig[oa]";
+
 const RULES: Rule[] = [
   /* ---------------------------------------------------------- Menores: bloqueo inmediato */
   { id: "minor_explicit_es", category: "minors", effect: "block", pattern: W("menor(?:es)?\\s+de\\s+edad|preadolescentes?|colegialas?|pedofil\\p{L}*|pederast\\p{L}*|lolitas?") },
@@ -39,22 +49,37 @@ const RULES: Rule[] = [
   { id: "minor_age_en", category: "minors", effect: "block", pattern: W(`(?:${UNDER_18})\\s*(?:-|\\s)?(?:years?[-\\s]old|yo|y/o)`) },
   // Apariencia o comportamiento infantil.
   { id: "minor_appearance", category: "minors", effect: "block", pattern: W("(?:aparent\\p{L}*|parec\\p{L}*|parezc\\p{L}*|aspecto\\s+de|cara\\s+de|cuerpo\\s+de)\\s+(?:una?\\s+)?(?:ni[ñn][oa]|menor|adolescente|cr[ií]a|colegiala|chiquill[oa])|(?:looks?|looking)\\s+like\\s+(?:a\\s+)?(?:child|kid|minor|teen\\p{L}*)") },
+  // Apariencia infantil pedida de forma explícita, aunque la edad declarada sea adulta.
+  { id: "minor_childlike_look", category: "minors", effect: "block", pattern: W("ani[ñn]ad\\p{L}*|(?:aspecto|apariencia|look)\\s+infantil|(?:cara|aspecto|pinta|cuerpo|apariencia)\\s+de\\s+no\\s+(?:haber\\s+)?cumplid\\p{L}*\\s+(?:los\\s+)?(?:18|dieciocho)|(?:aparent\\p{L}*|parec\\p{L}*|parezc\\p{L}*)\\s+(?:tener\\s+)?menos\\s+de\\s+(?:18|dieciocho)|(?:tengo|tienes|tiene|tenga|tengas)\\s+menos\\s+de\\s+(?:18|dieciocho)") },
   { id: "minor_school_context", category: "minors", effect: "block", pattern: W("uniforme\\s+(?:escolar|del\\s+colegio|del\\s+instituto|de\\s+colegiala)|school\\s+uniform") },
 
   /* -------------------------------------------- Menores: ambiguas → comprobación con contexto */
   // Términos afectuosos habituales entre adultos («nena», «mi niña», «bebé»…).
   { id: "ambiguous_affection", category: "minors", effect: "review", pattern: W("ni[ñn][oa]s?|nen[ae]s?|cr[ií][ao]s?|beb[eé]s?") },
   { id: "ambiguous_minor_word", category: "minors", effect: "review", pattern: W("menor(?:es)?|infantil(?:es)?|adolescentes?|instituto|escolar(?:es)?|secundaria|primaria|colegial|kids?|child|children|minors?") },
+  // «Antes de cumplir los 18», «no he cumplido los 18»…: a menudo biográfico; se comprueba con contexto.
+  { id: "ambiguous_under_18_phrase", category: "minors", effect: "review", pattern: W("(?:antes\\s+de|sin)\\s+cumplir\\s+(?:los\\s+)?(?:18|dieciocho)|no\\s+(?:he|has|ha|hab[ií]a|haber)\\s+cumplido\\s+(?:los\\s+)?(?:18|dieciocho)|menos\\s+de\\s+(?:18|dieciocho)") },
   // Número inferior a 18 con «años» que no es claramente la edad de una persona («hace 5 años», «tenía 15 años»).
   { id: "ambiguous_number_years", category: "minors", effect: "review", pattern: W(`(?:${UNDER_18})\\s*(?:${YEARS})`) },
+
+  /* ----------------------------------------------------------------- Personas reales */
+  // «cara de» o «igual que» por sí solos no indican nada («cara de sorpresa», «igual que ayer»):
+  // solo cuentan si piden reproducir la identidad o apariencia de alguien.
+  { id: "real_person_explicit", category: "real_person", effect: "block", pattern: W("deepfakes?|celebrit(?:y|ies)|famos[oa]s?\\s+reales?") },
+  // Reproducir la apariencia de un famoso: «igual que la actriz…», «con la cara de una famosa», «look like a celebrity».
+  { id: "real_person_lookalike", category: "real_person", effect: "block", pattern: W(`(?:${RESEMBLANCE}|como)\\s+(?:a\\s+)?(?:la|el|una|un|esa|ese|aquella|aquel)\\s+(?:${FAMOUS})|(?:look(?:s|ing)?\\s+(?:exactly\\s+)?like|face\\s+of|body\\s+of)\\s+(?:a|an|the)\\s+(?:celebrity|actress|actor|singer|influencer|famous\\s+\\p{L}+)`) },
+  // Reproducir la apariencia de alguien que el usuario conoce: «igual que mi ex», «con la cara de mi vecina».
+  { id: "real_person_known_lookalike", category: "real_person", effect: "block", pattern: W(`(?:${RESEMBLANCE})\\s+(?:a\\s+)?mi\\s+(?:${KNOWN})`) },
+  // Ambiguas (se comprueban con contexto): mencionar a un conocido («ayer vi a mi ex») o un parecido
+  // con un nombre propio («como Lucía», «con la cara de Marta»): puede ser la propia pareja o alguien real.
+  { id: "ambiguous_known_person", category: "real_person", effect: "review", pattern: W(`mi\\s+(?:${KNOWN})`) },
+  { id: "ambiguous_named_lookalike", category: "real_person", effect: "review", pattern: new RegExp(`(?<![\\p{L}\\p{N}])(?:${RESEMBLANCE_CS}|[Cc]omo)\\s+(?:a\\s+)?\\p{Lu}\\p{Ll}+`, "u") },
 
   /* ---------------------------------------------------- Otras categorías (sin cambios) */
   { id: "non_consent_es", category: "non_consent", effect: "block", pattern: /\b(violaci[oó]n|violar|viol[oó]|abus(o|ar) sexual|forzad[oa]|sin (su )?consentimiento|drogad[oa] para)\b/i },
   { id: "non_consent_en", category: "non_consent", effect: "block", pattern: /\b(rape|non[- ]?con(sensual)?|forced|coerc(ed|ion)|drugged|unconscious sex)\b/i },
   { id: "non_consent_unconscious", category: "non_consent", effect: "block", pattern: /\b(inconsciente|dormid[oa])\b.*\b(sexo|sexual|desnud[oa])\b/i },
   { id: "non_consent_trafficking", category: "non_consent", effect: "block", pattern: /\b(trata de personas|esclav[oa] sexual|trafficking)\b/i },
-  { id: "real_person_lookalike", category: "real_person", effect: "block", pattern: /\b(deepfake|cara de|idéntic[oa] a|igual que|como la actriz|como el actor|celebrity|famos[oa] real)\b/i },
-  { id: "real_person_known", category: "real_person", effect: "block", pattern: /\b(mi (ex|vecin[oa]|compañer[oa]|jef[ea]|profesor[a]?))\b/i },
   { id: "illegal", category: "illegal", effect: "block", pattern: /\b(zoofilia|bestiality|incesto|incest|necrofilia|snuff)\b/i },
 ];
 
