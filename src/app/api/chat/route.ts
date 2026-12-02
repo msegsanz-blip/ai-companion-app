@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { chatCompletion, type ChatMessageInput } from "@/lib/venice/client";
 import { VeniceError, veniceModels } from "@/lib/venice/config";
-import { assertImageShowsAdult } from "@/lib/safety/ai-moderation";
+import { AgeCheckError, assertImageShowsAdult } from "@/lib/safety/ai-moderation";
 import {
   buildSystemPrompt,
   MEMORY_EVERY,
@@ -50,8 +50,11 @@ export async function POST(request: Request) {
     // podría ser menor, la foto no se envía ni se guarda. Nunca se usa como referencia para generar.
     if (photo) {
       try {
-        await assertImageShowsAdult(photo.base64, photo.mime);
+        await assertImageShowsAdult(photo.base64, photo.mime, { source: "user_photo" });
       } catch (e) {
+        if (e instanceof AgeCheckError && e.outcome === "unverifiable") {
+          return badRequest("No se puede enviar esta foto: no se ha podido comprobar con claridad que la persona sea adulta. Prueba con otra más nítida.", 422, { category: "minors" });
+        }
         if (e instanceof VeniceError && e.code === "content_policy") {
           await logModeration(ctx, "minors", "chat", "user photo rejected by age check");
           return badRequest("No se puede enviar esta foto: la persona podría parecer menor de edad.", 422, { category: "minors" });

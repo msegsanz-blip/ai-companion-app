@@ -128,7 +128,14 @@ Elegidos tras pruebas reales (noviembre 2026):
   1. Reglas locales sobre la descripción, los mensajes, las peticiones y las respuestas del modelo.
   2. Un clasificador de Venice antes de cada retrato, foto o vídeo. Detecta menores, falta de consentimiento,
      personas reales y contenido ilegal. Si el clasificador falla, la petición se bloquea.
-  3. Un control de visión sobre cada imagen generada: si la persona podría parecer menor de edad, se descarta.
+  3. Un control de visión sobre cada imagen (retratos, fotos del chat y fotos del usuario). El clasificador
+     indica si hay indicios de minoría de edad, si la imagen es nítida, su veredicto (adulto claro, posible menor o
+     indeterminado) y su confianza. Solo pasa un adulto claro con confianza media o alta. Se bloquea si hay indicios
+     de minoría de edad, si la edad no se puede verificar o si el clasificador falla. La edad declarada nunca cuenta
+     como prueba, y no hay umbral de edad aparente, porque se permiten personajes de 18 y 19 años.
+     - Una imagen difuminada por Venice nunca llega al control de edad: se rechaza como «filtro de Venice».
+     - Cada comprobación se registra como `{"event":"age_check",…}`, con referencia, origen, modelo, difuminado,
+       veredicto, confianza y tiempo. No se registran imágenes, prompts ni datos personales.
 - **Sin fotos de personas reales:** el servidor firma cada retrato que genera Venice, ligado a su nombre y
   descripción. No se acepta ninguna imagen sin esa firma como retrato o como referencia, así que nadie puede subir
   una foto real.

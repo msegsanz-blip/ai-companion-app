@@ -96,7 +96,7 @@ export async function POST(request: Request) {
     }
 
     stage = "age_check";
-    await assertImageShowsAdult(image.base64, image.mime).catch((e) => {
+    await assertImageShowsAdult(image.base64, image.mime, { ref, source: "chat_photo", blurred: image.blurred }).catch((e) => {
       throw e instanceof VeniceError && e.code === "content_policy" ? new MediaStageError("age_check", e.message) : e;
     });
 
