@@ -10,19 +10,16 @@ import { api, ApiError, localPayload, type AppFeatures, type CompanionResponse }
 import { localStore } from "@/lib/client/local-store";
 import { MAX_MESSAGE_LENGTH, moderateText } from "@/lib/safety/moderation";
 import { voiceById, voiceSummary } from "@/lib/voice/catalog";
+import { wantsSpokenReply } from "@/lib/voice/intent";
 import type { Character, ChatMessage, StorageMode } from "@/lib/types";
 
 type Pending = null | "text" | "image" | "video" | "voice";
-type Sent = { messages: ChatMessage[]; memory?: string[]; media?: { kind: "image" | "video"; request: string } };
+/** Audio de la respuesta, decidido y generado en el servidor (una sola vez). */
+type SpokenAudio = { messageId: string; status: "ok" | "failed"; url?: string; base64?: string; mime?: string; reason?: string };
+type Sent = { messages: ChatMessage[]; memory?: string[]; media?: { kind: "image" | "video"; request: string }; audio?: SpokenAudio };
 
 const POLL_MS = 6000;
 const AUDIO_FAILED = "No se ha podido generar el audio de este mensaje.";
-
-function omit<T>(record: Record<string, T>, key: string): Record<string, T> {
-  const next = { ...record };
-  delete next[key];
-  return next;
-}
 
 const STAGE_LABEL: Record<string, string> = {
   context: "contexto",
@@ -54,9 +51,10 @@ export default function ChatPage() {
   const textRef = useRef<HTMLTextAreaElement>(null);
   const noticeTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const voiceNote = useVoiceNote(60);
-  // Respuestas que se están convirtiendo en audio y avisos discretos por mensaje.
-  const [speaking, setSpeaking] = useState<Record<string, boolean>>({});
+  // Avisos discretos cuando el audio de una respuesta no se pudo generar, y respuesta que se
+  // reproduce sola al llegar (solo la recién recibida, nunca al recargar).
   const [audioErrors, setAudioErrors] = useState<Record<string, string>>({});
+  const [autoplayId, setAutoplayId] = useState<string | null>(null);
 
   // Cargar pareja, historial y memoria persistentes (Supabase o IndexedDB).
   useEffect(() => {
@@ -215,7 +213,8 @@ export default function ChatPage() {
     setMessages([...base, optimistic]);
     setInput("");
     setAttachment(null);
-    setPending("text");
+    // Solo para el indicador: quien decide si la respuesta se habla es el servidor.
+    setPending(features.voiceNotes && !image && wantsSpokenReply(text) ? "voice" : "text");
     let res: Sent;
     try {
       res = await api<Sent>("/api/chat", {
@@ -229,7 +228,7 @@ export default function ChatPage() {
       setPending(null);
       return;
     }
-    const list = [...base, ...res.messages];
+    const list = await withReplyAudio([...base, ...res.messages], res.audio);
     setMessages(list);
     applyMemory(res.memory);
     setPending(null);
@@ -316,7 +315,7 @@ export default function ChatPage() {
     // La grabación se conserva: en Supabase la sirve el servidor; en modo local, IndexedDB.
     const saved = res.messages.map((m) => (m.id === optimistic.id && m.kind === "audio" ? { ...m, mediaUrl: m.mediaUrl ?? note.url } : m));
     if (mode === "local") await localStore.saveVoiceNote(optimistic.id, note.blob);
-    const list = [...base, ...saved];
+    const list = await withReplyAudio([...base, ...saved], res.audio);
     setMessages(list);
     applyMemory(res.memory);
     setPending(null);
@@ -324,39 +323,23 @@ export default function ChatPage() {
   }
 
   /**
-   * Convierte una respuesta de la pareja en audio, solo a petición del usuario. Una sola llamada:
-   * si se rechaza, el texto se conserva y se muestra un aviso discreto (sin reintentos automáticos).
+   * Respuesta hablada que ha generado el servidor: se adjunta al mensaje (que conserva su texto) y
+   * se reproduce sola si el navegador lo permite. Si falló, solo queda el texto con un aviso discreto.
    */
-  async function listen(m: ChatMessage) {
-    if (speaking[m.id] || m.audioUrl) return;
-    setSpeaking((s) => ({ ...s, [m.id]: true }));
-    setAudioErrors((s) => omit(s, m.id));
-    try {
-      const res = await fetch("/api/chat/speak", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...payload(), messageId: m.id }),
-        cache: "no-store",
-      });
-      const type = res.headers.get("content-type") ?? "";
-      let audioUrl: string;
-      if (res.ok && type.startsWith("audio/")) {
-        audioUrl = await localStore.saveReplyAudio(m.id, await res.blob());
-      } else {
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok || !data.audioUrl) {
-          const reason = data.code === "tts_rejected" ? AUDIO_FAILED : (data.error ?? AUDIO_FAILED);
-          setAudioErrors((s) => ({ ...s, [m.id]: reason }));
-          return;
-        }
-        audioUrl = data.audioUrl;
-      }
-      setMessages((list) => list.map((x) => (x.id === m.id ? { ...x, audioUrl } : x)));
-    } catch {
-      setAudioErrors((s) => ({ ...s, [m.id]: "Sin conexión. No se ha podido generar el audio." }));
-    } finally {
-      setSpeaking((s) => omit(s, m.id));
+  async function withReplyAudio(list: ChatMessage[], audio?: SpokenAudio): Promise<ChatMessage[]> {
+    if (!audio) return list;
+    if (audio.status === "failed") {
+      setAudioErrors((s) => ({ ...s, [audio.messageId]: audio.reason ?? AUDIO_FAILED }));
+      return list;
     }
+    let audioUrl = audio.url;
+    if (!audioUrl && audio.base64) {
+      const bytes = Uint8Array.from(atob(audio.base64), (c) => c.charCodeAt(0));
+      audioUrl = await localStore.saveReplyAudio(audio.messageId, new Blob([bytes], { type: audio.mime ?? "audio/mpeg" }));
+    }
+    if (!audioUrl) return list;
+    setAutoplayId(audio.messageId);
+    return list.map((m) => (m.id === audio.messageId ? { ...m, audioUrl } : m));
   }
 
   async function replacePartner() {
@@ -371,7 +354,7 @@ export default function ChatPage() {
   }
 
   const status =
-    pending === "text" || pending === "voice" ? "escribiendo…" : pending === "image" ? "preparando una foto…" : pending === "video" ? "preparando un vídeo…" : "en línea";
+    pending === "text" ? "escribiendo…" : pending === "voice" ? "grabando un audio…" : pending === "image" ? "preparando una foto…" : pending === "video" ? "preparando un vídeo…" : "en línea";
 
   return (
     <div className="flex h-dvh flex-col bg-cream text-ink">
@@ -468,7 +451,8 @@ export default function ChatPage() {
               m={m}
               name={character.name}
               onOpen={(src, alt) => setViewer({ src, alt })}
-              voice={features.voiceNotes ? { speaking: !!speaking[m.id], error: audioErrors[m.id], onListen: () => void listen(m) } : undefined}
+              audioError={audioErrors[m.id]}
+              autoPlay={autoplayId === m.id}
             />
           ))}
 
@@ -653,7 +637,6 @@ function VoiceNotePanel({ rec, busy, onSend }: { rec: ReturnType<typeof useVoice
 }
 
 function PendingBubble({ kind }: { kind: Exclude<Pending, null> }) {
-  if (kind === "voice") return null; // la propia nota muestra «Transcribiendo…»
   return (
     <div className="flex justify-start animate-rise" role="status">
       <div className="flex items-center gap-2.5 rounded-3xl rounded-bl-md bg-paper px-4 py-3 text-sm text-ink-soft shadow-soft">
@@ -666,7 +649,7 @@ function PendingBubble({ kind }: { kind: Exclude<Pending, null> }) {
         ) : (
           <>
             <span className="h-4 w-4 animate-spin rounded-full border-2 border-brand border-t-transparent" />
-            {kind === "image" ? "Preparando su foto… (unos 20 s)" : "Preparando su vídeo…"}
+            {kind === "image" ? "Preparando su foto… (unos 20 s)" : kind === "voice" ? "Grabando un audio…" : "Preparando su vídeo…"}
           </>
         )}
       </div>
@@ -674,9 +657,19 @@ function PendingBubble({ kind }: { kind: Exclude<Pending, null> }) {
   );
 }
 
-type VoiceActions = { speaking: boolean; error?: string; onListen: () => void };
-
-function Bubble({ m, name, onOpen, voice }: { m: ChatMessage; name: string; onOpen: (src: string, alt: string) => void; voice?: VoiceActions }) {
+function Bubble({
+  m,
+  name,
+  onOpen,
+  audioError,
+  autoPlay,
+}: {
+  m: ChatMessage;
+  name: string;
+  onOpen: (src: string, alt: string) => void;
+  audioError?: string;
+  autoPlay?: boolean;
+}) {
   const mine = m.role === "user";
   const time = new Date(m.createdAt).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
 
@@ -725,7 +718,7 @@ function Bubble({ m, name, onOpen, voice }: { m: ChatMessage; name: string; onOp
         {/* Respuesta de la pareja convertida en voz: el texto se conserva debajo. */}
         {m.audioUrl && (
           <div className="px-3 pt-3">
-            <VoiceNotePlayer src={m.audioUrl} mine={false} label={`audio de ${name}`} />
+            <VoiceNotePlayer src={m.audioUrl} mine={false} label={`audio de ${name}`} autoPlay={autoPlay} />
           </div>
         )}
         <div className="px-4 py-2.5">
@@ -734,28 +727,10 @@ function Bubble({ m, name, onOpen, voice }: { m: ChatMessage; name: string; onOp
           {m.content && m.status !== "pending" && (
             <p className={`whitespace-pre-wrap ${m.kind === "audio" ? "text-[14px] opacity-85" : ""}`}>{m.content}</p>
           )}
-          <div className="mt-0.5 flex items-center justify-end gap-2">
-            {voice && !mine && m.kind === "text" && !m.audioUrl && m.content.trim() && (
-              <button
-                type="button"
-                onClick={voice.onListen}
-                disabled={voice.speaking}
-                aria-label={voice.speaking ? "Generando el audio" : "Escuchar este mensaje"}
-                className="mr-auto inline-flex h-7 items-center gap-1.5 rounded-full border border-line px-2.5 text-[11px] font-semibold text-brand-deep transition hover:bg-cream-2 disabled:opacity-60"
-              >
-                {voice.speaking ? (
-                  <span className="h-3 w-3 animate-spin rounded-full border-2 border-brand border-t-transparent" />
-                ) : (
-                  <Icon name="play" className="h-3 w-3" />
-                )}
-                {voice.speaking ? "Generando audio…" : "Escuchar"}
-              </button>
-            )}
-            <p className={`text-[10px] ${mine ? "text-paper/60" : "text-ink-soft"}`}>{time}</p>
-          </div>
-          {voice?.error && !mine && (
+          <p className={`mt-0.5 text-right text-[10px] ${mine ? "text-paper/60" : "text-ink-soft"}`}>{time}</p>
+          {audioError && !mine && (
             <p role="status" className="mt-1 text-[11px] text-ink-soft">
-              {voice.error}
+              {audioError}
             </p>
           )}
         </div>

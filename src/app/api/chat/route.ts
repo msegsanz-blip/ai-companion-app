@@ -23,8 +23,9 @@ import { logMedia } from "@/lib/server/media-failure";
 import { logModeration, resolveChatContext, type LocalPayload } from "@/lib/server/context";
 import { badRequest, decodeAudioDataUrl, decodeImageDataUrl, errorResponse, readJson } from "@/lib/server/http";
 import { assertWithinLimit, recordUsage } from "@/lib/server/usage";
-import { logVoice } from "@/lib/voice/server";
-import { insertMessages, saveMediaForCharacter, saveMemory } from "@/lib/server/store";
+import { logVoice, SPOKEN_REPLY_FAILED, SPOKEN_REPLY_RULE, synthesizeReply, type SpokenReply } from "@/lib/voice/server";
+import { wantsSpokenReply } from "@/lib/voice/intent";
+import { insertMessages, messageAudioPath, saveMediaForCharacter, saveMemory, uploadMedia } from "@/lib/server/store";
 import type { ChatMessage } from "@/lib/types";
 
 export const maxDuration = 60;
@@ -88,6 +89,10 @@ export async function POST(request: Request) {
       }
     }
 
+    // Respuesta hablada (decisión solo del servidor): a una nota de voz se responde con voz, y a un
+    // mensaje escrito solo si pide expresamente un audio. El resto de mensajes, solo texto.
+    const speak = voiceProvider !== null && (audio !== null || wantsSpokenReply(text));
+
     const now = Date.now();
     const userMsg: ChatMessage = {
       id: isUuid(body?.message?.id) ? body!.message!.id! : crypto.randomUUID(),
@@ -139,6 +144,7 @@ export async function POST(request: Request) {
         ],
       };
     }
+    if (speak) modelMessages.push({ role: "system", content: SPOKEN_REPLY_RULE });
     let raw = await chatCompletion({ messages: modelMessages });
 
     // Guarda: el modelo nunca puede "enviar" una foto o vídeo con texto ([Foto], *envía…*).
@@ -174,13 +180,42 @@ export async function POST(request: Request) {
       memory = await updateMemory(ctx.memory, [...history, reply]);
     }
 
+    // Audio de la respuesta: una sola llamada, con el texto exacto que se muestra. Si se rechaza,
+    // queda la respuesta escrita y un aviso discreto (sin reintentos ni otro proveedor).
+    let spoken: SpokenReply | null = null;
+    if (speak) {
+      spoken = out.allowed
+        ? await synthesizeReply({ ref, text: reply.content, character: ctx.character })
+        : { ok: false, reason: SPOKEN_REPLY_FAILED, code: "blocked_local" };
+    }
+
     let messages: ChatMessage[] = [userMsg, reply];
+    let audioUrl: string | undefined;
     if (ctx.mode === "supabase" && ctx.session && ctx.conversation) {
       messages = await insertMessages(ctx.session, ctx.conversation.id, [{ ...userMsg, mediaPath: await userMediaPath() }, reply]);
       if (memory) await saveMemory(ctx.session, ctx.conversation.id, memory);
+      if (spoken?.ok) {
+        const path = messageAudioPath(ctx.session, ctx.character.id, reply.id);
+        try {
+          await uploadMedia(ctx.session, path, spoken.bytes, spoken.mime);
+          audioUrl = `/api/media/${path}`;
+          messages = messages.map((m) => (m.id === reply.id ? { ...m, audioUrl } : m));
+        } catch {
+          logVoice({ ref, op: "tts", outcome: "storage_failed" });
+          spoken = { ok: false, reason: SPOKEN_REPLY_FAILED, code: "storage" };
+        }
+      }
     }
     if (photo && ctx.mode === "local") messages = [{ ...userMsg, mediaUrl: photo.dataUrl }, reply];
-    return NextResponse.json({ messages, memory });
+
+    const audioResult = spoken && {
+      messageId: reply.id,
+      ...(spoken.ok
+        ? // Modo local: el audio viaja en la respuesta y el navegador lo guarda en IndexedDB.
+          { status: "ok" as const, url: audioUrl, ...(audioUrl ? {} : { mime: spoken.mime, base64: Buffer.from(spoken.bytes).toString("base64") }) }
+        : { status: "failed" as const, reason: spoken.reason }),
+    };
+    return NextResponse.json({ messages, memory, ...(audioResult ? { audio: audioResult } : {}) });
   } catch (e) {
     return errorResponse(e);
   }

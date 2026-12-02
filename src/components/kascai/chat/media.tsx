@@ -54,11 +54,17 @@ export function Lightbox({ src, alt, onClose }: { src: string; alt: string; onCl
 const fmtTime = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
 /**
- * Reproductor de notas de voz (grabaciones del usuario y respuestas de la pareja), con
- * reproducción, pausa y barra de progreso pulsable.
+ * Reproductor de notas de voz (grabaciones del usuario y respuestas habladas de la pareja), con
+ * reproducción, pausa, barra de progreso pulsable y reproducción automática opcional.
  */
-export function VoiceNotePlayer({ src, mine, label = "nota de voz" }: { src: string; mine: boolean; label?: string }) {
+export function VoiceNotePlayer({ src, mine, label = "nota de voz", autoPlay = false }: { src: string; mine: boolean; label?: string; autoPlay?: boolean }) {
   const audio = useRef<HTMLAudioElement>(null);
+  // Reproducción automática al llegar, si el navegador la permite. Si la bloquea, el
+  // reproductor ya está visible para iniciarla a mano.
+  useEffect(() => {
+    if (autoPlay) audio.current?.play().catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- solo al montar el reproductor
+  }, []);
   const [playing, setPlaying] = useState(false);
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);

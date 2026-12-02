@@ -16,12 +16,15 @@
 >   - El usuario graba hasta 1 minuto, lo escucha y lo envía o lo descarta. Whisper (Venice, privado) lo transcribe
 >     y la transcripción sigue el mismo camino que un mensaje escrito: moderación, conversación, memoria y peticiones
 >     de foto o vídeo. La nota se ve en el chat con su reproductor y su transcripción.
->   - Cada respuesta de la pareja tiene un botón «Escuchar». Solo entonces se genera el audio con Gemini TTS
->     (`tts-gemini-3-1-flash`), con el texto exacto y la voz fija de la pareja. El texto se conserva.
->   - Un audio generado no se vuelve a pagar: en Supabase vive en `media/<usuario>/<pareja>/tts-<mensaje>.mp3`; en
->     modo local, en IndexedDB.
->   - Si Venice o Gemini lo rechazan, se muestra «No se ha podido generar el audio de este mensaje». Sin
->     reintentos automáticos, sin cambiar de proveedor y sin tocar el texto.
+>   - **Respuesta hablada, decidida en el servidor:** a una nota de voz, la pareja responde siempre con audio
+>     (Gemini TTS, `tts-gemini-3-1-flash`) y su transcripción. A un mensaje escrito responde solo con texto, salvo
+>     que pida expresamente un audio («mándame un audio», «quiero oír tu voz»…; regla local sin coste en
+>     `src/lib/voice/intent.ts`). No hay ningún botón para generar audio a demanda.
+>   - El audio se genera una sola vez, en la misma petición que el texto, con el texto exacto que se muestra y la
+>     voz fija de la pareja. Se reproduce solo al llegar si el navegador lo permite; si no, queda el reproductor.
+>     Se guarda en `media/<usuario>/<pareja>/tts-<mensaje>.mp3` (Supabase) o en IndexedDB (modo local).
+>   - Si Venice o Gemini lo rechazan, queda la respuesta escrita y el aviso «No se ha podido generar el audio de
+>     este mensaje». Sin reintentos automáticos, sin cambiar de proveedor y sin tocar el texto.
 >   - Registros `{"event":"voice",…}` y `{"event":"usage",…}` solo con metadatos (operación, resultado, código,
 >     caracteres, bytes, tiempo, coste estimado). Nunca el texto, la transcripción ni el audio.
 >   - Límites por plan: estructura preparada en `src/lib/server/usage.ts` (hoy sin límites). Un mensaje de más de
