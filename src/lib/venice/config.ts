@@ -69,6 +69,14 @@ export type FaceRefineMode = "off" | "wide" | "always";
 export const faceRefineMode: FaceRefineMode = (["wide", "always"] as const).find((m) => m === process.env.VENICE_PHOTO_FACE_REFINE) ?? "off";
 
 /**
+ * Proveedor de audio para notas de voz (síntesis y transcripción). Sin configurar,
+ * las notas de voz están desactivadas y la interfaz no muestra sus controles.
+ * Pendiente de elegir tras la comparativa Kokoro / Gemini.
+ */
+export const voiceProvider: string | null = process.env.VOICE_PROVIDER?.trim() || null;
+export const appFeatures = () => ({ voiceNotes: voiceProvider !== null, userPhotos: true });
+
+/**
  * Registro de diagnóstico con prompts y escenas (contenido sensible del usuario).
  * Solo con MEDIA_DEBUG=1 y NUNCA en el entorno de producción de Vercel.
  */

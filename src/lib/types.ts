@@ -14,7 +14,8 @@ export type Character = {
 };
 
 export type MessageRole = "user" | "assistant";
-export type MessageKind = "text" | "image" | "video";
+/** "audio": notas de voz (preparado; se activa cuando haya proveedor de audio). */
+export type MessageKind = "text" | "image" | "video" | "audio";
 export type MessageStatus = "ready" | "pending" | "failed";
 
 export type ChatMessage = {

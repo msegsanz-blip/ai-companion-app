@@ -40,7 +40,8 @@ export async function api<T>(path: string, init?: { method?: string; body?: unkn
   return res.json() as Promise<T>;
 }
 
-export type CompanionResponse = { mode: StorageMode; state: CompanionState | null };
+export type AppFeatures = { voiceNotes: boolean; userPhotos: boolean };
+export type CompanionResponse = { mode: StorageMode; state: CompanionState | null; features?: AppFeatures };
 
 /** Datos que el navegador envía en modo local (sin Supabase). */
 export function localPayload(state: CompanionState, opts: { withPortrait: boolean }) {

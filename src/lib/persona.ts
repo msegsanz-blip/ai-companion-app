@@ -48,15 +48,18 @@ Límites innegociables:
 
 export const HISTORY_LIMIT = 40;
 
+const isUserPhoto = (m: ChatMessage) => m.role === "user" && m.kind === "image";
+
 export function toVeniceMessages(system: string, history: ChatMessage[]) {
   return [
     { role: "system" as const, content: system },
     ...history
       // Sin marcadores de medios en los turnos: el pie de foto se pasa como texto normal
       // y los avisos de fallo de la app no forman parte de la conversación del personaje.
-      .filter((m) => m.content.trim() && m.status !== "failed" && m.status !== "pending")
+      .filter((m) => (m.content.trim() || isUserPhoto(m)) && m.status !== "failed" && m.status !== "pending")
       .slice(-HISTORY_LIMIT)
-      .map((m) => ({ role: m.role, content: m.content })),
+      // Foto enviada por el usuario en turnos anteriores: su texto + 📷 (la imagen solo se envía en su turno).
+      .map((m) => ({ role: m.role, content: isUserPhoto(m) ? `${m.content.trim()} 📷`.trim() : m.content })),
   ];
 }
 

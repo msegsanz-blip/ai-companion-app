@@ -13,7 +13,8 @@ const MEDIA_HINT =
 
 export const mightRequestMedia = (text: string) => MEDIA_HINT.test(text);
 
-const isMediaMessage = (m: ChatMessage) => m.kind === "image" || m.kind === "video";
+// Fotos/vídeos generados por la pareja (las fotos que adjunta el usuario no cuentan como contexto de petición).
+const isMediaMessage = (m: ChatMessage) => m.role === "assistant" && (m.kind === "image" || m.kind === "video");
 const isMediaNotice = (m: ChatMessage) => m.role === "assistant" && m.status === "failed";
 
 /**
@@ -39,6 +40,7 @@ function transcript(history: ChatMessage[], n: number) {
         return `CHARACTER sent a ${what}${m.status === "pending" ? " (still generating)" : ""}. Scene: ${m.scene ?? "(unknown)"}`;
       }
       if (isMediaNotice(m)) return `APP NOTICE (nothing was sent): ${m.content}`;
+      if (m.role === "user" && m.kind === "image") return `USER sent a photo of their own${m.content ? `: ${m.content}` : ""}`;
       return `${m.role === "user" ? "USER" : "CHARACTER"}: ${m.content}`;
     })
     .join("\n");

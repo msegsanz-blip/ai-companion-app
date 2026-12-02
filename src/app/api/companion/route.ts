@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { appFeatures } from "@/lib/venice/config";
 import { DEFAULT_VOICE_ID, voiceById } from "@/lib/voice/catalog";
 import { isValidCharacterAge } from "@/lib/persona";
 import { moderateText, MAX_APPEARANCE_LENGTH } from "@/lib/safety/moderation";
@@ -10,10 +11,10 @@ const mode = (): StorageMode => (isSupabaseConfigured() ? "supabase" : "local");
 
 /** Estado del compañero (personaje + historial + memoria). En modo local, el navegador es la fuente. */
 export async function GET() {
-  if (!isSupabaseConfigured()) return NextResponse.json({ mode: "local", state: null });
+  if (!isSupabaseConfigured()) return NextResponse.json({ mode: "local", state: null, features: appFeatures() });
   try {
     const session = await getSession();
-    return NextResponse.json({ mode: mode(), state: await getCompanion(session) });
+    return NextResponse.json({ mode: mode(), state: await getCompanion(session), features: appFeatures() });
   } catch (e) {
     return errorResponse(e);
   }

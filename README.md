@@ -6,6 +6,15 @@
 >   con Venice, voz asignada automáticamente y confirmación, que lleva directamente al chat. La edad es un atributo
 >   propio del personaje (migración `0005_character_age.sql`) y se usa siempre como contexto en el chat, las fotos y
 >   los vídeos.
+> - **Chat rediseñado** en `/chat` con la misma estética:
+>   - cabecera con retrato (ampliable) y nombre, y panel con edad, voz y memoria;
+>   - el usuario puede adjuntar fotos: se reducen en el navegador, pasan el control de edad y la pareja las ve en
+>     ese turno (nunca se usan como referencia para generar);
+>   - accesos rápidos de foto y vídeo, avisos por fase e indicadores de estado.
+>
+>   Las notas de voz están preparadas (reproductor, grabación y tipo de mensaje `audio`, migración
+>   `0006_audio_messages.sql`), pero ocultas hasta configurar `VOICE_PROVIDER`. **No definas esa variable antes de
+>   integrar el audio.**
 > - **Una pareja por usuario.** La migración `supabase/migrations/0004_voice_one_partner.sql` añade la voz y la
 >   restricción en la base de datos.
 > - **Voces:** el catálogo (`src/lib/voice/catalog.ts`) aún no tiene proveedor de audio.

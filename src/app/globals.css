@@ -74,18 +74,3 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .animate-rise, .animate-wave { animation: none; }
 }
-
-/*
- * Zona de la app (crear pareja y chat) con el aspecto oscuro anterior.
- * Temporal: se sustituye en las fases de creación y chat.
- */
-.app-dark {
-  color-scheme: dark;
-  --font-display-face: var(--font-fraunces);
-  background-color: #0b0710;
-  background-image:
-    radial-gradient(60rem 40rem at 10% -10%, rgb(225 29 72 / 0.18), transparent 60%),
-    radial-gradient(50rem 40rem at 110% 10%, rgb(192 38 211 / 0.16), transparent 60%);
-  background-attachment: fixed;
-  color: #f5f0f7;
-}

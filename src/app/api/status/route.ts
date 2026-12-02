@@ -1,5 +1,5 @@
 import { connection, NextResponse } from "next/server";
-import { faceRefineMode, mediaDebugEnabled, veniceModels, venicePhotoSafeMode, veniceSafeMode, videoSettings } from "@/lib/venice/config";
+import { voiceProvider, faceRefineMode, mediaDebugEnabled, veniceModels, venicePhotoSafeMode, veniceSafeMode, videoSettings } from "@/lib/venice/config";
 import { isSupabaseConfigured } from "@/lib/server/store";
 
 /**
@@ -18,6 +18,7 @@ export async function GET() {
     video: videoSettings,
     safeMode: { portrait: veniceSafeMode, chatPhotos: venicePhotoSafeMode },
     faceRefine: faceRefineMode,
+    voiceProvider: voiceProvider ?? "sin configurar (notas de voz desactivadas)",
     sensitiveDebugLogs: mediaDebugEnabled(),
     storage: isSupabaseConfigured() ? "supabase" : "local (IndexedDB)",
   });

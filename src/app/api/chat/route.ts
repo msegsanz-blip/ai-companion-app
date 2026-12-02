@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
-import { chatCompletion } from "@/lib/venice/client";
-import { veniceModels } from "@/lib/venice/config";
+import { chatCompletion, type ChatMessageInput } from "@/lib/venice/client";
+import { VeniceError, veniceModels } from "@/lib/venice/config";
+import { assertImageShowsAdult } from "@/lib/safety/ai-moderation";
 import {
   buildSystemPrompt,
   MEMORY_EVERY,
@@ -20,8 +21,8 @@ import {
 } from "@/lib/media-intent";
 import { logMedia } from "@/lib/server/media-failure";
 import { logModeration, resolveChatContext, type LocalPayload } from "@/lib/server/context";
-import { badRequest, errorResponse, readJson } from "@/lib/server/http";
-import { insertMessages, saveMemory } from "@/lib/server/store";
+import { badRequest, decodeImageDataUrl, errorResponse, readJson } from "@/lib/server/http";
+import { insertMessages, saveMediaForCharacter, saveMemory } from "@/lib/server/store";
 import type { ChatMessage } from "@/lib/types";
 
 export const maxDuration = 60;
@@ -29,9 +30,12 @@ export const maxDuration = 60;
 const FALLBACK_REFUSAL = "Prefiero no seguir por ahí. ¿Hablamos de otra cosa? 💬";
 
 export async function POST(request: Request) {
-  const body = await readJson<LocalPayload & { message?: { id?: string; content?: string } }>(request);
+  const body = await readJson<LocalPayload & { message?: { id?: string; content?: string; image?: string } }>(request);
   const text = body?.message?.content?.trim() ?? "";
-  if (!text || text.length > MAX_MESSAGE_LENGTH) return badRequest("Mensaje no válido.");
+  // Foto adjuntada por el usuario (opcional): data URL JPEG/PNG/WebP de hasta 8 MB.
+  const photo = body?.message?.image !== undefined ? decodeImageDataUrl(body.message.image) : null;
+  if (body?.message?.image !== undefined && !photo) return badRequest("La foto no es válida (JPEG, PNG o WebP de hasta 8 MB).");
+  if ((!text && !photo) || text.length > MAX_MESSAGE_LENGTH) return badRequest("Mensaje no válido.");
 
   try {
     const ctx = await resolveChatContext(body);
@@ -42,11 +46,25 @@ export async function POST(request: Request) {
       return badRequest(mod.reason, 422, { category: mod.category });
     }
 
+    // Foto del usuario: el mismo control de edad que las imágenes generadas. Si la persona
+    // podría ser menor, la foto no se envía ni se guarda. Nunca se usa como referencia para generar.
+    if (photo) {
+      try {
+        await assertImageShowsAdult(photo.base64, photo.mime);
+      } catch (e) {
+        if (e instanceof VeniceError && e.code === "content_policy") {
+          await logModeration(ctx, "minors", "chat", "user photo rejected by age check");
+          return badRequest("No se puede enviar esta foto: la persona podría parecer menor de edad.", 422, { category: "minors" });
+        }
+        throw e;
+      }
+    }
+
     const now = Date.now();
     const userMsg: ChatMessage = {
       id: isUuid(body?.message?.id) ? body!.message!.id! : crypto.randomUUID(),
       role: "user",
-      kind: "text",
+      kind: photo ? "image" : "text",
       content: text,
       createdAt: new Date(now).toISOString(),
     };
@@ -64,7 +82,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ messages: saved, media: { kind, request: text } });
     };
 
-    if (shouldCheckIntent(text, ctx.history)) {
+    if (!photo && shouldCheckIntent(text, ctx.history)) {
       try {
         const kind = await detectMediaIntent(ctx.character, ctx.history, text);
         if (kind) return await routeToMedia(kind, "detector");
@@ -76,7 +94,18 @@ export async function POST(request: Request) {
     }
 
     const system = buildSystemPrompt(ctx.character, ctx.memory, history);
-    let raw = await chatCompletion({ messages: toVeniceMessages(system, history) });
+    // Con foto adjunta, el último turno del usuario se envía con la imagen (solo en este turno).
+    const modelMessages: ChatMessageInput[] = toVeniceMessages(system, history);
+    if (photo) {
+      modelMessages[modelMessages.length - 1] = {
+        role: "user",
+        content: [
+          { type: "text", text: text || "Te envío una foto." },
+          { type: "image_url", image_url: { url: photo.dataUrl } },
+        ],
+      };
+    }
+    let raw = await chatCompletion({ messages: modelMessages });
 
     // Guarda: el modelo nunca puede "enviar" una foto o vídeo con texto ([Foto], *envía…*).
     if (simulatesMediaSend(raw)) {
@@ -86,7 +115,7 @@ export async function POST(request: Request) {
       // Si no, se repite la respuesta una vez con la corrección explícita y, si insiste, se recorta.
       raw = await chatCompletion({
         messages: [
-          ...toVeniceMessages(system, history),
+          ...modelMessages,
           { role: "system", content: "Tu respuesta anterior simulaba enviar una foto o un vídeo. Responde de nuevo solo con texto de conversación, sin marcadores ni envíos simulados." },
         ],
       });
@@ -113,9 +142,11 @@ export async function POST(request: Request) {
 
     let messages: ChatMessage[] = [userMsg, reply];
     if (ctx.mode === "supabase" && ctx.session && ctx.conversation) {
-      messages = await insertMessages(ctx.session, ctx.conversation.id, messages);
+      const mediaPath = photo ? await saveMediaForCharacter(ctx.session, ctx.character.id, photo.bytes, photo.mime) : undefined;
+      messages = await insertMessages(ctx.session, ctx.conversation.id, [{ ...userMsg, mediaPath }, reply]);
       if (memory) await saveMemory(ctx.session, ctx.conversation.id, memory);
     }
+    if (photo && ctx.mode === "local") messages = [{ ...userMsg, mediaUrl: photo.dataUrl }, reply];
     return NextResponse.json({ messages, memory });
   } catch (e) {
     return errorResponse(e);
