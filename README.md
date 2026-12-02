@@ -156,6 +156,21 @@ Elegidos tras pruebas reales (noviembre 2026):
 
 - La clave de Venice solo se usa en Route Handlers del servidor (`import "server-only"`).
 - **Solo adultos:** el proxy exige la cookie de edad firmada en todas las páginas y APIs, incluido `/api/media`.
+- **Edad real y edad de referencia visual:** la edad elegida al crear la pareja (18-80) no cambia nunca: se
+  guarda, se usa en el chat, la memoria, la interfaz y toda la moderación. Solo para generar imágenes y vídeos, las
+  edades de 18 a 22 años se describen con la apariencia de un adulto de 25; desde los 23, con la edad real
+  (`visualReferenceAge` en `src/lib/persona.ts`). Un vídeo que parte de una foto del chat conserva la apariencia de
+  esa foto, sin cambios de edad.
+- **Reglas locales con tres resultados** (`src/lib/safety/moderation.ts`): bloqueo inmediato de lo inequívoco
+  (edad inferior a 18 referida a una persona, contexto escolar, apariencia infantil, términos explícitos); las
+  expresiones ambiguas («nena», «mi niña», «hace 5 años», «1 año más») pasan al clasificador con contexto y la
+  edad real, y se bloquean si no confirma que solo hay adultos o si falla (fail-closed).
+- **El compositor de escenas** usa siempre descripciones adultas, nunca escribe edades y no añade «teen», «girl»,
+  «petite»… que el usuario no haya pedido (además, una comprobación final las quita). Si la petición es prohibida,
+  la reproduce tal cual para que la moderación la vea.
+- **Origen de cada bloqueo:** registro `{"event":"safety",…}` con referencia, fase, sistema (`local_rules`,
+  `ai_text`, `vision_age`, `provider`, `tts`), regla y resultado, sin textos. Los avisos muestran el sistema y la
+  referencia.
 - **Moderación en tres capas:**
   1. Reglas locales sobre la descripción, los mensajes, las peticiones y las respuestas del modelo.
   2. Un clasificador de Venice antes de cada retrato, foto o vídeo. Detecta menores, falta de consentimiento,

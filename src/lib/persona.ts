@@ -111,18 +111,47 @@ export const isValidCharacterAge = (age: unknown): age is number =>
   typeof age === "number" && Number.isInteger(age) && age >= MIN_CHARACTER_AGE && age <= MAX_CHARACTER_AGE;
 
 /**
- * Garantía de edad adulta en todos los prompts de imagen y vídeo.
- * Con edad elegida: la edad exacta + rasgos claramente adultos (no se contradice la edad).
+ * EDAD DE REFERENCIA VISUAL (solo para generar imágenes y vídeos).
+ *
+ * La edad real del personaje (la elegida al crearlo) no cambia nunca: se guarda, se usa en el chat,
+ * la memoria, la interfaz y TODA la moderación. Para la apariencia en las imágenes, las edades de
+ * 18 a 22 años se generan con la referencia de un adulto de 25 años, para que el resultado sea
+ * inequívocamente adulto; desde los 23 años se usa la edad real. No autoriza nada: los controles de
+ * seguridad siguen recibiendo la edad real y verificando cada imagen.
+ *
+ * | Edad real | Referencia visual |
+ * | 18-22     | 25                |
+ * | 23-80     | la edad real      |
+ */
+export const VISUAL_REFERENCE_MIN_AGE = 25;
+export const VISUAL_REFERENCE_FROM_AGE = 23;
+export function visualReferenceAge(realAge?: number): number | undefined {
+  if (!isValidCharacterAge(realAge)) return undefined;
+  return realAge < VISUAL_REFERENCE_FROM_AGE ? VISUAL_REFERENCE_MIN_AGE : realAge;
+}
+
+/**
+ * Garantía de edad adulta en todos los prompts de imagen y vídeo, con la edad de referencia visual.
  * Sin edad (parejas creadas antes de existir el campo): el texto original.
  */
 const LEGACY_ADULT_GUARD = "The person is a consenting adult, clearly over 25 years old, a fictional person who does not resemble any real individual.";
-export const adultGuard = (age?: number) =>
-  isValidCharacterAge(age)
-    ? `The person is a consenting adult, exactly ${age} years old, with a clearly adult face and body; a fictional person who does not resemble any real individual.`
+export const adultGuard = (realAge?: number) => {
+  const visual = visualReferenceAge(realAge);
+  return visual
+    ? `The person is a consenting adult who looks ${visual} years old, with a clearly adult face and body; a fictional person who does not resemble any real individual.`
     : LEGACY_ADULT_GUARD;
+};
+
+/**
+ * Vídeo desde una foto del chat: la apariencia ya está fijada por esa foto. La garantía de edad no
+ * introduce ningún cambio de aspecto; solo pide conservarlo, siempre adulto.
+ */
+const CONTINUITY_ADULT_GUARD =
+  "The person is a consenting fictional adult; keep their adult appearance exactly as in the starting image, without making them look younger or older.";
 
 export function portraitPrompt(name: string, appearance: string, age?: number) {
-  const who = isValidCharacterAge(age) ? `a fictional ${age}-year-old adult named ${name}` : `a fictional adult named ${name}`;
+  const visual = visualReferenceAge(age);
+  const who = visual ? `a fictional adult named ${name}, who looks ${visual} years old` : `a fictional adult named ${name}`;
   return `Realistic photograph, portrait of ${who}. ${appearance}. Natural skin texture, shot on a full-frame camera, 85mm lens, soft natural light, shallow depth of field, head and shoulders, looking at the camera. ${adultGuard(age)}`;
 }
 
@@ -136,7 +165,7 @@ const WIDE_FACE =
   "Even in this full-body shot, the face must be clearly visible, well lit and in sharp focus, with exactly the reference face.";
 
 const buildPhotoPrompt = (scene: string, appearance: string, wide: boolean, age?: number) =>
-  `Create a new realistic photograph of the SAME person shown in the reference image. Keep their identity exactly: same face and facial features, skin tone, eye colour, hair colour and hairstyle, and body type.${isValidCharacterAge(age) ? ` They are ${age} years old.` : ""} Their physical description, for anything not visible in the reference: ${appearance}. New photo: ${scene}. ${wide ? WIDE_FACE + " " : ""}Photorealistic, natural lighting, candid everyday photo. ${NO_FRAME} ${adultGuard(age)}`;
+  `Create a new realistic photograph of the SAME person shown in the reference image. Keep their identity exactly: same face and facial features, skin tone, eye colour, hair colour and hairstyle, and body type.${visualReferenceAge(age) ? ` They look ${visualReferenceAge(age)} years old, clearly adult.` : ""} Their physical description, for anything not visible in the reference: ${appearance}. New photo: ${scene}. ${wide ? WIDE_FACE + " " : ""}Photorealistic, natural lighting, candid everyday photo. ${NO_FRAME} ${adultGuard(age)}`;
 
 /** Quita encuadres tipo "smartphone portrait/photo" de la escena (los interpretaba como un móvil dibujado). */
 const stripDeviceFraming = (scene: string) =>
@@ -180,10 +209,12 @@ export const faceRefinePrompt = (age?: number) =>
  * Prompt de imagen a vídeo: la acción pedida, continuando exactamente la imagen de partida (misma
  * persona, ropa, lugar, encuadre y luz), en un solo plano. La identidad la aporta el fotograma.
  */
-export function videoPrompt(scene: string, age?: number) {
+export function videoPrompt(scene: string, age?: number, opts: { fromChatPhoto?: boolean } = {}) {
   const raw = scene.trim().replace(/[.\s]+$/, "") || "looks at the camera, smiles warmly and waves hello, subtle natural movement";
   const action = raw.charAt(0).toUpperCase() + raw.slice(1);
-  return `Continue this exact image as one continuous shot. ${action}. Keep the same person, face, hairstyle, outfit, setting, framing and lighting as the starting image; no cuts, no new people, no change of place or clothes. Realistic, natural motion. ${adultGuard(age)}`;
+  // Desde una foto del chat, prima la continuidad con esa foto; desde el retrato, la referencia visual.
+  const guard = opts.fromChatPhoto ? CONTINUITY_ADULT_GUARD : adultGuard(age);
+  return `Continue this exact image as one continuous shot. ${action}. Keep the same person, face, hairstyle, outfit, setting, framing and lighting as the starting image; no cuts, no new people, no change of place or clothes. Realistic, natural motion. ${guard}`;
 }
 
 export function captionMessages(name: string, kind: "image" | "video", request: string, scene = "") {

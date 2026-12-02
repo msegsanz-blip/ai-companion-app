@@ -2,6 +2,7 @@ import "server-only";
 import { synthesizeSpeech } from "@/lib/venice/client";
 import { VeniceError, veniceModels, voiceLimits } from "@/lib/venice/config";
 import { assertWithinLimit, recordUsage } from "@/lib/server/usage";
+import { logSafety } from "@/lib/safety/log";
 import { voiceById, geminiVoice, type VoiceProfile } from "./catalog";
 import { heuristicVoice } from "./assign";
 
@@ -22,7 +23,7 @@ export function logVoice(data: Record<string, unknown>) {
 /** Precio de Gemini TTS en Venice: 187,50 $ por millón de caracteres (solo para el registro de uso). */
 const TTS_USD_PER_CHAR = 187.5 / 1e6;
 
-export const SPOKEN_REPLY_FAILED = "No se ha podido generar el audio de este mensaje.";
+export const SPOKEN_REPLY_FAILED = "No se ha podido generar el audio. El mensaje de texto sigue disponible.";
 
 /**
  * Instrucción para el modelo de chat cuando la respuesta se va a escuchar: que escriba solo lo que
@@ -59,6 +60,7 @@ export async function synthesizeReply(opts: { ref: string; text: string; charact
   } catch (e) {
     const code = e instanceof VeniceError ? e.code : "internal";
     logVoice({ ref, op: "tts", outcome: code === "content_policy" ? "rejected" : "failed", code, model: veniceModels.tts, voice: voice.profile.id, chars: text.length, ms: Date.now() - started });
+    logSafety({ ref, stage: "tts", system: "tts", rule: code, outcome: code === "content_policy" ? "rejected" : "failed", ms: Date.now() - started });
     if (!(e instanceof VeniceError)) console.error(e);
     return { ok: false, reason: SPOKEN_REPLY_FAILED, code };
   }

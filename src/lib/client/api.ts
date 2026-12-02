@@ -40,6 +40,13 @@ export async function api<T>(path: string, init?: { method?: string; body?: unkn
   return res.json() as Promise<T>;
 }
 
+/** Mensaje de error para el usuario, con la referencia técnica para localizarlo en los registros. */
+export function errorText(e: unknown, fallback: string): string {
+  if (!(e instanceof ApiError)) return fallback;
+  const ref = typeof e.data.ref === "string" ? e.data.ref : null;
+  return ref ? `${e.message} (ref ${ref})` : e.message;
+}
+
 export type AppFeatures = { voiceNotes: boolean; userPhotos: boolean };
 export type CompanionResponse = { mode: StorageMode; state: CompanionState | null; features?: AppFeatures };
 

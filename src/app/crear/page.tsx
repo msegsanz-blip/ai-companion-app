@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { KascaiLogo } from "@/components/kascai/brand";
 import { Icon } from "@/components/kascai/icons";
 import { btn } from "@/components/kascai/ui";
-import { api, ApiError, type CompanionResponse } from "@/lib/client/api";
+import { api, ApiError, type CompanionResponse, errorText } from "@/lib/client/api";
 import { localStore } from "@/lib/client/local-store";
 import { MAX_APPEARANCE_LENGTH, moderateText } from "@/lib/safety/moderation";
 import type { VoiceGender } from "@/lib/voice/catalog";
@@ -75,7 +75,7 @@ export default function CreatePartnerPage() {
       const res = await api<Omit<Portrait, "for">>("/api/companion/portrait", { body: { name, appearance, age: ageNumber } });
       setPortrait({ ...res, for: key });
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : "No se pudo generar el retrato.");
+      setError(errorText(e, "No se pudo generar el retrato."));
     } finally {
       setLoading(false);
     }

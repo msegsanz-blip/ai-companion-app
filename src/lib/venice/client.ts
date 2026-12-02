@@ -55,7 +55,7 @@ async function toVeniceError(res: Response): Promise<VeniceError> {
     case 413:
       return new VeniceError("La imagen enviada a Venice es demasiado grande.", 413, "bad_request");
     case 422:
-      return new VeniceError("Venice ha rechazado la petición por su política de contenido. Prueba a reformularla.", 422, "content_policy");
+      return new VeniceError("El proveedor de generación ha rechazado esta solicitud.", 422, "content_policy");
     case 429:
       return new VeniceError("Demasiadas peticiones a Venice. Espera unos segundos y vuelve a intentarlo.", 429, "rate_limited");
     case 500:

@@ -1,14 +1,14 @@
 import { NextResponse } from "next/server";
 import { chatCompletion, generateFromReference, refineFaceIdentity, type GeneratedImage } from "@/lib/venice/client";
 import { faceRefineMode, mediaDebugEnabled, promptLimit, VeniceError, veniceModels, venicePhotoSafeMode } from "@/lib/venice/config";
-import { assertImageShowsAdult, moderateWithAI } from "@/lib/safety/ai-moderation";
+import { assertImageShowsAdult, moderateContent } from "@/lib/safety/ai-moderation";
 import { MAX_MESSAGE_LENGTH } from "@/lib/safety/moderation";
 import { captionMessages, faceRefinePrompt, isWideShot, photoPrompt } from "@/lib/persona";
 import { composeMediaScene, stripMediaMarkers } from "@/lib/media-intent";
-import { logModeration, resolveChatContext, type ChatContext, type LocalPayload } from "@/lib/server/context";
+import { logModeration, moderationContext, resolveChatContext, type ChatContext, type LocalPayload } from "@/lib/server/context";
 import { badRequest, photoContext, readJson, signImage, toDataUrl } from "@/lib/server/http";
 import { insertMessages, saveMediaForCharacter } from "@/lib/server/store";
-import { logMedia, mediaFailure, MediaStageError } from "@/lib/server/media-failure";
+import { logMedia, mediaFailure, MediaStageError, PROVIDER_REJECTED } from "@/lib/server/media-failure";
 import type { ChatMessage, MediaStage } from "@/lib/types";
 
 export const maxDuration = 120;
@@ -46,10 +46,20 @@ export async function POST(request: Request) {
 
     // Moderación de texto (reglas locales + clasificador de IA) sobre la petición y la escena final.
     stage = "moderation";
-    const mod = await moderateWithAI(`Photo request for an adult fictional character.\nUser request: ${detail || "(none)"}\nScene to generate: ${scene}`);
+    const mod = await moderateContent({
+      ref,
+      stage: "moderation",
+      kind: "photo",
+      characterAge: ctx.character.age, // edad REAL, nunca la de referencia visual
+      request: detail || "(no details)",
+      scene,
+      appearance: ctx.character.appearance,
+      context: moderationContext(ctx.history),
+      alwaysClassify: true,
+    });
     if (!mod.allowed) {
       await logModeration(ctx, mod.category, "image", `${detail} | ${scene}`);
-      throw new MediaStageError("moderation", mod.reason, 422, mod.category);
+      throw new MediaStageError("moderation", mod.reason, 422, mod.category, mod.layer, mod.rule);
     }
 
     // Diagnóstico con contenido del usuario: solo con MEDIA_DEBUG=1 y nunca en producción.
@@ -72,8 +82,12 @@ export async function POST(request: Request) {
       throw new MediaStageError(
         "provider_filter",
         venicePhotoSafeMode
-          ? "El filtro de contenido de Venice ha clasificado la imagen como contenido para adultos y la ha difuminado, así que no se ha enviado."
-          : "Venice ha devuelto la imagen difuminada, así que no se ha enviado.",
+          ? `${PROVIDER_REJECTED} Venice ha difuminado la imagen por su filtro de contenido, así que no se ha enviado.`
+          : `${PROVIDER_REJECTED} Venice ha devuelto la imagen difuminada, así que no se ha enviado.`,
+        422,
+        undefined,
+        "provider",
+        "blurred",
       );
     }
 

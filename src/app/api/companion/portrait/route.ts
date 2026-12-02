@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { generateImage } from "@/lib/venice/client";
 import { assignVoice } from "@/lib/voice/assign";
-import { assertImageShowsAdult, logAgeCheck, moderateWithAI } from "@/lib/safety/ai-moderation";
+import { AgeCheckError, assertImageShowsAdult, logAgeCheck, moderateContent } from "@/lib/safety/ai-moderation";
+import { logSafety } from "@/lib/safety/log";
 import { VeniceError, veniceSafeMode } from "@/lib/venice/config";
 import { MAX_APPEARANCE_LENGTH } from "@/lib/safety/moderation";
 import { isValidCharacterAge, portraitPrompt } from "@/lib/persona";
@@ -27,8 +28,16 @@ export async function POST(request: Request) {
 
   const ref = crypto.randomUUID().slice(0, 8);
   try {
-    const mod = await moderateWithAI(`Character name: ${name}\nAge: ${age}\nAppearance: ${appearance}`);
-    if (!mod.allowed) return badRequest(mod.reason, 422, { category: mod.category });
+    const mod = await moderateContent({
+      ref,
+      stage: "moderation",
+      kind: "portrait",
+      characterAge: age, // edad REAL elegida; la de referencia visual solo se usa en el prompt de imagen
+      request: `Character name: ${name}`,
+      appearance,
+      alwaysClassify: true,
+    });
+    if (!mod.allowed) return badRequest(mod.reason, 422, { category: mod.category, layer: mod.layer, rule: mod.rule, ref });
 
     // La voz se asigna a la vez que se genera el retrato (no añade espera).
     const [image, assigned] = await Promise.all([generateImage({ prompt: portraitPrompt(name, appearance, age) }), assignVoice(name, appearance, age)]);
@@ -37,10 +46,11 @@ export async function POST(request: Request) {
     // filtro de Venice y la imagen no se acepta. Nunca se pasa una imagen difuminada al control de edad.
     if (image.blurred) {
       logAgeCheck({ ref, source: "portrait", outcome: "blurred_by_provider", blurred: true });
+      logSafety({ ref, stage: "generation", system: "provider", rule: "blurred", outcome: "rejected", part: "portrait" });
       throw new VeniceError(
         veniceSafeMode
-          ? "El filtro de contenido de Venice ha difuminado el retrato, así que no se ha aceptado. Vuelve a generarlo o suaviza la descripción."
-          : "Venice ha devuelto el retrato difuminado, así que no se ha aceptado. Vuelve a generarlo.",
+          ? "El proveedor de generación ha rechazado esta solicitud: Venice ha difuminado el retrato por su filtro de contenido. Vuelve a generarlo o suaviza la descripción."
+          : "El proveedor de generación ha rechazado esta solicitud: Venice ha devuelto el retrato difuminado. Vuelve a generarlo.",
         422,
         "content_policy",
       );
@@ -55,8 +65,14 @@ export async function POST(request: Request) {
       voice: { id: assigned.voice.id, label: assigned.voice.label, gender: assigned.voice.gender, description: assigned.voice.description },
     });
   } catch (e) {
-    const res = errorResponse(e);
-    console.info(JSON.stringify({ event: "portrait", ref, outcome: "failed", status: res.status, code: e instanceof VeniceError ? e.code : "internal" }));
-    return res;
+    // Sistema que ha rechazado: control de edad de la imagen, proveedor (Venice) u otro error.
+    const layer = e instanceof AgeCheckError ? "vision_age" : e instanceof VeniceError && e.code === "content_policy" ? "provider" : undefined;
+    if (layer === "provider" && !(e as VeniceError).message.includes("difuminado")) {
+      logSafety({ ref, stage: "generation", system: "provider", rule: "content_policy", outcome: "rejected", part: "portrait" });
+    }
+    const code = e instanceof VeniceError ? e.code : "internal";
+    console.info(JSON.stringify({ event: "portrait", ref, outcome: "failed", code, layer }));
+    if (e instanceof VeniceError) return NextResponse.json({ error: e.message, code, layer, ref }, { status: e.status });
+    return errorResponse(e);
   }
 }

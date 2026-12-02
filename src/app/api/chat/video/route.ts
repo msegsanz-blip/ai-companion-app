@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
 import { chatCompletion, queueVideo } from "@/lib/venice/client";
 import { mediaDebugEnabled } from "@/lib/venice/config";
-import { moderateWithAI } from "@/lib/safety/ai-moderation";
+import { moderateContent } from "@/lib/safety/ai-moderation";
 import { MAX_MESSAGE_LENGTH } from "@/lib/safety/moderation";
 import { captionMessages, videoPrompt } from "@/lib/persona";
 import { composeVideoPlan, explicitPhotoOrdinal, type ReferencePhoto, type VideoPlan } from "@/lib/media-intent";
-import { logModeration, resolveChatContext, type ChatContext, type LocalPayload } from "@/lib/server/context";
+import { logModeration, moderationContext, resolveChatContext, type ChatContext, type LocalPayload } from "@/lib/server/context";
 import { badRequest, decodeImageDataUrl, photoContext, readJson, signJob, verifyImageSignature, type DecodedImage } from "@/lib/server/http";
 import { logMedia, mediaFailure, MediaStageError } from "@/lib/server/media-failure";
 import { downloadMedia, insertMessages } from "@/lib/server/store";
@@ -69,16 +69,26 @@ export async function POST(request: Request) {
 
     // 2. Moderación de la petición y de la escena final.
     stage = "moderation";
-    const mod = await moderateWithAI(`Video request for an adult fictional character.\nUser request: ${detail || "(none)"}\nScene to generate: ${scene}`);
+    const mod = await moderateContent({
+      ref,
+      stage: "moderation",
+      kind: "video",
+      characterAge: ctx.character.age, // edad REAL, nunca la de referencia visual
+      request: detail || "(no details)",
+      scene,
+      appearance: ctx.character.appearance,
+      context: moderationContext(ctx.history),
+      alwaysClassify: true,
+    });
     if (!mod.allowed) {
       await logModeration(ctx, mod.category, "video", `${detail} | ${scene}`);
-      throw new MediaStageError("moderation", mod.reason, 422, mod.category);
+      throw new MediaStageError("moderation", mod.reason, 422, mod.category, mod.layer, mod.rule);
     }
 
     // 3. Primer fotograma: la foto elegida o, si no hay ninguna válida, el retrato.
     stage = "context";
     const image = chosen ? await chosen.load() : await ctx.loadPortrait();
-    const prompt = videoPrompt(scene, ctx.character.age);
+    const prompt = videoPrompt(scene, ctx.character.age, { fromChatPhoto: Boolean(chosen) });
 
     stage = "generation";
     const [job, caption] = await Promise.all([

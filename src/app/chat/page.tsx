@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { Icon } from "@/components/kascai/icons";
 import { btn } from "@/components/kascai/ui";
 import { blobToDataUrl, canRecordVoice, fmtTime, Lightbox, prepareUserPhoto, useVoiceNote, VoiceNotePlayer } from "@/components/kascai/chat/media";
-import { api, ApiError, localPayload, type AppFeatures, type CompanionResponse } from "@/lib/client/api";
+import { api, ApiError, errorText, localPayload, type AppFeatures, type CompanionResponse } from "@/lib/client/api";
 import { localStore } from "@/lib/client/local-store";
 import { MAX_MESSAGE_LENGTH, moderateText } from "@/lib/safety/moderation";
 import { voiceById, voiceSummary } from "@/lib/voice/catalog";
@@ -19,7 +19,15 @@ type SpokenAudio = { messageId: string; status: "ok" | "failed"; url?: string; b
 type Sent = { messages: ChatMessage[]; memory?: string[]; media?: { kind: "image" | "video"; request: string }; audio?: SpokenAudio };
 
 const POLL_MS = 6000;
-const AUDIO_FAILED = "No se ha podido generar el audio de este mensaje.";
+/** Sistema de seguridad que ha decidido (aparece en los avisos junto a la referencia). */
+const SYSTEM_LABEL: Record<string, string> = {
+  local_rules: "reglas locales",
+  ai_text: "clasificador",
+  vision_age: "control de edad de la imagen",
+  provider: "proveedor de generación",
+  tts: "audio",
+};
+const AUDIO_FAILED = "No se ha podido generar el audio. El mensaje de texto sigue disponible.";
 
 const STAGE_LABEL: Record<string, string> = {
   context: "contexto",
@@ -224,7 +232,7 @@ export default function ChatPage() {
       setMessages(base);
       setInput(text);
       setAttachment(image);
-      flash(e instanceof ApiError ? e.message : "No se pudo enviar el mensaje.");
+      flash(errorText(e, "No se pudo enviar el mensaje."));
       setPending(null);
       return;
     }
@@ -259,7 +267,7 @@ export default function ChatPage() {
       return true;
     } catch (e) {
       const data = e instanceof ApiError ? e.data : {};
-      const reason = e instanceof ApiError ? e.message : "No se pudo generar el contenido.";
+      const reason = errorText(e, "No se pudo generar el contenido.");
       const text = typeof data.message === "string" ? data.message : `⚠️ No se ha podido generar ${kind === "image" ? "la foto" : "el vídeo"}. ${reason}`;
       if (opts.fromChat) {
         // Aviso honesto en el propio chat (lo crea el servidor con la fase del fallo):
@@ -274,7 +282,7 @@ export default function ChatPage() {
         };
         setMessages((m) => [...m, failed]);
       } else {
-        flash(text);
+        flash(typeof data.ref === "string" && !text.includes(String(data.ref)) ? `${text} (ref ${data.ref})` : text);
       }
       return false;
     } finally {
@@ -308,7 +316,7 @@ export default function ChatPage() {
     } catch (e) {
       setMessages(base);
       voiceNote.restore(note);
-      flash(e instanceof ApiError ? e.message : "No se pudo enviar la nota de voz.");
+      flash(errorText(e, "No se pudo enviar la nota de voz."));
       setPending(null);
       return;
     }
@@ -680,7 +688,11 @@ function Bubble({
         <div className="max-w-[92%] rounded-2xl border border-gold/50 bg-gold/10 px-4 py-2.5 text-[13px] leading-relaxed text-ink">
           <p className="whitespace-pre-wrap">{m.content}</p>
           <p className="mt-1 text-[10px] text-ink-soft">
-            Aviso de la app{m.notice ? ` · fase: ${STAGE_LABEL[m.notice.stage] ?? m.notice.stage} · ref ${m.notice.ref}` : ""} · {time}
+            Aviso de la app
+            {m.notice
+              ? ` · fase: ${STAGE_LABEL[m.notice.stage] ?? m.notice.stage}${m.notice.layer ? ` · sistema: ${SYSTEM_LABEL[m.notice.layer] ?? m.notice.layer}` : ""} · ref ${m.notice.ref}`
+              : ""}{" "}
+            · {time}
           </p>
         </div>
       </div>

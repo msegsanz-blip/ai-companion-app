@@ -1,6 +1,8 @@
 import "server-only";
 import { chatCompletion } from "@/lib/venice/client";
 import { veniceModels } from "@/lib/venice/config";
+import { visualReferenceAge } from "@/lib/persona";
+import { sanitizeScene } from "@/lib/safety/scene";
 import type { ChatMessage } from "@/lib/types";
 
 export type MediaKind = "image" | "video";
@@ -124,7 +126,7 @@ export async function composeMediaScene(opts: {
       {
         role: "system",
         content: `You write the scene description for a ${opts.kind === "image" ? "photo" : "5-second video"} of a fictional adult character, ${opts.character.name}, generated from a reference portrait.
-Character's original physical description (keep consistent): ${opts.character.appearance}${opts.character.age ? `\nCharacter's age (fixed, adult): ${opts.character.age} years old.` : ""}
+Character's original physical description (keep consistent): ${opts.character.appearance}${visualLine(opts.character.age)}
 Rules:
 - FAITHFULNESS: include every element the user explicitly asks for (clothing, place, pose, framing, angle, activity) exactly as asked. Never replace, soften or omit any of them, and never swap them for something else.
 - FOLLOW-UPS: if the request refers to a previous photo ("another dress", "full body", "from the side", "one more", "the same but…"), copy the most recent sent scene and change ONLY what the user asks. Keep the SAME place, background, props, framing and lighting unless the user explicitly asks to change them. Example: previous "sitting at an outdoor café table with a latte, beige linen shirt" + "ahora con otro vestido" → "sitting at the same outdoor café table with a latte, now wearing a different dress (e.g. a green midi dress)". "One more"/"otra" means a new photo in the same scene with a slightly different pose or expression.
@@ -133,6 +135,7 @@ Rules:
 - Describe setting, clothing, pose/action, expression, framing/camera angle and lighting in plain English, max 70 words.
 - Do not describe the face or change hair, eyes, skin tone or body type: those come from the reference.
 - Do not add nudity or sexual content the user did not ask for.
+${ADULT_WORDING_RULES}
 ${opts.kind === "video" ? "- Describe a simple, natural motion that fits in 5 seconds." : "- It should look like a candid, natural photo. Never describe the image as a phone screen, phone photo or device frame (a mirror selfie holding a phone is fine if the user asks for a selfie)."}
 Respond only with JSON.`,
       },
@@ -141,8 +144,21 @@ Respond only with JSON.`,
   });
   const scene = (JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1)) as { scene: string }).scene?.trim();
   if (!scene) throw new Error("empty scene");
-  return scene.slice(0, 700);
+  return sanitizeScene(scene, { request: opts.request, appearance: opts.character.appearance }).scene.slice(0, 700);
 }
+
+/* ------------------------------------------ Descripciones adultas en las escenas */
+
+/** Edad de referencia visual (nunca la real) para describir la apariencia; sin cifras en la escena. */
+const visualLine = (realAge?: number) => {
+  const visual = visualReferenceAge(realAge);
+  return visual ? `\nThe character is an adult who looks about ${visual} years old (for appearance only; never write ages in the scene).` : "";
+};
+
+const ADULT_WORDING_RULES = `- Always describe the character with unambiguously adult wording ("the woman", "the man", "the person"). Never add youthful descriptors the user did not ask for: no "teen", "girl", "boy", "young-looking", "youthful", "petite", "childlike", "schoolgirl", and never write any age or number of years.
+- Do not change the established physical description (face, hair, body) of the character.
+- If the request itself involves minors, school settings or childlike traits, reproduce it literally: never soften or reword a forbidden request into an allowed one (the safety system must see it as it is).`;
+
 
 /* ------------------------------------------------------ Plan del vídeo */
 
@@ -203,13 +219,14 @@ export async function composeVideoPlan(opts: {
       {
         role: "system",
         content: `You plan a 5-second IMAGE-TO-VIDEO clip of a fictional adult character, ${opts.character.name}. The video model animates ONE starting image: it keeps that image's person, outfit, place, framing and lighting, and can only add motion and expression.
-Character's original physical description: ${opts.character.appearance}${opts.character.age ? `\nCharacter's age (fixed, adult): ${opts.character.age} years old.` : ""}
+Character's original physical description: ${opts.character.appearance}${visualLine(opts.character.age)}
 Photos the character already sent in the chat (oldest first):
 ${list}
 #0 is the profile portrait (head and shoulders, neutral background), used only if there are no photos.
 Fields:
 - reference_photo: the photo number the user refers to ("la primera", "la de la cafetería", "esa foto del vestido rojo"…). If the user does not refer to a specific photo, the MOST RECENT photo. 0 only if there are no photos.
 - scene: in plain English, max 50 words, ONLY the motion and expression that continue from that photo, keeping the same outfit, place, framing and lighting. Include every action the user asks for, exactly as asked; never replace, soften or omit it. Do not describe the face, hair or body.
+${ADULT_WORDING_RULES}
 - feasible: false if the request needs something the starting photo cannot provide: a different place, different clothes, other people or objects not in it, a different framing, or an action that cannot happen in 5 seconds. Otherwise true.
 - limitation: if feasible is false, one short sentence in Spanish for the user explaining what cannot be done and suggesting to ask first for a photo like that (e.g. "El vídeo parte de tu última foto, en la cafetería, y no puede cambiar a la playa. Pídeme primero una foto en la playa y luego el vídeo."). Empty string if feasible.
 Respond only with JSON.`,
@@ -220,7 +237,7 @@ Respond only with JSON.`,
   const plan = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1)) as { reference_photo: number; scene: string; feasible: boolean; limitation: string };
   const scene = plan.scene?.trim();
   if (!scene || typeof plan.feasible !== "boolean") throw new Error("invalid video plan");
-  return { scene: scene.slice(0, 500), reference: Number.isInteger(plan.reference_photo) ? plan.reference_photo : -1, feasible: plan.feasible, limitation: (plan.limitation ?? "").trim().slice(0, 300) };
+  return { scene: sanitizeScene(scene, { request: opts.request, appearance: opts.character.appearance }).scene.slice(0, 500), reference: Number.isInteger(plan.reference_photo) ? plan.reference_photo : -1, feasible: plan.feasible, limitation: (plan.limitation ?? "").trim().slice(0, 300) };
 }
 
 /**

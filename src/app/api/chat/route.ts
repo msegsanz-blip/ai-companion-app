@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { chatCompletion, transcribeAudio, type ChatMessageInput } from "@/lib/venice/client";
 import { VeniceError, veniceModels, voiceProvider } from "@/lib/venice/config";
-import { AgeCheckError, assertImageShowsAdult } from "@/lib/safety/ai-moderation";
+import { AgeCheckError, assertImageShowsAdult, moderateContent } from "@/lib/safety/ai-moderation";
 import {
   buildSystemPrompt,
   MEMORY_EVERY,
@@ -10,7 +10,7 @@ import {
   memoryExtractionMessages,
   toVeniceMessages,
 } from "@/lib/persona";
-import { MAX_MESSAGE_LENGTH, moderateText } from "@/lib/safety/moderation";
+import { MAX_MESSAGE_LENGTH, scanText } from "@/lib/safety/moderation";
 import {
   detectMediaIntent,
   mediaKindFromText,
@@ -20,13 +20,13 @@ import {
   stripSimulatedSends,
 } from "@/lib/media-intent";
 import { logMedia } from "@/lib/server/media-failure";
-import { logModeration, resolveChatContext, type LocalPayload } from "@/lib/server/context";
+import { logModeration, moderationContext, resolveChatContext, type LocalPayload } from "@/lib/server/context";
 import { badRequest, decodeAudioDataUrl, decodeImageDataUrl, errorResponse, readJson } from "@/lib/server/http";
 import { assertWithinLimit, recordUsage } from "@/lib/server/usage";
 import { logVoice, SPOKEN_REPLY_FAILED, SPOKEN_REPLY_RULE, synthesizeReply, type SpokenReply } from "@/lib/voice/server";
 import { wantsSpokenReply } from "@/lib/voice/intent";
 import { insertMessages, messageAudioPath, saveMediaForCharacter, saveMemory, uploadMedia } from "@/lib/server/store";
-import type { ChatMessage } from "@/lib/types";
+import type { ChatMessage, ModerationResult } from "@/lib/types";
 
 export const maxDuration = 60;
 
@@ -66,10 +66,20 @@ export async function POST(request: Request) {
       if (text.length > MAX_MESSAGE_LENGTH) return badRequest("La nota de voz es demasiado larga. Prueba con una más breve.", 422);
     }
 
-    const mod = moderateText(text);
+    // Reglas locales y, solo si hay una expresión ambigua («nena», «hace 5 años»…), el clasificador
+    // con contexto y la edad REAL de la pareja. Fail-closed.
+    const mod = await moderateContent({
+      ref,
+      stage: "moderation",
+      kind: audio ? "voice_note" : "chat_message",
+      characterAge: ctx.character.age,
+      request: text,
+      context: moderationContext(ctx.history),
+      alwaysClassify: false,
+    });
     if (!mod.allowed) {
       await logModeration(ctx, mod.category, "chat", text);
-      return badRequest(mod.reason, 422, { category: mod.category });
+      return badRequest(mod.reason, 422, { category: mod.category, layer: mod.layer, rule: mod.rule, ref });
     }
 
     // Foto del usuario: el mismo control de edad que las imágenes generadas. Si la persona
@@ -162,7 +172,17 @@ export async function POST(request: Request) {
       if (simulatesMediaSend(raw)) raw = stripSimulatedSends(raw) || "😊";
     }
 
-    const out = moderateText(raw);
+    // La respuesta pasa las mismas reglas: un término afectuoso («mi niño») se comprueba con contexto
+    // en lugar de sustituir la respuesta; si se confirma un problema o falla la comprobación, se sustituye.
+    const out = await moderateContent({
+      ref,
+      stage: "chat_reply",
+      kind: "chat_reply",
+      characterAge: ctx.character.age,
+      request: raw,
+      context: moderationContext(history),
+      alwaysClassify: false,
+    }).catch((): ModerationResult => ({ allowed: false, reason: "", category: "minors", layer: "ai_text", rule: "classifier_unavailable" }));
     if (!out.allowed) await logModeration(ctx, out.category, "model_output", raw);
 
     const reply: ChatMessage = {
@@ -233,7 +253,8 @@ async function updateMemory(existing: string[], history: ChatMessage[]): Promise
     const facts = (JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1)) as { facts: unknown }).facts;
     if (!Array.isArray(facts)) return undefined;
     return facts
-      .filter((f): f is string => typeof f === "string" && f.trim().length > 0 && moderateText(f).allowed)
+      // Memoria: solo datos sin ninguna coincidencia (ni ambigua): sin coste y conservador.
+      .filter((f): f is string => typeof f === "string" && f.trim().length > 0 && scanText(f).verdict === "allow")
       .map((f) => f.trim().slice(0, 200))
       .slice(0, MEMORY_MAX);
   } catch {

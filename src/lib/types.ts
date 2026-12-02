@@ -41,7 +41,7 @@ export type ChatMessage = {
   /** Fotos/vídeos: escena realmente generada (para peticiones encadenadas como «ahora de perfil»). */
   scene?: string;
   /** Avisos de la app cuando una foto/vídeo no se pudo generar: fase en la que falló y referencia. */
-  notice?: { stage: MediaStage; ref: string };
+  notice?: { stage: MediaStage; ref: string; layer?: SafetySystem };
   createdAt: string;
 };
 
@@ -66,6 +66,9 @@ export type MediaStage =
 
 export type ModerationResult =
   | { allowed: true }
-  | { allowed: false; reason: string; category: ModerationCategory };
+  | { allowed: false; reason: string; category: ModerationCategory; layer?: SafetySystem; rule?: string };
+
+/** Sistema que ha tomado una decisión de seguridad (para los registros y los avisos). */
+export type SafetySystem = "local_rules" | "ai_text" | "vision_age" | "provider" | "tts";
 
 export type ModerationCategory = "minors" | "non_consent" | "real_person" | "illegal";

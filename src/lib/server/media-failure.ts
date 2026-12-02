@@ -4,7 +4,8 @@ import { VeniceError } from "@/lib/venice/config";
 import { StoreError, insertMessages } from "@/lib/server/store";
 import { suggestAlternative, type MediaKind } from "@/lib/media-intent";
 import type { ChatContext } from "@/lib/server/context";
-import type { ChatMessage, MediaStage, ModerationCategory } from "@/lib/types";
+import type { ChatMessage, MediaStage, ModerationCategory, SafetySystem } from "@/lib/types";
+import { logSafety } from "@/lib/safety/log";
 
 /** Error con la fase exacta del flujo en la que se produjo. */
 export class MediaStageError extends Error {
@@ -13,6 +14,9 @@ export class MediaStageError extends Error {
     message: string,
     public status = 422,
     public category?: ModerationCategory,
+    /** Sistema de seguridad que lo ha decidido y su regla (para el registro y el aviso). */
+    public layer?: SafetySystem,
+    public rule?: string,
   ) {
     super(message);
   }
@@ -28,6 +32,9 @@ export const STAGE_LABEL: Record<MediaStage, string> = {
   age_check: "control de edad de la imagen",
   storage: "almacenamiento",
 };
+
+/** Mensaje común cuando el proveedor de generación (Venice) rechaza la petición. */
+export const PROVIDER_REJECTED = "El proveedor de generación ha rechazado esta solicitud.";
 
 /** Registro técnico de cada petición: sin contenido del usuario ni claves. */
 export function logMedia(data: Record<string, unknown>) {
@@ -56,6 +63,8 @@ export async function mediaFailure(opts: {
   let reason = "Error inesperado.";
   let category: ModerationCategory | undefined;
   let code = "internal";
+  let layer: SafetySystem | undefined;
+  let rule: string | undefined;
 
   if (error instanceof MediaStageError) {
     stage = error.stage;
@@ -63,11 +72,20 @@ export async function mediaFailure(opts: {
     reason = error.message;
     category = error.category;
     code = stage;
+    layer = error.layer ?? (stage === "age_check" ? "vision_age" : stage === "provider_filter" ? "provider" : undefined);
+    rule = error.rule;
   } else if (error instanceof VeniceError) {
     status = error.status;
     reason = error.message;
     code = error.code;
-    if (error.code === "content_policy" && stage === "generation") stage = "provider_filter";
+    if (error.code === "content_policy" && stage === "generation") {
+      stage = "provider_filter";
+      reason = PROVIDER_REJECTED;
+    }
+    if (stage === "provider_filter") {
+      layer = "provider";
+      rule = error.code;
+    }
   } else if (error instanceof StoreError) {
     status = error.status;
     reason = error.message;
@@ -87,7 +105,8 @@ export async function mediaFailure(opts: {
   const what = kind === "image" ? "la foto" : "el vídeo";
   const content = `⚠️ No se ha podido generar ${what}. ${reason}${alternative ? ` ¿Quieres que te mande ${alternative}?` : ""}`;
 
-  logMedia({ ref, kind, outcome: "failed", stage, code, category, ms: Date.now() - opts.started, fromChat: opts.fromChat });
+  if (layer === "provider") logSafety({ ref, stage, system: "provider", rule: rule ?? code, outcome: "rejected", part: kind });
+  logMedia({ ref, kind, outcome: "failed", stage, code, category, layer, rule, ms: Date.now() - opts.started, fromChat: opts.fromChat });
 
   let notice: ChatMessage | undefined;
   if (opts.fromChat) {
@@ -97,7 +116,7 @@ export async function mediaFailure(opts: {
       kind: "text",
       status: "failed",
       content,
-      notice: { stage, ref },
+      notice: { stage, ref, ...(layer ? { layer } : {}) },
       createdAt: new Date().toISOString(),
     };
     const { ctx } = opts;
@@ -107,7 +126,7 @@ export async function mediaFailure(opts: {
   }
 
   return NextResponse.json(
-    { error: reason, message: content, code, stage, stageLabel: STAGE_LABEL[stage], ref, category, alternative, notice },
+    { error: reason, message: content, code, stage, stageLabel: STAGE_LABEL[stage], ref, category, layer, rule, alternative, notice },
     { status },
   );
 }
