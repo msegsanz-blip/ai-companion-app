@@ -144,6 +144,102 @@ Respond only with JSON.`,
   return scene.slice(0, 700);
 }
 
+/* ------------------------------------------------------ Plan del vídeo */
+
+/** Foto de la pareja que puede servir de primer fotograma (numeradas de la más antigua a la más reciente). */
+export type ReferencePhoto = { n: number; caption: string; scene: string };
+
+export type VideoPlan = {
+  /** Movimiento a generar a partir del primer fotograma (inglés). */
+  scene: string;
+  /** Número de la foto elegida como primer fotograma (0 = retrato). */
+  reference: number;
+  /** false si la acción pedida no se puede hacer desde ese fotograma (otro lugar, otra ropa…). */
+  feasible: boolean;
+  /** Explicación breve en español para el usuario cuando no es viable. */
+  limitation: string;
+};
+
+const VIDEO_PLAN_SCHEMA = {
+  type: "json_schema",
+  json_schema: {
+    name: "video_plan",
+    strict: true,
+    schema: {
+      type: "object",
+      properties: {
+        reference_photo: { type: "integer" },
+        scene: { type: "string" },
+        feasible: { type: "boolean" },
+        limitation: { type: "string" },
+      },
+      required: ["reference_photo", "scene", "feasible", "limitation"],
+      additionalProperties: false,
+    },
+  },
+};
+
+/**
+ * Planifica un vídeo de imagen a vídeo: elige la foto que será el primer fotograma (la que el
+ * usuario menciona o, si no menciona ninguna, la más reciente), describe solo el movimiento que
+ * continúa esa imagen y dice si la acción pedida es posible desde ella. Nunca sustituye la acción
+ * pedida por otra: si no es posible, lo indica. Lanza un error si falla (lo gestiona quien llama).
+ */
+export async function composeVideoPlan(opts: {
+  character: { name: string; appearance: string; age?: number };
+  history: ChatMessage[];
+  request: string;
+  photos: ReferencePhoto[];
+}): Promise<VideoPlan> {
+  const list = opts.photos.length
+    ? opts.photos.map((p) => `#${p.n}: ${p.scene}${p.caption ? ` (caption: "${p.caption}")` : ""}`).join("\n")
+    : "(no photos sent yet)";
+  const raw = await chatCompletion({
+    model: veniceModels.moderation,
+    temperature: 0.2,
+    maxTokens: 260,
+    responseFormat: VIDEO_PLAN_SCHEMA,
+    messages: [
+      {
+        role: "system",
+        content: `You plan a 5-second IMAGE-TO-VIDEO clip of a fictional adult character, ${opts.character.name}. The video model animates ONE starting image: it keeps that image's person, outfit, place, framing and lighting, and can only add motion and expression.
+Character's original physical description: ${opts.character.appearance}${opts.character.age ? `\nCharacter's age (fixed, adult): ${opts.character.age} years old.` : ""}
+Photos the character already sent in the chat (oldest first):
+${list}
+#0 is the profile portrait (head and shoulders, neutral background), used only if there are no photos.
+Fields:
+- reference_photo: the photo number the user refers to ("la primera", "la de la cafetería", "esa foto del vestido rojo"…). If the user does not refer to a specific photo, the MOST RECENT photo. 0 only if there are no photos.
+- scene: in plain English, max 50 words, ONLY the motion and expression that continue from that photo, keeping the same outfit, place, framing and lighting. Include every action the user asks for, exactly as asked; never replace, soften or omit it. Do not describe the face, hair or body.
+- feasible: false if the request needs something the starting photo cannot provide: a different place, different clothes, other people or objects not in it, a different framing, or an action that cannot happen in 5 seconds. Otherwise true.
+- limitation: if feasible is false, one short sentence in Spanish for the user explaining what cannot be done and suggesting to ask first for a photo like that (e.g. "El vídeo parte de tu última foto, en la cafetería, y no puede cambiar a la playa. Pídeme primero una foto en la playa y luego el vídeo."). Empty string if feasible.
+Respond only with JSON.`,
+      },
+      { role: "user", content: `Conversation:\n${transcript(opts.history, 12)}\n\nVIDEO REQUEST: ${opts.request || "(no details: a short natural moment that fits the conversation)"}` },
+    ],
+  });
+  const plan = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1)) as { reference_photo: number; scene: string; feasible: boolean; limitation: string };
+  const scene = plan.scene?.trim();
+  if (!scene || typeof plan.feasible !== "boolean") throw new Error("invalid video plan");
+  return { scene: scene.slice(0, 500), reference: Number.isInteger(plan.reference_photo) ? plan.reference_photo : -1, feasible: plan.feasible, limitation: (plan.limitation ?? "").trim().slice(0, 300) };
+}
+
+/**
+ * Referencia explícita por posición («la primera foto», «la penúltima», «la anterior», «la última»),
+ * resuelta sin modelo. Devuelve el número de foto (1 = la más antigua) o null si no hay referencia.
+ */
+export function explicitPhotoOrdinal(request: string, count: number): number | null {
+  if (!count) return null;
+  const t = request.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  if (!/\bfotos?\b|\bimagen\b|\bselfie\b/.test(t)) return null;
+  const at = (n: number) => (n >= 1 && n <= count ? n : null);
+  if (/\bpenultima\b|\bfoto anterior\b|\banterior foto\b|\bla de antes\b/.test(t)) return at(count - 1);
+  if (/\bprimera\b/.test(t)) return at(1);
+  if (/\bsegunda\b/.test(t)) return at(2);
+  if (/\btercera\b/.test(t)) return at(3);
+  if (/\bultima\b/.test(t)) return count;
+  return null;
+}
+
 /* ------------------------------------------------- Alternativa permitida */
 
 const ALT_SCHEMA = {

@@ -43,8 +43,11 @@ export async function api<T>(path: string, init?: { method?: string; body?: unkn
 export type AppFeatures = { voiceNotes: boolean; userPhotos: boolean };
 export type CompanionResponse = { mode: StorageMode; state: CompanionState | null; features?: AppFeatures };
 
+/** Fotos recientes de la pareja que se envían con una petición de vídeo (posibles primeros fotogramas). */
+export const VIDEO_REFERENCE_PHOTOS = 6;
+
 /** Datos que el navegador envía en modo local (sin Supabase). */
-export function localPayload(state: CompanionState, opts: { withPortrait: boolean }) {
+export function localPayload(state: CompanionState, opts: { withPortrait: boolean; withPhotos?: boolean }) {
   const { character, messages, memory } = state;
   return {
     character: {
@@ -61,5 +64,14 @@ export function localPayload(state: CompanionState, opts: { withPortrait: boolea
       .filter((m) => m.status !== "pending")
       .map((m) => ({ id: m.id, role: m.role, kind: m.kind, content: m.content, status: m.status, scene: m.scene, createdAt: m.createdAt })),
     memory,
+    // Vídeo: las últimas fotos firmadas de la pareja, para que el servidor elija el primer fotograma.
+    ...(opts.withPhotos
+      ? {
+          photos: messages
+            .filter((m) => m.role === "assistant" && m.kind === "image" && m.status !== "failed" && m.mediaUrl?.startsWith("data:") && m.mediaToken)
+            .slice(-VIDEO_REFERENCE_PHOTOS)
+            .map((m) => ({ id: m.id, dataUrl: m.mediaUrl, token: m.mediaToken })),
+        }
+      : {}),
   };
 }

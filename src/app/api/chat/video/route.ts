@@ -1,47 +1,109 @@
 import { NextResponse } from "next/server";
 import { chatCompletion, queueVideo } from "@/lib/venice/client";
-import { VeniceError, veniceModels } from "@/lib/venice/config";
+import { mediaDebugEnabled } from "@/lib/venice/config";
 import { moderateWithAI } from "@/lib/safety/ai-moderation";
 import { MAX_MESSAGE_LENGTH } from "@/lib/safety/moderation";
 import { captionMessages, videoPrompt } from "@/lib/persona";
-import { composeMediaScene } from "@/lib/media-intent";
-import { logModeration, resolveChatContext, type LocalPayload } from "@/lib/server/context";
-import { badRequest, errorResponse, readJson, signJob } from "@/lib/server/http";
-import { insertMessages } from "@/lib/server/store";
-import type { ChatMessage } from "@/lib/types";
+import { composeVideoPlan, explicitPhotoOrdinal, type ReferencePhoto, type VideoPlan } from "@/lib/media-intent";
+import { logModeration, resolveChatContext, type ChatContext, type LocalPayload } from "@/lib/server/context";
+import { badRequest, decodeImageDataUrl, photoContext, readJson, signJob, verifyImageSignature, type DecodedImage } from "@/lib/server/http";
+import { logMedia, mediaFailure, MediaStageError } from "@/lib/server/media-failure";
+import { downloadMedia, insertMessages } from "@/lib/server/store";
+import type { ChatMessage, MediaStage } from "@/lib/types";
 
 export const maxDuration = 60;
 
+/** Cuántas fotos recientes de la pareja se consideran como primer fotograma. */
+const MAX_REFERENCE_PHOTOS = 6;
+
+type LocalPhoto = { id?: string; dataUrl?: string; token?: string };
+type Candidate = ReferencePhoto & { id: string; load: () => Promise<DecodedImage> };
+
 /**
- * Vídeo del personaje (imagen a vídeo): el retrato guardado es el primer
- * fotograma, así se mantiene la identidad. Mismas vías y comprobaciones que las
- * fotos (botón o mensaje del chat con `fromChat: true`). Venice lo procesa en
- * cola; el navegador consulta el estado en /api/chat/video/status.
+ * Vídeo de la pareja (imagen a vídeo). El primer fotograma es una foto que la pareja ya envió en el
+ * chat: la que el usuario menciona («la primera», «la de la cafetería») o, si no menciona ninguna,
+ * la más reciente. Así el vídeo continúa esa escena (identidad, ropa, lugar, encuadre). Solo si no
+ * hay ninguna foto válida se usa el retrato. Si la acción pedida no es posible desde ese fotograma
+ * (otro lugar, otra ropa…), no se genera nada y se explica la limitación: nunca se sustituye la acción.
+ * Venice lo procesa en cola; el navegador consulta el estado en /api/chat/video/status.
  */
 export async function POST(request: Request) {
-  const body = await readJson<LocalPayload & { request?: string; fromChat?: boolean }>(request);
+  const body = await readJson<LocalPayload & { request?: string; fromChat?: boolean; photos?: LocalPhoto[] }>(request);
   const detail = body?.request?.trim() ?? "";
   const fromChat = body?.fromChat === true;
   if (detail.length > MAX_MESSAGE_LENGTH) return badRequest("Petición demasiado larga.");
 
+  const ref = crypto.randomUUID().slice(0, 8);
   const started = Date.now();
+  let stage: MediaStage = "context";
+  let ctx: ChatContext | undefined;
+  let scene: string | undefined;
   try {
-    const ctx = await resolveChatContext(body);
-    const scene = await composeMediaScene({ kind: "video", character: ctx.character, history: ctx.history, request: detail }).catch(() => detail);
+    ctx = await resolveChatContext(body);
+    const candidates = await referenceCandidates(ctx, body?.photos, ref);
 
+    // 1. Plan: foto de partida, movimiento y viabilidad (misma llamada que componía la escena).
+    stage = "composition";
+    let plan: VideoPlan;
+    let planSource: "model" | "fallback" = "model";
+    try {
+      plan = await composeVideoPlan({ character: ctx.character, history: ctx.history, request: detail, photos: candidates });
+    } catch {
+      // Sin plan: se usa la petición literal y la foto más reciente (como antes, sin inventar nada).
+      planSource = "fallback";
+      plan = { scene: detail, reference: candidates.at(-1)?.n ?? 0, feasible: true, limitation: "" };
+    }
+    // Una referencia explícita por posición («la primera foto») manda sobre la elección del modelo.
+    const ordinal = explicitPhotoOrdinal(detail, candidates.length);
+    const chosen = ordinal !== null ? candidates[ordinal - 1] : (candidates.find((c) => c.n === plan.reference) ?? candidates.at(-1));
+    const refReason = !chosen ? "no_photos" : ordinal !== null ? "explicit_ordinal" : chosen.n === plan.reference ? (chosen.n === candidates.length ? "latest" : "model_choice") : "latest_default";
+    scene = plan.scene;
+
+    if (!plan.feasible) {
+      logMedia({ ref, kind: "video", outcome: "not_feasible", refSource: chosen ? "chat_photo" : "portrait", refMessageId: chosen?.id, refReason });
+      throw new MediaStageError(
+        "composition",
+        plan.limitation || "Lo que pides no se puede hacer a partir de la foto de partida del vídeo. Pídeme primero una foto así y luego el vídeo.",
+      );
+    }
+
+    // 2. Moderación de la petición y de la escena final.
+    stage = "moderation";
     const mod = await moderateWithAI(`Video request for an adult fictional character.\nUser request: ${detail || "(none)"}\nScene to generate: ${scene}`);
     if (!mod.allowed) {
       await logModeration(ctx, mod.category, "video", `${detail} | ${scene}`);
-      return badRequest(mod.reason, 422, { category: mod.category });
+      throw new MediaStageError("moderation", mod.reason, 422, mod.category);
     }
 
-    const portrait = await ctx.loadPortrait();
+    // 3. Primer fotograma: la foto elegida o, si no hay ninguna válida, el retrato.
+    stage = "context";
+    const image = chosen ? await chosen.load() : await ctx.loadPortrait();
+    const prompt = videoPrompt(scene, ctx.character.age);
+
+    stage = "generation";
     const [job, caption] = await Promise.all([
-      queueVideo({ imageDataUrl: portrait.dataUrl, prompt: videoPrompt(scene, ctx.character.age) }),
+      queueVideo({ imageDataUrl: image.dataUrl, prompt }),
       chatCompletion({ messages: captionMessages(ctx.character.name, "video", detail, scene), maxTokens: 60 }).catch(() => ""),
     ]);
-    console.info(JSON.stringify({ event: "video_queued", model: job.model, ms: Date.now() - started, fromChat }));
+    // Qué recibe realmente el modelo: id de la imagen de origen y longitud del prompt (sin contenido).
+    logMedia({
+      ref,
+      kind: "video",
+      outcome: "queued",
+      model: job.model,
+      refSource: chosen ? "chat_photo" : "portrait",
+      refMessageId: chosen?.id,
+      refReason,
+      candidates: candidates.length,
+      planSource,
+      imageBytes: image.bytes.length,
+      promptLength: prompt.length,
+      ms: Date.now() - started,
+      fromChat,
+    });
+    if (mediaDebugEnabled()) console.info(JSON.stringify({ event: "media_debug_video", ref, prompt, refMessageId: chosen?.id }));
 
+    stage = "storage";
     const now = Date.now();
     const videoMsgId = crypto.randomUUID();
     const userMsg: ChatMessage | null = fromChat
@@ -69,11 +131,56 @@ export async function POST(request: Request) {
     if (ctx.mode === "supabase" && ctx.session && ctx.conversation) {
       messages = await insertMessages(ctx.session, ctx.conversation.id, messages);
     }
-    return NextResponse.json({ messages });
-  } catch (e) {
-    if (e instanceof VeniceError) {
-      console.info(JSON.stringify({ event: "video_error", model: veniceModels.video, code: e.code, ms: Date.now() - started }));
-    }
-    return errorResponse(e);
+    return NextResponse.json({ messages, ref });
+  } catch (error) {
+    return mediaFailure({ error, stage, kind: "video", ref, started, fromChat, ctx, request: detail, scene });
   }
+}
+
+/**
+ * Fotos de la pareja que pueden ser primer fotograma, de la más antigua a la más reciente.
+ * - Supabase: las fotos guardadas de la conversación (fuente de verdad del servidor).
+ * - Local: las que envía el navegador, solo si están en el historial y llevan la firma del servidor
+ *   (así nunca se anima una imagen subida por el usuario ni de otra pareja).
+ */
+async function referenceCandidates(ctx: ChatContext, localPhotos: LocalPhoto[] | undefined, ref: string): Promise<Candidate[]> {
+  const sent = ctx.history.filter((m) => m.role === "assistant" && m.kind === "image" && m.status !== "failed").slice(-MAX_REFERENCE_PHOTOS);
+  const out: Candidate[] = [];
+
+  if (ctx.mode === "supabase" && ctx.session) {
+    const session = ctx.session;
+    for (const m of sent) {
+      const path = m.mediaUrl?.startsWith("/api/media/") ? m.mediaUrl.slice("/api/media/".length) : null;
+      if (!path) continue;
+      out.push({
+        n: out.length + 1,
+        id: m.id,
+        caption: m.content.slice(0, 120),
+        scene: (m.scene ?? "").slice(0, 300),
+        load: async () => {
+          const blob = await downloadMedia(session, path);
+          const bytes = new Uint8Array(await blob.arrayBuffer());
+          const mime = blob.type || "image/webp";
+          const base64 = Buffer.from(bytes).toString("base64");
+          return { bytes, mime, base64, dataUrl: `data:${mime};base64,${base64}` };
+        },
+      });
+    }
+    return out;
+  }
+
+  const byId = new Map((Array.isArray(localPhotos) ? localPhotos : []).filter((p) => typeof p?.id === "string").map((p) => [p.id!, p]));
+  const context = photoContext(ctx.character.name, ctx.character.appearance, ctx.character.age);
+  let rejected = 0;
+  for (const m of sent) {
+    const p = byId.get(m.id);
+    const img = p ? decodeImageDataUrl(p.dataUrl) : null;
+    if (!img || !(await verifyImageSignature(img.bytes, context, p?.token))) {
+      if (p) rejected++;
+      continue;
+    }
+    out.push({ n: out.length + 1, id: m.id, caption: m.content.slice(0, 120), scene: (m.scene ?? "").slice(0, 300), load: async () => img });
+  }
+  if (rejected) logMedia({ ref, kind: "video", outcome: "reference_rejected", count: rejected, reason: "unsigned_or_invalid" });
+  return out;
 }

@@ -6,7 +6,7 @@ import { MAX_MESSAGE_LENGTH } from "@/lib/safety/moderation";
 import { captionMessages, faceRefinePrompt, isWideShot, photoPrompt } from "@/lib/persona";
 import { composeMediaScene, stripMediaMarkers } from "@/lib/media-intent";
 import { logModeration, resolveChatContext, type ChatContext, type LocalPayload } from "@/lib/server/context";
-import { badRequest, readJson, toDataUrl } from "@/lib/server/http";
+import { badRequest, photoContext, readJson, signImage, toDataUrl } from "@/lib/server/http";
 import { insertMessages, saveMediaForCharacter } from "@/lib/server/store";
 import { logMedia, mediaFailure, MediaStageError } from "@/lib/server/media-failure";
 import type { ChatMessage, MediaStage } from "@/lib/types";
@@ -130,6 +130,8 @@ export async function POST(request: Request) {
       messages = await insertMessages(ctx.session, ctx.conversation.id, [...(userMsg ? [userMsg] : []), { ...photoMsg, mediaPath }]);
     } else {
       photoMsg.mediaUrl = toDataUrl(image.mime, image.base64);
+      // Firma: permite usar esta foto como primer fotograma de un vídeo sin aceptar imágenes ajenas.
+      photoMsg.mediaToken = await signImage(new Uint8Array(Buffer.from(image.base64, "base64")), photoContext(ctx.character.name, ctx.character.appearance, ctx.character.age));
       messages = [...(userMsg ? [userMsg] : []), photoMsg];
     }
 

@@ -80,7 +80,8 @@ export async function mediaFailure(opts: {
   // Alternativa: solo para rechazos del proveedor; nunca para bloqueos de seguridad
   // (menores, falta de consentimiento, contenido ilegal), que no tienen "versión permitida".
   let alternative: string | null = null;
-  if (stage === "provider_filter" && opts.scene) alternative = await suggestAlternative(opts.request, opts.scene);
+  // (Solo fotos: la alternativa propone otra foto; un vídeo depende de su foto de partida.)
+  if (stage === "provider_filter" && opts.scene && kind === "image") alternative = await suggestAlternative(opts.request, opts.scene);
   if (category === "real_person") alternative = "una foto mía con un estilo parecido, sin imitar a ninguna persona real";
 
   const what = kind === "image" ? "la foto" : "el vídeo";

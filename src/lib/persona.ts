@@ -176,9 +176,14 @@ export function photoPrompt(scene: string, appearance: string, maxLength = 10000
 export const faceRefinePrompt = (age?: number) =>
   `Image 1 is the photo to keep. Image 2 shows the same person's face. Keep image 1 exactly as it is: pose, body, clothing, background, framing and lighting. Change only the face of the person in image 1 so it matches image 2 precisely: face shape, eyes and eye colour, eyebrows, nose, lips, skin tone and hairline, with natural lighting that blends with image 1. Photorealistic. ${NO_FRAME} ${adultGuard(age)}`;
 
+/**
+ * Prompt de imagen a vídeo: la acción pedida, continuando exactamente la imagen de partida (misma
+ * persona, ropa, lugar, encuadre y luz), en un solo plano. La identidad la aporta el fotograma.
+ */
 export function videoPrompt(scene: string, age?: number) {
-  const action = scene.trim() || "looks at the camera, smiles warmly and waves hello, subtle natural movement";
-  return `The same person from the image: ${action}. Realistic, natural motion, stable identity, smartphone video. ${adultGuard(age)}`;
+  const raw = scene.trim().replace(/[.\s]+$/, "") || "looks at the camera, smiles warmly and waves hello, subtle natural movement";
+  const action = raw.charAt(0).toUpperCase() + raw.slice(1);
+  return `Continue this exact image as one continuous shot. ${action}. Keep the same person, face, hairstyle, outfit, setting, framing and lighting as the starting image; no cuts, no new people, no change of place or clothes. Realistic, natural motion. ${adultGuard(age)}`;
 }
 
 export function captionMessages(name: string, kind: "image" | "video", request: string, scene = "") {

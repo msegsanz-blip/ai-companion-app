@@ -171,8 +171,8 @@ export default function ChatPage() {
 
   const busy = pending !== null;
   const voice = voiceById(character.voiceId);
-  const payload = (withPortrait = false, list: ChatMessage[] = messages) =>
-    mode === "local" ? localPayload({ character, messages: list, memory }, { withPortrait }) : {};
+  const payload = (withPortrait = false, list: ChatMessage[] = messages, withPhotos = false) =>
+    mode === "local" ? localPayload({ character, messages: list, memory }, { withPortrait, withPhotos }) : {};
 
   function applyMemory(next?: string[]) {
     if (!next) return;
@@ -253,7 +253,7 @@ export default function ChatPage() {
     setPending(kind);
     try {
       const res = await api<Sent>(kind === "image" ? "/api/chat/photo" : "/api/chat/video", {
-        body: { ...payload(true, opts.list), request, fromChat: opts.fromChat },
+        body: { ...payload(true, opts.list, kind === "video"), request, fromChat: opts.fromChat },
       });
       setMessages((m) => [...m, ...res.messages]);
       return true;

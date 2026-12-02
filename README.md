@@ -132,8 +132,21 @@ Elegidos tras pruebas reales (noviembre 2026):
   composición, moderación, generación en Venice, filtro de Venice, control de edad o almacenamiento) y una
   referencia que también aparece en los logs (`{"event":"media",…}`). Los logs no guardan contenido; solo con
   `MEDIA_DEBUG=1`, para diagnóstico local y nunca en Vercel, se registran las escenas.
-- **Identidad visual:** las fotos y los vídeos no dependen solo del prompt. Siempre parten del retrato guardado,
-  enviado como imagen de referencia o como primer fotograma.
+- **Identidad visual:** las fotos y los vídeos no dependen solo del prompt. Las fotos parten del retrato guardado
+  como imagen de referencia.
+- **Vídeos que continúan la conversación:** el primer fotograma es una foto que la pareja ya envió en el chat, no
+  el retrato.
+  - Por defecto, la más reciente. Si el usuario menciona otra («la primera foto», «la penúltima», «la de la
+    cafetería»), esa. Las posiciones se resuelven con una regla fija; las descripciones, con el mismo modelo que
+    compone la escena (sin llamadas extra).
+  - El prompt describe solo el movimiento y pide mantener persona, ropa, lugar, encuadre y luz, en un solo plano.
+  - Si lo pedido no es posible desde esa foto (otro lugar, otra ropa…), no se genera nada: se explica la
+    limitación y se propone pedir antes una foto así. La acción nunca se sustituye por otra.
+  - Solo si no hay ninguna foto válida se usa el retrato.
+  - En modo local, cada foto de la pareja lleva una firma del servidor (`mediaToken`); una imagen sin firma válida
+    nunca se usa como fotograma. En Supabase, las fotos se leen del almacenamiento del usuario.
+  - Registro `{"event":"media","kind":"video",…}` con el id del mensaje de la foto de origen, el motivo de la
+    elección, el modelo, el tamaño de la imagen y la longitud del prompt (el prompt solo con `MEDIA_DEBUG=1`).
 - **Vídeo:** Venice lo procesa en cola. En las pruebas tardó entre 35 segundos y 4 minutos, según la carga de Venice. El chat muestra «Generando vídeo…», consulta
   el estado cada 6 segundos y sigue consultándolo aunque se recargue la página.
 - **Errores:** si falta la clave, no hay saldo, el modelo no está disponible o Venice rechaza el contenido, la app

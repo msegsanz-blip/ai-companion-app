@@ -25,6 +25,11 @@ export type ChatMessage = {
   content: string;
   mediaUrl?: string;
   /**
+   * Modo local: firma del servidor que prueba que esta foto de la pareja la generó la app. Sin ella,
+   * la foto no puede usarse como primer fotograma de un vídeo.
+   */
+  mediaToken?: string;
+  /**
    * Respuestas de la pareja convertidas en voz a petición del usuario. El texto se conserva en
    * `content`; el audio se genera una sola vez y se reutiliza.
    */

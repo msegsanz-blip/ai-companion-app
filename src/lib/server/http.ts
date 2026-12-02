@@ -73,6 +73,9 @@ export async function verifyImageSignature(bytes: Uint8Array, context: string, t
  * Contexto al que se liga la firma del retrato: nombre + descripción + edad. Cambiar
  * cualquiera de ellos invalida el retrato. Sin edad (parejas creadas antes), el formato anterior.
  */
+/** Contexto de la firma de las fotos de la pareja en modo local (ligadas a esa pareja). */
+export const photoContext = (name: string, appearance: string, age?: number) => `photo:${portraitContext(name, appearance, age)}`;
+
 export const portraitContext = (name: string, appearance: string, age?: number) =>
   age === undefined ? `${name.trim()}\n${appearance.trim()}` : `${name.trim()}\n${appearance.trim()}\n${age}`;
 
