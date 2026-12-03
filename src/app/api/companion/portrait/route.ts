@@ -3,6 +3,8 @@ import { generateImage } from "@/lib/venice/client";
 import { assignVoice } from "@/lib/voice/assign";
 import { AgeCheckError, assertImageShowsAdult, logAgeCheck, moderateContent } from "@/lib/safety/ai-moderation";
 import { logSafety } from "@/lib/safety/log";
+import { getSession, isSupabaseConfigured, type Session } from "@/lib/server/store";
+import { portraitAttempt, portraitRefund } from "@/lib/server/billing";
 import { VeniceError, veniceSafeMode } from "@/lib/venice/config";
 import { MAX_APPEARANCE_LENGTH } from "@/lib/safety/moderation";
 import { isValidCharacterAge, portraitPrompt } from "@/lib/persona";
@@ -27,6 +29,8 @@ export async function POST(request: Request) {
   }
 
   const ref = crypto.randomUUID().slice(0, 8);
+  let session: Session | null = null;
+  let counted = false;
   try {
     const mod = await moderateContent({
       ref,
@@ -39,6 +43,16 @@ export async function POST(request: Request) {
       alwaysClassify: true,
     });
     if (!mod.allowed) return badRequest(mod.reason, 422, { category: mod.category, layer: mod.layer, rule: mod.rule, ref });
+
+    // Cuentas: máximo de retratos por cuenta (no se reinicia al eliminar la pareja). Se devuelve si falla.
+    if (isSupabaseConfigured()) {
+      session = await getSession();
+      const attempt = await portraitAttempt(session);
+      if (attempt?.outcome === "limit_reached") {
+        return badRequest(`Has generado el máximo de ${attempt.max_allowed} retratos. Elige uno de los que ya tienes para continuar.`, 429, { code: "portrait_limit", ref });
+      }
+      counted = true;
+    }
 
     // La voz se asigna a la vez que se genera el retrato (no añade espera).
     const [image, assigned] = await Promise.all([generateImage({ prompt: portraitPrompt(name, appearance, age) }), assignVoice(name, appearance, age)]);
@@ -66,6 +80,7 @@ export async function POST(request: Request) {
       voice: { id: assigned.voice.id, label: assigned.voice.label, gender: assigned.voice.gender, description: assigned.voice.description },
     });
   } catch (e) {
+    if (counted && session) await portraitRefund(session).catch(() => {});
     // Sistema que ha rechazado: control de edad de la imagen, proveedor (Venice) u otro error.
     const layer = e instanceof AgeCheckError ? "vision_age" : e instanceof VeniceError && e.code === "content_policy" ? "provider" : undefined;
     if (layer === "provider" && !(e as VeniceError).message.includes("difuminado")) {

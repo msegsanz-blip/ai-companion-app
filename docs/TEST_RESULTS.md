@@ -5,6 +5,9 @@
 | --- | --- | --- | --- |
 | Base de datos | `npm run test:db` | 69/69 (+10: retratos por cuenta, 50 mensajes, uso razonable, nota larga 2 créditos) | PostgreSQL 16 real |
 | Acceso | `node tests/e2e/auth-e2e.js` (app compilada con `NEXT_PUBLIC_SUPABASE_URL` del simulador) | 23/23 | **SIMULADO**: `tests/fakes/fake-supabase.mjs` |
+| Fotos bloqueadas y desbloqueo | `node tests/e2e/locked-photo-e2e.js <retrato.webp>` | 14/14 | **SIMULADO** (Supabase + Venice) |
+| Vista previa difuminada | `npm test` (`locked-preview.test.ts`) | correcta (sharp real) | Local |
+| Base de datos tras 0011 | `npm run test:db` | 74/74 | PostgreSQL 16 real |
 | Regresión modo local | `node tests/e2e/mod-e2e.mjs` | 67/67 | Venice simulado |
 | Unitarias, tipos, lint, build | `npm test`, `tsc`, `eslint`, `npm run build` | Correctos | — |
 

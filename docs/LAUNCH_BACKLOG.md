@@ -22,16 +22,16 @@ Una tarea solo es `done` si sus criterios de aceptación están comprobados por 
 | ID | Tarea | Criterios | Estado |
 | --- | --- | --- | --- |
 | TRIAL-1 | Modelo y funciones atómicas: 1 foto visible + N difuminadas por cuenta, límite configurable, idempotencia, liberación si falla | Pruebas DB «Prueba gratuita» | **done** |
-| TRIAL-2 | Integrar reserva/confirmación/liberación en las rutas de foto, vídeo y audio; `media_items`; vista difuminada generada en servidor; el original nunca llega sin derecho | E2E con Venice simulado + Supabase | todo (depende de AUTH-1/4) |
-| TRIAL-3 | UI de foto bloqueada en el chat: vista difuminada, coste, desbloquear, ver planes, comprar créditos | E2E | todo |
-| TRIAL-4 | Límite de chat de la prueba gratuita (configurable) | Prueba DB + E2E | doing: 50 mensajes y uso razonable en DB (`billing_chat_message`, 0010, probado); falta conectarlo a la ruta del chat |
+| TRIAL-2 | Integrar reserva/confirmación/liberación en las rutas de foto, vídeo y audio; `media_items`; vista difuminada generada en servidor; el original nunca llega sin derecho | E2E con Venice simulado + Supabase | **done para fotos (simulado)**: `locked-photo-e2e.js` 14/14, bucket `locked` (0011, 74/74 DB); vídeo y audio pendientes → WAL-3 |
+| TRIAL-3 | UI de foto bloqueada en el chat: vista difuminada, coste, desbloquear, ver planes, comprar créditos | E2E | **done (simulado)**: «Comprar créditos» visible como «próximamente» hasta tener pasarela |
+| TRIAL-4 | Límite de chat de la prueba gratuita (configurable) | Prueba DB + E2E | doing: DB probada y conectado a la ruta del chat con aviso de opciones; falta E2E del límite (el simulador siempre permite) |
 
 ## P3 · Monedero y permisos de acceso
 | ID | Tarea | Criterios | Estado |
 | --- | --- | --- | --- |
 | WAL-1 | Monedero auditable: saldo/reservado, libro de movimientos, compras idempotentes, sin saldo negativo, concurrencia | Pruebas DB «Créditos», «Desbloqueos», concurrencia | **done** |
 | WAL-2 | Área privada: saldo, movimientos, compras | E2E | todo |
-| WAL-3 | Confirmación del coste antes de consumir créditos (foto/audio/vídeo) en el chat | E2E | todo |
+| WAL-3 | Confirmación del coste antes de consumir créditos (foto/audio/vídeo) en el chat | E2E | doing: hecho y probado en fotos; falta audio (`audio`/`audio_long`) y vídeo |
 
 ## P4 · Suscripciones
 | ID | Tarea | Criterios | Estado |
@@ -63,6 +63,6 @@ Una tarea solo es `done` si sus criterios de aceptación están comprobados por 
 | EMAIL-1 | Emails transaccionales con identidad de Kascai | Envío real | blocked (B-4) |
 | OPS-1 | Monitorización de errores, alertas de coste, copias de seguridad | Configuración verificada | todo |
 | QA-1 | Pruebas E2E autocontenidas (activos sintéticos) y CI | CI en verde | todo |
-| COST-1 | Límite de retratos al crear la pareja | Prueba DB | **done (DB)**: 5 por cuenta (`billing_portrait_attempt`, 0010); falta conectarlo a la ruta del retrato (TRIAL-2) |
+| COST-1 | Límite de retratos al crear la pareja | Prueba DB | **done (DB + ruta)**: 5 por cuenta, se devuelve si falla; E2E con Supabase real pendiente |
 | COST-2 | Coste de la nota de voz por longitud | Prueba DB | **done (DB)**: `audio_long` = 2 créditos a partir de 600 caracteres; falta conectarlo a la ruta de voz |
 | AGE-1 | Verificación de edad con proveedor certificado (hoy autodeclaración) | Integración real | blocked (B-7) |

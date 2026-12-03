@@ -25,7 +25,8 @@ import { badRequest, decodeAudioDataUrl, decodeImageDataUrl, errorResponse, read
 import { assertWithinLimit, recordUsage } from "@/lib/server/usage";
 import { logVoice, SPOKEN_REPLY_FAILED, SPOKEN_REPLY_RULE, synthesizeReply, type SpokenReply } from "@/lib/voice/server";
 import { wantsSpokenReply } from "@/lib/voice/intent";
-import { insertMessages, messageAudioPath, saveMediaForCharacter, saveMemory, uploadMedia } from "@/lib/server/store";
+import { insertMessages, messageAudioPath, saveMediaForCharacter, saveMemory, uploadMedia, type Session } from "@/lib/server/store";
+import { chatMessage, chatRefund } from "@/lib/server/billing";
 import type { ChatMessage, ModerationResult } from "@/lib/types";
 
 export const maxDuration = 60;
@@ -48,6 +49,7 @@ export async function POST(request: Request) {
   if ((!text && !photo && !audio) || text.length > MAX_MESSAGE_LENGTH) return badRequest("Mensaje no válido.");
 
   const ref = crypto.randomUUID().slice(0, 8);
+  let chatCounted: Session | null = null;
   try {
     const ctx = await resolveChatContext(body);
 
@@ -98,6 +100,21 @@ export async function POST(request: Request) {
         }
         throw e;
       }
+    }
+
+    // Cuentas: prueba gratuita (mensajes) o uso razonable con plan. Se cuenta antes de generar y se devuelve si falla.
+    if (ctx.mode === "supabase" && ctx.session) {
+      const usage = await chatMessage(ctx.session);
+      if (usage?.outcome === "trial_limit") {
+        return NextResponse.json(
+          { error: `Has usado los ${usage.max_allowed} mensajes de la prueba gratuita. Para seguir conversando, mira los planes.`, code: "payment_required", reason: "trial_limit", ref },
+          { status: 402 },
+        );
+      }
+      if (usage?.outcome === "fair_use_limit") {
+        return NextResponse.json({ error: "Has alcanzado el límite de uso razonable de hoy. Podrás seguir mañana.", code: "fair_use_limit", ref }, { status: 429 });
+      }
+      chatCounted = ctx.session;
     }
 
     // Respuesta hablada (decisión solo del servidor): a una nota de voz se responde con voz, y a un
@@ -239,6 +256,8 @@ export async function POST(request: Request) {
     };
     return NextResponse.json({ messages, memory, ...(audioResult ? { audio: audioResult } : {}) });
   } catch (e) {
+    // La respuesta no se generó: el mensaje no cuenta para la prueba ni para el uso diario.
+    if (chatCounted) await chatRefund(chatCounted).catch(() => {});
     return errorResponse(e);
   }
 }

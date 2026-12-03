@@ -63,6 +63,9 @@ export default function ChatPage() {
   // reproduce sola al llegar (solo la recién recibida, nunca al recargar).
   const [audioErrors, setAudioErrors] = useState<Record<string, string>>({});
   const [autoplayId, setAutoplayId] = useState<string | null>(null);
+  // Aviso comercial de la interfaz (sin presión): opciones cuando no quedan fotos ni créditos.
+  const [paywall, setPaywall] = useState<string | null>(null);
+  const [unlocking, setUnlocking] = useState<string | null>(null);
 
   // Cargar pareja, historial y memoria persistentes (Supabase o IndexedDB).
   useEffect(() => {
@@ -232,7 +235,8 @@ export default function ChatPage() {
       setMessages(base);
       setInput(text);
       setAttachment(image);
-      flash(errorText(e, "No se pudo enviar el mensaje."));
+      if (e instanceof ApiError && e.status === 402) setPaywall(e.message);
+      else flash(errorText(e, "No se pudo enviar el mensaje."));
       setPending(null);
       return;
     }
@@ -257,16 +261,32 @@ export default function ChatPage() {
     if (!ok) setInput(detail);
   }
 
-  async function generateMedia(kind: "image" | "video", request: string, opts: { fromChat: boolean; list: ChatMessage[] }) {
+  async function generateMedia(
+    kind: "image" | "video",
+    request: string,
+    opts: { fromChat: boolean; list: ChatMessage[]; idempotencyKey?: string; confirmCredits?: boolean },
+  ): Promise<boolean> {
     setPending(kind);
+    // Una clave por petición: si se reintenta (confirmación de créditos o corte de red) no se cobra dos veces.
+    const idempotencyKey = opts.idempotencyKey ?? crypto.randomUUID();
     try {
       const res = await api<Sent>(kind === "image" ? "/api/chat/photo" : "/api/chat/video", {
-        body: { ...payload(true, opts.list, kind === "video"), request, fromChat: opts.fromChat },
+        body: { ...payload(true, opts.list, kind === "video"), request, fromChat: opts.fromChat, idempotencyKey, confirmCredits: opts.confirmCredits === true },
       });
       setMessages((m) => [...m, ...res.messages]);
+      setPaywall(null);
       return true;
     } catch (e) {
       const data = e instanceof ApiError ? e.data : {};
+      // Sin derecho a generar: se informa del coste ANTES de consumir nada (interfaz de Kascai, no el personaje).
+      if (e instanceof ApiError && e.status === 402) {
+        setPending(null);
+        if (data.code === "confirm_credits" && window.confirm(e.message)) {
+          return generateMedia(kind, request, { ...opts, idempotencyKey: String(data.idempotencyKey ?? idempotencyKey), confirmCredits: true });
+        }
+        if (data.code === "payment_required") setPaywall(e.message);
+        return false;
+      }
       const reason = errorText(e, "No se pudo generar el contenido.");
       const text = typeof data.message === "string" ? data.message : `⚠️ No se ha podido generar ${kind === "image" ? "la foto" : "el vídeo"}. ${reason}`;
       if (opts.fromChat) {
@@ -316,7 +336,8 @@ export default function ChatPage() {
     } catch (e) {
       setMessages(base);
       voiceNote.restore(note);
-      flash(errorText(e, "No se pudo enviar la nota de voz."));
+      if (e instanceof ApiError && e.status === 402) setPaywall(e.message);
+      else flash(errorText(e, "No se pudo enviar la nota de voz."));
       setPending(null);
       return;
     }
@@ -348,6 +369,31 @@ export default function ChatPage() {
     if (!audioUrl) return list;
     setAutoplayId(audio.messageId);
     return list.map((m) => (m.id === audio.messageId ? { ...m, audioUrl } : m));
+  }
+
+  /**
+   * Desbloquear una foto difuminada: el servidor informa del coste y pide confirmación; tras pagar se muestra
+   * exactamente la imagen original (no se regenera). Desbloquearla otra vez no vuelve a cobrar.
+   */
+  async function unlockPhoto(m: ChatMessage, confirm = false) {
+    if (!m.mediaItemId || unlocking) return;
+    setUnlocking(m.id);
+    try {
+      const res = await api<{ url: string }>("/api/media/unlock", { body: { mediaItemId: m.mediaItemId, confirm } });
+      setMessages((list) => list.map((x) => (x.id === m.id ? { ...x, locked: false, mediaUrl: res.url } : x)));
+      setPaywall(null);
+    } catch (e) {
+      const data = e instanceof ApiError ? e.data : {};
+      if (e instanceof ApiError && e.status === 402 && data.code === "confirmation_required") {
+        setUnlocking(null);
+        if (window.confirm(e.message)) return unlockPhoto(m, true);
+        return;
+      }
+      if (e instanceof ApiError && e.status === 402) setPaywall(e.message);
+      else flash(errorText(e, "No se pudo desbloquear la foto."));
+    } finally {
+      setUnlocking(null);
+    }
   }
 
   async function deletePartner() {
@@ -477,6 +523,8 @@ export default function ChatPage() {
               onOpen={(src, alt) => setViewer({ src, alt })}
               audioError={audioErrors[m.id]}
               autoPlay={autoplayId === m.id}
+              onUnlock={m.locked ? () => void unlockPhoto(m) : undefined}
+              unlocking={unlocking === m.id}
             />
           ))}
 
@@ -488,6 +536,18 @@ export default function ChatPage() {
       {/* Redacción */}
       <footer className="border-t border-line/80 bg-paper/95 backdrop-blur-xl">
         <div className="mx-auto max-w-3xl px-3 pb-safe pt-2 sm:px-5">
+          {paywall && (
+            <div className="mb-2 rounded-2xl border border-line bg-paper p-3 text-sm" role="status">
+              <p className="text-ink">{paywall}</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <Link href="/#planes" className="rounded-full bg-brand px-3.5 py-1.5 font-semibold text-paper">Ver planes</Link>
+                <button type="button" disabled className="rounded-full border border-line px-3.5 py-1.5 text-ink-soft" title="Los pagos estarán disponibles próximamente">
+                  Comprar créditos · próximamente
+                </button>
+                <button type="button" onClick={() => setPaywall(null)} className="ml-auto text-ink-soft underline underline-offset-2">Cerrar</button>
+              </div>
+            </div>
+          )}
           {notice && (
             <p role="alert" className="mb-2 flex gap-2 rounded-2xl border border-brand/25 bg-brand-soft px-3 py-2 text-sm text-brand-deep">
               <Icon name="alert" className="mt-0.5 h-4 w-4 shrink-0" />
@@ -687,12 +747,16 @@ function Bubble({
   onOpen,
   audioError,
   autoPlay,
+  onUnlock,
+  unlocking,
 }: {
   m: ChatMessage;
   name: string;
   onOpen: (src: string, alt: string) => void;
   audioError?: string;
   autoPlay?: boolean;
+  onUnlock?: () => void;
+  unlocking?: boolean;
 }) {
   const mine = m.role === "user";
   const time = new Date(m.createdAt).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
@@ -723,7 +787,21 @@ function Bubble({
           mine ? "rounded-3xl rounded-br-md bg-ink text-paper" : "rounded-3xl rounded-bl-md bg-paper text-ink shadow-soft"
         }`}
       >
-        {m.kind === "image" && m.mediaUrl && (
+        {m.kind === "image" && m.mediaUrl && m.locked && (
+          // Vista previa difuminada generada en el servidor: el original no llega al navegador hasta desbloquearla.
+          <div className="relative w-64 max-w-full">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={m.mediaUrl} alt="Foto bloqueada" className="aspect-[3/4] w-full object-cover" />
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-ink/35 p-4 text-center text-paper">
+              <span className="text-sm font-semibold">Foto bloqueada</span>
+              <button type="button" onClick={onUnlock} disabled={unlocking} className="rounded-full bg-paper px-4 py-2 text-sm font-semibold text-ink disabled:opacity-60">
+                {unlocking ? "Desbloqueando…" : "Desbloquear"}
+              </button>
+              <Link href="/#planes" className="text-xs underline underline-offset-2">Ver planes</Link>
+            </div>
+          </div>
+        )}
+        {m.kind === "image" && m.mediaUrl && !m.locked && (
           <button type="button" onClick={() => onOpen(m.mediaUrl!, alt)} aria-label={`Ampliar: ${alt}`} className="block">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={m.mediaUrl} alt={mine ? "Tu foto" : "Foto"} loading="lazy" className="aspect-[3/4] w-64 max-w-full object-cover" />

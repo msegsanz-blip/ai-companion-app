@@ -122,6 +122,7 @@ async function passAgeGate(p) {
   const first = await otp("limite@test.local");
   const second = await otp("limite@test.local");
   check("reenvío inmediato rechazado por el servidor (429)", first.status() === 200 && second.status() === 429);
+  await p4.waitForTimeout(3500); // fuera del periodo de espera de reenvío (AUTH_OTP_RESEND_SECONDS=3)
   const enumA = await (await otp("nadie-registrado@test.local")).json();
   const enumB = await (await otp("nuevo@test.local")).json();
   check("misma respuesta para correos nuevos y registrados (sin enumeración)", JSON.stringify(Object.keys(enumA)) === JSON.stringify(Object.keys(enumB)) && enumA.ok === true && enumB.ok === true);

@@ -62,6 +62,7 @@ type MessageRow = {
   job: string | null;
   scene: string | null;
   notice: ChatMessage["notice"] | null;
+  media_item_id: string | null;
   created_at: string;
 };
 
@@ -85,10 +86,21 @@ const toMessage = (r: MessageRow): ChatMessage => ({
   job: r.job ?? undefined,
   scene: r.scene ?? undefined,
   notice: r.notice ?? undefined,
+  // Contenido protegido: siempre a través de /api/media/item, que decide vista previa u original.
+  ...(r.media_item_id ? { mediaItemId: r.media_item_id, mediaUrl: `/api/media/item/${r.media_item_id}` } : {}),
   createdAt: r.created_at,
 });
 
-const MESSAGE_COLUMNS = "id, role, kind, content, media_path, status, job, scene, notice, created_at";
+/** Marca qué mensajes tienen contenido bloqueado (lectura con la sesión del usuario: RLS). */
+async function withLockState(session: Session, messages: ChatMessage[]): Promise<ChatMessage[]> {
+  const ids = messages.map((m) => m.mediaItemId).filter((id): id is string => Boolean(id));
+  if (!ids.length) return messages;
+  const { data } = await session.supabase.from("media_items").select("id, locked").in("id", ids);
+  const locked = new Map((data ?? []).map((r: { id: string; locked: boolean }) => [r.id, r.locked]));
+  return messages.map((m) => (m.mediaItemId ? { ...m, locked: locked.get(m.mediaItemId) ?? true } : m));
+}
+
+const MESSAGE_COLUMNS = "id, role, kind, content, media_path, status, job, scene, notice, media_item_id, created_at";
 
 export type Conversation = { id: string; character: CharacterRow; memory: string[] };
 
@@ -114,7 +126,7 @@ export async function getMessages(session: Session, conversationId: string, limi
     .order("created_at", { ascending: false })
     .limit(limit);
   if (error) fail("mensajes", error);
-  return (data as MessageRow[]).reverse().map(toMessage);
+  return withLockState(session, (data as MessageRow[]).reverse().map(toMessage));
 }
 
 export async function getCompanion(session: Session): Promise<CompanionState | null> {
@@ -231,6 +243,7 @@ export async function insertMessages(
     job: m.job ?? null,
     scene: m.scene ?? null,
     notice: m.notice ?? null,
+    media_item_id: m.mediaItemId ?? null,
     created_at: m.createdAt,
   }));
   const { data, error } = await session.db.from("messages").insert(rows).select(MESSAGE_COLUMNS);
@@ -247,7 +260,7 @@ export async function insertMessages(
     fail("guardar mensajes", error);
   }
   await session.db.from("conversations").update({ updated_at: new Date().toISOString() }).eq("id", conversationId).eq("user_id", session.userId);
-  return (data as MessageRow[]).map(toMessage);
+  return withLockState(session, (data as MessageRow[]).map(toMessage));
 }
 
 export async function updateVideoMessage(
@@ -302,4 +315,27 @@ export async function deleteAll(session: Session) {
   }
   const { error } = await session.db.from("characters").delete().eq("user_id", session.userId);
   if (error) fail("borrar personaje", error);
+}
+
+/**
+ * Guarda una foto bloqueada: original en el bucket privado `locked` (sin acceso para el usuario) y vista previa
+ * difuminada en su carpeta de `media`. Nombres aleatorios e independientes: la ruta de la vista previa no revela la
+ * del original. Devuelve el id de media_items.
+ */
+export async function saveLockedPhoto(
+  session: Session,
+  input: { original: { bytes: Uint8Array; mime: string }; preview: { bytes: Uint8Array; mime: string } },
+): Promise<string> {
+  const originalPath = `${session.userId}/${crypto.randomUUID()}.${extFor(input.original.mime)}`;
+  const previewPath = `${session.userId}/${crypto.randomUUID()}.webp`;
+  const up = await session.db.storage.from("locked").upload(originalPath, input.original.bytes, { contentType: input.original.mime, upsert: false });
+  if (up.error) throw new StoreError("No se pudo guardar la foto.");
+  await uploadMedia(session, previewPath, input.preview.bytes, input.preview.mime);
+  const { data, error } = await session.db
+    .from("media_items")
+    .insert({ user_id: session.userId, kind: "photo", original_path: originalPath, original_bucket: "locked", preview_path: previewPath, locked: true })
+    .select("id")
+    .single();
+  if (error || !data) fail("guardar foto bloqueada", error);
+  return (data as { id: string }).id;
 }

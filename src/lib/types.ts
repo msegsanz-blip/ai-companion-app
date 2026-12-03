@@ -29,6 +29,9 @@ export type ChatMessage = {
    * la foto no puede usarse como primer fotograma de un vídeo.
    */
   mediaToken?: string;
+  /** Contenido protegido (Supabase): id del elemento y si está bloqueado (vista previa difuminada). */
+  mediaItemId?: string;
+  locked?: boolean;
   /**
    * Respuestas de la pareja convertidas en voz a petición del usuario. El texto se conserva en
    * `content`; el audio se genera una sola vez y se reutiliza.

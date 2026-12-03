@@ -37,18 +37,139 @@ const userFromAuth = (req) => {
 const json = (res, status, body, headers = {}) => { res.writeHead(status, { "Content-Type": "application/json", ...headers }); res.end(body === undefined ? "" : JSON.stringify(body)); };
 const authError = (res, status, code, msg) => json(res, status, { code: status, error_code: code, msg });
 
+/* ----------------------------------------------- Tablas, Storage y negocio (simulados) */
+const T = { characters: [], conversations: [], messages: [], media_items: [] };
+const OBJ = new Map(); // "bucket/path" -> { bytes, mime }
+const B = new Map(); // usuario -> { visible, blurred, balance, reserved, holds: Map }
+const bill = (id) => { if (!B.has(id)) B.set(id, { visible: 0, blurred: 0, balance: 0, reserved: 0, holds: new Map() }); return B.get(id); };
+const ownerOf = (row) => row.user_id ?? T.conversations.find((c) => c.id === row.conversation_id)?.user_id;
+function filterRows(rows, url) {
+  let out = rows;
+  for (const [k, v] of url.searchParams) {
+    if (["select", "order", "limit", "offset", "on_conflict", "columns"].includes(k)) continue;
+    if (v.startsWith("eq.")) out = out.filter((r) => String(r[k]) === v.slice(3));
+    else if (v.startsWith("in.(")) { const set = v.slice(4, -1).split(",").map((x) => x.replace(/"/g, "")); out = out.filter((r) => set.includes(String(r[k]))); }
+  }
+  const limit = Number(url.searchParams.get("limit"));
+  return limit ? out.slice(0, limit) : out;
+}
+const wantsObject = (req) => (req.headers.accept ?? "").includes("vnd.pgrst.object");
+async function extended(req, res, url, p, raw, body, u, admin) {
+  const uid = u?.id;
+  const visible = (rows) => (admin ? rows : rows.filter((r) => ownerOf(r) === uid));
+  // Controles de la prueba
+  if (p === "/__seed") {
+    const user = body.user ?? url.searchParams.get("user");
+    const portrait = Buffer.from(body.portrait ?? "", "base64");
+    const cid = crypto.randomUUID();
+    T.characters.push({ id: cid, user_id: user, name: "Lucy", appearance: "Mujer morena de pelo ondulado y ojos verdes", age: 30, portrait_path: `${user}/${cid}/portrait.webp`, voice_id: "f-calida", created_at: new Date().toISOString() });
+    T.conversations.push({ id: crypto.randomUUID(), user_id: user, character_id: cid, memory: [], created_at: new Date().toISOString() });
+    OBJ.set(`media/${user}/${cid}/portrait.webp`, { bytes: portrait, mime: "image/webp" });
+    S.partners.add(user);
+    return json(res, 200, { character: cid });
+  }
+  if (p === "/__credits") { bill(url.searchParams.get("user")).balance += Number(url.searchParams.get("n")); return json(res, 200, bill(url.searchParams.get("user"))); }
+  if (p === "/__billing") { const b = bill(url.searchParams.get("user")); return json(res, 200, { ...b, holds: [...b.holds.values()] }); }
+  if (p === "/__object") { const o = OBJ.get(url.searchParams.get("key")); return o ? json(res, 200, { sha: crypto.createHash("sha256").update(o.bytes).digest("hex"), size: o.bytes.length }) : json(res, 404, {}); }
+  if (p === "/__objects") return json(res, 200, [...OBJ.keys()]);
+  // Storage
+  const st = p.match(/^\/storage\/v1\/object\/(sign\/|list\/)?([^/]+)\/?(.*)$/);
+  if (st) {
+    const [, mode, bucket, path] = st;
+    const key = `${bucket}/${decodeURIComponent(path)}`;
+    const allowed = admin || (bucket === "media" && uid && decodeURIComponent(path).startsWith(uid + "/")); // `locked`: solo servicio
+    if (mode === "list/") return json(res, 200, []);
+    if (mode === "sign/" && req.method === "POST") return allowed && OBJ.has(key) ? json(res, 200, { signedURL: `/object/sign/${bucket}/${path}?token=t` }) : json(res, 400, { error: "not_found" });
+    if (mode === "sign/" && req.method === "GET") { const o = OBJ.get(key); if (!o) return json(res, 404, {}); res.writeHead(200, { "Content-Type": o.mime }); return res.end(o.bytes); }
+    if (req.method === "POST" || req.method === "PUT") { if (!allowed) return json(res, 403, { error: "Unauthorized" }); OBJ.set(key, { bytes: Buffer.from(raw, "latin1"), mime: req.headers["content-type"] ?? "application/octet-stream" }); return json(res, 200, { Key: key }); }
+    if (req.method === "GET") { if (!allowed) return json(res, 400, { error: "not_found" }); const o = OBJ.get(key); if (!o) return json(res, 400, { error: "not_found" }); res.writeHead(200, { "Content-Type": o.mime }); return res.end(o.bytes); }
+  }
+  // Funciones de negocio (emulación mínima; la lógica real está probada en PostgreSQL: tests/db)
+  const rpc = p.match(/^\/rest\/v1\/rpc\/(billing_\w+)$/);
+  if (rpc) {
+    if (!admin) return json(res, 401, { message: "permission denied" });
+    const b = bill(body.p_user);
+    const fn = rpc[1];
+    if (fn === "billing_reserve") {
+      const prev = b.holds.get(body.p_idempotency_key);
+      if (prev) return json(res, 200, [{ outcome: "existing", hold_id: prev.id, source: prev.source, credits: prev.credits, locked: prev.source === "trial_blurred" }]);
+      const mk = (source, credits) => { const h = { id: crypto.randomUUID(), key: body.p_idempotency_key, source, credits, status: "reserved" }; b.holds.set(h.key, h); return h; };
+      let h;
+      if (b.visible < 1) { b.visible++; h = mk("trial_visible", 0); }
+      else if (b.balance - b.reserved >= 1) {
+        if (!body.p_confirm_credits) return json(res, 200, [{ outcome: "confirmation_required", hold_id: null, source: "credits", credits: 1, locked: false }]);
+        b.reserved++; h = mk("credits", 1);
+      } else if (b.blurred < 3) { b.blurred++; h = mk("trial_blurred", 0); }
+      else return json(res, 200, [{ outcome: "limit_reached", hold_id: null, source: null, credits: 1, locked: false }]);
+      return json(res, 200, [{ outcome: "reserved", hold_id: h.id, source: h.source, credits: h.credits, locked: h.source === "trial_blurred" }]);
+    }
+    const hold = [...b.holds.values()].find((h) => h.id === body.p_hold);
+    if (fn === "billing_capture") { if (hold?.status === "reserved") { hold.status = "captured"; if (hold.credits) { b.balance -= hold.credits; b.reserved -= hold.credits; } } return json(res, 200, hold?.status ?? "captured"); }
+    if (fn === "billing_release") {
+      if (hold?.status === "reserved") { hold.status = "released"; if (hold.credits) b.reserved -= hold.credits; if (hold.source === "trial_visible") b.visible--; if (hold.source === "trial_blurred") b.blurred--; }
+      return json(res, 200, hold?.status ?? "released");
+    }
+    if (fn === "billing_unlock") {
+      const m = T.media_items.find((x) => x.id === body.p_media && x.user_id === body.p_user);
+      if (!m) return json(res, 200, [{ outcome: "not_found", credits: 0 }]);
+      if (!m.locked) return json(res, 200, [{ outcome: "already_unlocked", credits: 0 }]);
+      if (b.balance - b.reserved < 1) return json(res, 200, [{ outcome: "insufficient_credits", credits: 1 }]);
+      if (!body.p_confirm_credits) return json(res, 200, [{ outcome: "confirmation_required", credits: 1 }]);
+      m.locked = false; b.balance -= 1;
+      return json(res, 200, [{ outcome: "unlocked", credits: 1 }]);
+    }
+    if (fn === "billing_chat_message" || fn === "billing_portrait_attempt") return json(res, 200, [{ outcome: "allowed", used_count: 1, used: 1, max_allowed: 50 }]);
+    return json(res, 200, null);
+  }
+  // Tablas
+  const tm = p.match(/^\/rest\/v1\/(characters|conversations|messages|media_items)$/);
+  if (tm) {
+    const name = tm[1];
+    if (req.method === "GET") {
+      let rows = filterRows(visible(T[name]), url);
+      if (name === "conversations" && (url.searchParams.get("select") ?? "").includes("character:")) rows = rows.map((c) => ({ ...c, character: T.characters.find((x) => x.id === c.character_id) }));
+      if (name === "messages") rows = [...rows].sort((a, b2) => (a.created_at < b2.created_at ? 1 : -1));
+      if (wantsObject(req)) return rows.length === 1 ? json(res, 200, rows[0]) : json(res, 406, { code: "PGRST116", message: "JSON object requested, multiple (or no) rows returned" });
+      return json(res, 200, rows);
+    }
+    if (req.method === "POST") {
+      if (!admin) return json(res, 403, { message: "new row violates row-level security policy" });
+      const rows = (Array.isArray(body) ? body : [body]).map((r) => ({ id: r.id ?? crypto.randomUUID(), created_at: r.created_at ?? new Date().toISOString(), ...r }));
+      if (name === "messages" && rows.some((r) => T.messages.some((m) => m.id === r.id))) return json(res, 409, { code: "23505", message: "duplicate key" });
+      T[name].push(...rows);
+      return wantsObject(req) ? json(res, 201, rows[0]) : json(res, 201, rows);
+    }
+    if (req.method === "PATCH") {
+      if (!admin) return json(res, 200, []);
+      const rows = filterRows(T[name], url);
+      rows.forEach((r) => Object.assign(r, body));
+      return wantsObject(req) ? json(res, 200, rows[0]) : json(res, 200, rows);
+    }
+    if (req.method === "DELETE") { const rows = filterRows(admin ? T[name] : [], url); T[name] = T[name].filter((r) => !rows.includes(r)); return json(res, 200, rows); }
+  }
+  return false;
+}
+
 http.createServer(async (req, res) => {
   const chunks = [];
   for await (const c of req) chunks.push(c);
-  const raw = Buffer.concat(chunks).toString();
-  const body = raw && raw.startsWith("{") || raw.startsWith("[") ? JSON.parse(raw) : {};
+  const buf = Buffer.concat(chunks);
+  const isJson = (req.headers["content-type"] ?? "").includes("json");
+  const raw = isJson ? buf.toString() : buf.toString("latin1");
+  let body = {};
+  if (isJson && raw) { try { body = JSON.parse(raw); } catch { body = {}; } }
   const url = new URL(req.url, `http://127.0.0.1:${PORT}`);
   const p = url.pathname;
   S.calls.push(`${req.method} ${p}${url.search.includes("grant_type") ? url.search : ""}`);
 
   // ---- controles de la prueba
   if (p === "/__state") return json(res, 200, { users: [...S.users.values()], partners: [...S.partners], calls: S.calls, codes: Object.fromEntries([...S.codes].map(([k, v]) => [k, v.code])) });
-  if (p === "/__partner") { S.partners.add(url.searchParams.get("user")); return json(res, 200, {}); }
+  if (p === "/__partner") {
+    const user = url.searchParams.get("user");
+    S.partners.add(user);
+    T.characters.push({ id: crypto.randomUUID(), user_id: user, name: "Lucy", appearance: "Mujer morena", age: 30, portrait_path: "", voice_id: "f-calida", created_at: new Date().toISOString() });
+    return json(res, 200, {});
+  }
   if (p === "/__google-email") { S.googleEmail = url.searchParams.get("email"); return json(res, 200, {}); }
 
   // ---- Auth
@@ -97,8 +218,11 @@ http.createServer(async (req, res) => {
     return u ? json(res, 200, session(u)) : authError(res, 400, "refresh_token_not_found", "Invalid Refresh Token");
   }
 
-  // ---- REST mínimo (RLS simulado: solo los datos del usuario del token)
+  // ---- REST mínimo (RLS simulado: solo los datos del usuario del token; la clave de servicio lo ve todo)
   const u = userFromAuth(req);
+  const admin = (req.headers.authorization ?? "") === "Bearer fake-service";
+  const ext = await extended(req, res, url, p, raw, body, u, admin);
+  if (ext !== false) return;
   if (p === "/rest/v1/rpc/record_age_verification") return u ? json(res, 204) : json(res, 401, { message: "JWT required" });
   if (p === "/rest/v1/legal_acceptances" && req.method === "POST") {
     const rows = Array.isArray(body) ? body : [body];

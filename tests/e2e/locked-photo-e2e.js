@@ -1,0 +1,115 @@
+// E2E de fotos bloqueadas y desbloqueo (SIMULADO): app real + Supabase simulado (tests/fakes/fake-supabase.mjs)
+// + Venice simulado (tests/fakes/fake-venice-mod.mjs). La lógica real de créditos está probada en PostgreSQL (tests/db).
+// Uso: node tests/e2e/locked-photo-e2e.js <portrait.webp> [app] [supabase-fake]
+const { chromium, devices } = require("playwright");
+const fs = require("fs");
+const crypto = require("crypto");
+const PORTRAIT = process.argv[2];
+const BASE = process.argv[3] ?? "http://localhost:3100";
+const SB = process.argv[4] ?? "http://127.0.0.1:3904";
+const sb = async (path) => (await fetch(SB + path)).json();
+const sha = (b) => crypto.createHash("sha256").update(b).digest("hex");
+let pass = 0, fail = 0;
+const check = (label, ok, detail = "") => { ok ? pass++ : fail++; console.log(`${ok ? "PASS" : "FAIL"} ${label}${detail ? `  [${detail}]` : ""}`); };
+
+(async () => {
+  const b = await chromium.launch();
+  const ctx = await b.newContext({ ...devices["Pixel 7"] });
+  const p = await ctx.newPage();
+  const errs = [];
+  p.on("pageerror", (e) => errs.push(e.message));
+  const dialogs = [];
+  p.on("dialog", (d) => { dialogs.push(d.message()); d.accept(); });
+
+  // Acceso con código (API) y pareja ya creada.
+  await p.goto(BASE + "/verificar-edad");
+  await p.fill("input[type=date]", "1990-05-01");
+  for (const c of await p.$$("input[type=checkbox]")) await c.check();
+  await p.click("button[type=submit]");
+  await p.waitForURL(BASE + "/");
+  await p.request.post(BASE + "/api/auth/otp", { data: { email: "fotos@test.local", acceptTerms: true } });
+  const code = (await sb("/__state")).codes["fotos@test.local"];
+  await p.request.post(BASE + "/api/auth/verify", { data: { email: "fotos@test.local", code, acceptTerms: true } });
+  const user = (await sb("/__state")).users.find((u) => u.email === "fotos@test.local");
+  const seeded = await fetch(`${SB}/__seed`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ user: user.id, portrait: fs.readFileSync(PORTRAIT).toString("base64") }) });
+  if (!seeded.ok) throw new Error(`seed failed: ${seeded.status}`);
+  await p.goto(BASE + "/chat");
+  await p.waitForSelector("textarea[aria-label^='Mensaje para']");
+  const idle = () => p.waitForFunction(() => /en línea/.test(document.querySelector("header")?.innerText ?? ""), null, { timeout: 30000, polling: 200 });
+  const askPhoto = async () => { await p.click("text=Pedir foto"); await idle(); await p.waitForTimeout(300); };
+
+  // 1. Primera foto: gratuita y visible
+  await askPhoto();
+  check("1.ª foto: gratuita y visible", (await p.locator("main img[alt='Foto']").count()) === 1 && (await p.locator("text=Foto bloqueada").count()) === 0);
+
+  // 2. Segunda foto: generada y mostrada difuminada (vista previa del servidor)
+  await askPhoto();
+  check("2.ª foto: bloqueada con vista previa difuminada", (await p.locator("text=Foto bloqueada").count()) === 1);
+  if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT });
+  const src = await p.locator("img[alt='Foto bloqueada']").getAttribute("src");
+  const item = src.split("/").pop();
+  const objects = await sb("/__objects");
+  const original = objects.find((k) => k.startsWith("locked/"));
+  const shown = await p.request.get(BASE + src);
+  const shownSha = sha(await shown.body());
+  const originalSha = (await sb(`/__object?key=${encodeURIComponent(original)}`)).sha;
+  check("el navegador recibe la vista previa, NUNCA el original", shownSha !== originalSha && original.startsWith("locked/"));
+  const direct = await fetch(`${SB}/storage/v1/object/${original}`, { headers: { Authorization: `Bearer ${(await ctx.cookies()).length ? "token-usuario" : ""}` } });
+  check("el original no se puede descargar directamente del almacenamiento", direct.status >= 400);
+
+  // 3. Desbloquear sin créditos: se informa (sin cobrar nada)
+  await p.click("text=Desbloquear");
+  await p.waitForSelector("text=No tienes créditos suficientes");
+  check("desbloquear sin créditos: aviso con opciones (planes / créditos)", (await p.locator("text=Ver planes").count()) >= 1 && (await sb(`/__billing?user=${user.id}`)).balance === 0);
+
+  // 4. Con créditos: confirmar coste → se muestra el original exacto
+  await fetch(`${SB}/__credits?user=${user.id}&n=2`);
+  await p.click("text=Desbloquear");
+  await p.waitForFunction(() => !document.body.innerText.includes("Foto bloqueada"), null, { timeout: 10000 });
+  const after = await p.locator(`main img[src*='${item}']`).getAttribute("src");
+  const unlockedSha = sha(await (await p.request.get(BASE + after)).body());
+  const bill = await sb(`/__billing?user=${user.id}`);
+  check("se pide confirmar el coste antes de desbloquear", dialogs.some((d) => d.includes("1 crédito")), dialogs.join(" | "));
+  check("desbloqueada: se ve EXACTAMENTE el original (no se regenera)", unlockedSha === originalSha);
+  check("se cobra 1 crédito", bill.balance === 1);
+  const again = await p.request.post(BASE + "/api/media/unlock", { data: { mediaItemId: item, confirm: true } });
+  check("desbloquear de nuevo no vuelve a cobrar", again.status() === 200 && (await sb(`/__billing?user=${user.id}`)).balance === 1);
+
+  // 5. Con 1 crédito, la siguiente foto pide confirmación y es visible
+  dialogs.length = 0;
+  await askPhoto();
+  check("con créditos: se confirma el coste y la foto es visible", dialogs.some((d) => d.includes("1 crédito")) && (await sb(`/__billing?user=${user.id}`)).balance === 0);
+
+  // 6. Sin créditos: 2 difuminadas más (3 en total) y después límite sin generar nada
+  await askPhoto();
+  await askPhoto();
+  const blurred = (await sb(`/__billing?user=${user.id}`)).blurred;
+  const generatedBefore = (await sb("/__objects")).length;
+  await askPhoto();
+  check("tras 3 difuminadas: límite alcanzado, aviso y NINGUNA generación más", blurred === 3 && (await p.locator("text=Has usado las fotos de la prueba gratuita").count()) === 1 && (await sb("/__objects")).length === generatedBefore);
+
+  // 7. Persistencia: tras recargar, las bloqueadas siguen bloqueadas y la desbloqueada visible
+  await p.reload();
+  await p.waitForSelector("textarea[aria-label^='Mensaje para']");
+  await p.waitForTimeout(600);
+  check("tras recargar: estado de bloqueo conservado", (await p.locator("text=Foto bloqueada").count()) === 2 && (await p.locator(`main img[src*='${item}']`).count()) === 1);
+
+  // 8. Aislamiento: otro usuario no puede ver ni desbloquear esa foto
+  const ctx2 = await b.newContext();
+  const p2 = await ctx2.newPage();
+  await p2.goto(BASE + "/verificar-edad");
+  await p2.fill("input[type=date]", "1990-05-01");
+  for (const c of await p2.$$("input[type=checkbox]")) await c.check();
+  await p2.click("button[type=submit]");
+  await p2.waitForURL(BASE + "/");
+  await p2.request.post(BASE + "/api/auth/otp", { data: { email: "otro@test.local", acceptTerms: true } });
+  await p2.request.post(BASE + "/api/auth/verify", { data: { email: "otro@test.local", code: (await sb("/__state")).codes["otro@test.local"], acceptTerms: true } });
+  const steal = await p2.request.get(`${BASE}/api/media/item/${item}`, { maxRedirects: 0 });
+  const stealUnlock = await p2.request.post(BASE + "/api/media/unlock", { data: { mediaItemId: item, confirm: true } });
+  check("otro usuario: no ve ni desbloquea la foto ajena", steal.status() === 404 && stealUnlock.status() === 404, `${steal.status()} / ${stealUnlock.status()}`);
+
+  check("sin errores de JavaScript", errs.length === 0, errs.join(" | "));
+  console.log(`\n${pass} passed, ${fail} failed`);
+  await b.close();
+  process.exit(fail ? 1 : 0);
+})();

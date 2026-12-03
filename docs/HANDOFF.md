@@ -2,7 +2,23 @@
 
 **Última sesión:** 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
 
-## Hecho en esta sesión
+## Sesión 2 (2026-12-03)
+- Decisiones aprobadas aplicadas en DB (0008/0010): 5 retratos, 50 mensajes, `audio_long` = 2 créditos, uso razonable configurable.
+- **Acceso** `/acceder`: correo con código de 6 dígitos y Google (PKCE), Apple preparado y desactivado; todo en servidor,
+  cookies httpOnly, sin usuarios anónimos, una pareja, «Eliminar pareja», «Cerrar sesión», enlace «Entrar» en la landing.
+- **Fotos bloqueadas**: reserva antes de generar, confirmación del coste, vista difuminada generada en servidor, original en
+  el bucket privado `locked` (0011), desbloqueo del original exacto, aviso de opciones sin presión.
+- Límites conectados a las rutas: retratos y mensajes de prueba (con devolución si falla).
+- Pruebas: acceso 23/23 y fotos 14/14 (simulados), DB 74/74, regresión 67/67, unitarias 8/8.
+
+### Cómo ejecutar los E2E simulados
+- Compilar con el simulador: `NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:3904 NEXT_PUBLIC_SUPABASE_ANON_KEY=fake-anon SUPABASE_SERVICE_ROLE_KEY=fake-service npm run build`
+  (las variables `NEXT_PUBLIC_*` se fijan al compilar).
+- `node tests/fakes/fake-supabase.mjs 3904`, `node tests/fakes/fake-venice-mod.mjs 3903 <img> <mp3>`, y `next start` con las mismas
+  variables + `VENICE_BASE_URL=http://127.0.0.1:3903/api/v1 VENICE_API_KEY=fake-local AGE_GATE_SECRET=test-secret-local`
+  (sin variables de proxy). Después `node tests/e2e/auth-e2e.js` y `node tests/e2e/locked-photo-e2e.js <retrato.webp>`.
+
+## Sesión 1 (2026-12-03)
 - ECC analizado; 4 skills incorporadas; skill maestra `kascai-launch` + 3 skills + 4 agentes.
 - Migraciones 0007 (cuentas) y 0008 (monedero, prestaciones, prueba gratuita, desbloqueos, administración) con 50 pruebas
   reales en PostgreSQL local (`npm run test:db`).
@@ -15,8 +31,8 @@
    `su postgres -s /bin/sh -c "/usr/lib/postgresql/16/bin/initdb -D /var/lib/postgresql/kascai-test -A trust -U postgres"` (si no existe) y
    `su postgres -s /bin/sh -c "/usr/lib/postgresql/16/bin/pg_ctl -D /var/lib/postgresql/kascai-test -o '-p 5433 -k /var/lib/postgresql' start"`;
    después `PGHOST=/var/lib/postgresql PGPORT=5433 PGUSER=postgres npm run test:db`.
-3. Siguiente tarea: **AUTH-3** (pantalla `/acceder` con OTP de 6 dígitos y retorno OAuth) y después TRIAL-2/TRIAL-3.
-   AUTH-4 está hecha en código y base de datos (0009); falta validarla contra Supabase real cuando exista el proyecto (B-1).
+3. Siguiente tarea: **WAL-3** (notas de voz y vídeos con créditos y confirmación; `audio_long` por longitud),
+   después **TRIAL-4** (E2E del límite de chat) y **AUTH-6** (importar datos del modo local).
 
 ## Esperando al usuario
 B-1 (Supabase), B-2 (Google), B-3 (Apple), B-4 (SMTP), B-5 (pasarela), B-6 (datos de empresa) y

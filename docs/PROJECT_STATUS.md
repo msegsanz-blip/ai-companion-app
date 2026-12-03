@@ -3,9 +3,11 @@
 Actualizado: 2026-12-03 · Rama: `claude/kascai-launch` (desde `claude/kascai-diseno`, etiqueta de restauración `kascai-pre-launch` = `b5b97eb`).
 
 ## Panel
-- **Avance del backlog de lanzamiento: 5 de 36 tareas verificadas (14 %)**: AUTH-2, TRIAL-1, WAL-1, SUB-1, LAND-1.
-- Bloqueadas por dependencias externas: 9 (ver `BLOCKERS.md`). Pendientes sin bloqueo: 22.
-- Distinción: *implementado* ≠ *probado* ≠ *preparado para producción*. Nada está preparado para producción.
+Actualizado: 2026-12-03 (sesión 2).
+- **Avance del backlog: 13 de 36 tareas verificadas (36 %)**. De ellas, **7 solo con simulación** (Supabase/Venice
+  simulados: AUTH-3, AUTH-5, AUTH-7, AUTH-8, TRIAL-2 fotos, TRIAL-3, COST-1 ruta) y **ninguna contra Supabase real** (B-1).
+- En curso: AUTH-4 (validación real), TRIAL-4, WAL-3, LAND-2. Bloqueadas: AUTH-1, AUTH-9, AUTH-10, AUTH-11, SUB-2, EMAIL-1, AGE-1.
+- *Implementado* ≠ *probado* ≠ *preparado para producción*. Nada está preparado para producción.
 
 ## Auditoría de funcionalidades existentes (antes de Kascai Launch)
 | Funcionalidad | Estado | Evidencia / comentario |
@@ -38,4 +40,5 @@ Actualizado: 2026-12-03 · Rama: `claude/kascai-launch` (desde `claude/kascai-di
 - **Comercial:** la landing anunciaba un plan «Plus» y prestaciones distintas del modelo aprobado (corregido en LAND-1).
 
 ## Próxima tarea prioritaria
-AUTH-4 (escrituras desde el servidor) y AUTH-3 (pantalla de acceso) en código, mientras B-1 se resuelve.
+WAL-3 (créditos con confirmación en notas de voz y vídeos, `audio_long`), TRIAL-4 (E2E del límite de chat),
+AUTH-6 (importar datos del modo local). Validación real de todo el acceso en cuanto exista el proyecto Supabase (B-1).

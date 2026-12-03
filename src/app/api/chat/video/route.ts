@@ -161,6 +161,28 @@ async function referenceCandidates(ctx: ChatContext, localPhotos: LocalPhoto[] |
   if (ctx.mode === "supabase" && ctx.session) {
     const session = ctx.session;
     for (const m of sent) {
+      // Foto protegida: si sigue bloqueada no puede ser fotograma (revelaría el original); si se desbloqueó,
+      // se lee el original del bucket protegido con la clave de servicio.
+      if (m.mediaItemId) {
+        if (m.locked !== false) continue;
+        const { data: item } = await session.supabase.from("media_items").select("original_path, original_bucket, locked").eq("id", m.mediaItemId).maybeSingle();
+        if (!item || item.locked) continue;
+        out.push({
+          n: out.length + 1,
+          id: m.id,
+          caption: m.content.slice(0, 120),
+          scene: (m.scene ?? "").slice(0, 300),
+          load: async () => {
+            const { data: blob, error } = await session.db.storage.from(item.original_bucket).download(item.original_path);
+            if (error || !blob) throw new Error("original not found");
+            const bytes = new Uint8Array(await blob.arrayBuffer());
+            const mime = blob.type || "image/webp";
+            const base64 = Buffer.from(bytes).toString("base64");
+            return { bytes, mime, base64, dataUrl: `data:${mime};base64,${base64}` };
+          },
+        });
+        continue;
+      }
       const path = m.mediaUrl?.startsWith("/api/media/") ? m.mediaUrl.slice("/api/media/".length) : null;
       if (!path) continue;
       out.push({
