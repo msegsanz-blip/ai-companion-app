@@ -62,6 +62,7 @@ Abre <http://localhost:3000>. La cuenta de Venice necesita saldo: si no lo tiene
 | `AGE_GATE_SECRET` | Sí | Firma de la cookie de edad, de los retratos y de los trabajos de vídeo. Usa un valor largo y aleatorio. |
 | `NEXT_PUBLIC_SUPABASE_URL` | Recomendada | URL del proyecto de Supabase. |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Recomendada | Clave pública (anon) de Supabase. |
+| `SUPABASE_SERVICE_ROLE_KEY` | Con Supabase | Clave de servicio, **solo servidor**: las escrituras pasan por el servidor (migración 0009). |
 | `VENICE_*_MODEL`, `VENICE_VIDEO_*`, `VENICE_SAFE_MODE` | No | Permiten cambiar de modelo sin tocar el código (ver `.env.example`). |
 
 Sin Supabase, cada navegador guarda sus datos en IndexedDB: funciona, pero no se sincroniza entre dispositivos

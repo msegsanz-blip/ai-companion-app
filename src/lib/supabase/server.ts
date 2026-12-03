@@ -2,8 +2,12 @@ import "server-only";
 import { cookies } from "next/headers";
 import { createServerClient } from "@supabase/ssr";
 
+/**
+ * Modo Supabase: URL, clave pública y clave de servicio (las escrituras las hace el servidor, migración 0009).
+ * Sin las tres, la app funciona en modo local.
+ */
 export function isSupabaseConfigured() {
-  return Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY);
+  return Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY && process.env.SUPABASE_SERVICE_ROLE_KEY);
 }
 
 /** Cliente de Supabase con la sesión del usuario (cookies). Null si no está configurado. */

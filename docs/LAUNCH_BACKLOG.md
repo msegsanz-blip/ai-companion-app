@@ -9,7 +9,7 @@ Una tarea solo es `done` si sus criterios de aceptación están comprobados por 
 | AUTH-1 | Proyecto Supabase propio de Kascai + variables en Vercel Preview | URL y clave pública en Preview; host permitido para pruebas | blocked (B-1) |
 | AUTH-2 | Migración 0007: perfiles con correo/proveedores, edad ligada a la cuenta, consentimientos, perfil no editable desde el navegador, una conversación por pareja, audio en el bucket | Pruebas DB «Cuentas» | **done** |
 | AUTH-3 | Pantalla única `/acceder`: correo con OTP de 6 dígitos (reenvío con espera, errores, caducidad), Google, Apple oculto; ruta `/auth/callback`; sesión renovada en `proxy.ts` | E2E contra Supabase real (OTP generado por API de administración) | todo (código) / blocked (validación: B-1) |
-| AUTH-4 | Escrituras de pareja/mensajes/memoria desde el servidor (service role) y RLS solo de lectura para el cliente | Prueba DB: el navegador no puede insertar mensajes ni cambiar la edad de su pareja | todo |
+| AUTH-4 | Escrituras de pareja/mensajes/memoria desde el servidor (service role) y RLS solo de lectura para el cliente | Prueba DB: el navegador no puede insertar mensajes ni cambiar la edad de su pareja | doing: migración 0009 y código hechos; RLS verificado (`accounts.test.sql`); falta validar la app contra Supabase real (B-1) |
 | AUTH-5 | Tras el acceso: `/crear` sin pareja, `/chat` con pareja (decidido en servidor); una sola pareja | E2E | todo (decisión D-P3) |
 | AUTH-6 | Importar datos del modo local a la cuenta (vista previa, reanudable, sin duplicados, sin borrar lo local hasta confirmar) | E2E con IndexedDB simulado | todo |
 | AUTH-7 | Cerrar sesión (limpia cachés locales, conserva datos en Supabase) | E2E | todo |

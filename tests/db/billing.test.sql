@@ -22,7 +22,7 @@ insert into public.admins (user_id) values ('dddddddd-dddd-4ddd-8ddd-ddddddddddd
 select pg_temp.ok((select email = 'a@test.local' and auth_providers = '{email}' from public.profiles where id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'), 'perfil creado con correo y proveedor');
 update auth.users set raw_app_meta_data = '{"providers":["email","google"]}' where id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 select pg_temp.ok((select auth_providers = '{email,google}' from public.profiles where id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'), 'vincular Google a la misma cuenta actualiza los proveedores (sin cuenta duplicada)');
-select pg_temp.ok((select count(*) = 4 from public.profiles), 'un perfil por usuario');
+select pg_temp.ok((select count(*) from public.profiles) = (select count(*) from auth.users), 'un perfil por usuario');
 
 set role authenticated; set request.jwt.claim.sub = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 select pg_temp.ok((select count(*) = 1 from public.profiles), 'RLS: el usuario solo ve su perfil');

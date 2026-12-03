@@ -14,6 +14,7 @@ Visión general y variables de entorno: `README.md`. Convenciones para trabajar 
 | --- | --- |
 | 0001-0006 | Perfiles, parejas (una por usuario), conversaciones, mensajes, memoria, moderación, bucket `media`, edad, voz, audio |
 | 0007 | Cuentas: correo y proveedores en el perfil, perfil solo lectura, edad ligada a la cuenta, `legal_acceptances`, una conversación por pareja, audio en el bucket |
+| 0009 | El navegador solo lee parejas, conversaciones, mensajes y memoria; escribe el servidor con la clave de servicio |
 | 0008 | Negocio: `app_settings`, `plans`, `credit_packs`, `content_prices`, `wallets`, `wallet_ledger`, `generation_holds`, `usage_counters`, `trial_state`, `subscriptions`, `payments`, `media_items`, `admins`, `admin_audit` y funciones `billing_*` |
 
 ## Flujo de una generación de pago (objetivo de TRIAL-2)

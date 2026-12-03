@@ -3,7 +3,7 @@
 ## Bloqueos (necesitan una acción del usuario)
 | ID | Bloqueo | Qué hace falta | Bloquea |
 | --- | --- | --- | --- |
-| B-1 | No hay proyecto Supabase propio de Kascai | Crear proyecto en supabase.com (región UE), email OTP de 6 dígitos con plantilla `{{ .Token }}`, URLs de retorno de la Preview, variables `NEXT_PUBLIC_SUPABASE_URL`/`NEXT_PUBLIC_SUPABASE_ANON_KEY` en Vercel (solo Preview); para validar: permitir `<ref>.supabase.co` en esta sesión y la clave de servidor por el formulario seguro | AUTH-1, AUTH-3 (validación), AUTH-9, TRIAL-2 |
+| B-1 | No hay proyecto Supabase propio de Kascai | Crear proyecto en supabase.com (región UE), email OTP de 6 dígitos con plantilla `{{ .Token }}`, URLs de retorno de la Preview, variables `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` y `SUPABASE_SERVICE_ROLE_KEY` (sin prefijo público) en Vercel, solo Preview; aplicar las migraciones 0001-0009; para validar: permitir `<ref>.supabase.co` en esta sesión y la clave de servidor por el formulario seguro | AUTH-1, AUTH-3 (validación), AUTH-9, TRIAL-2 |
 | B-2 | Google OAuth | Cliente OAuth «Web» en Google Cloud con retorno `https://<ref>.supabase.co/auth/v1/callback`, configurado en Supabase | AUTH-10 |
 | B-3 | Apple Sign in | Cuenta Apple Developer Program (99 $/año), Services ID, clave `.p8`, Team ID, Key ID | AUTH-11 |
 | B-4 | Correo transaccional | SMTP propio (p. ej. Resend) con dominio verificado | EMAIL-1, OTP para usuarios reales |
@@ -11,7 +11,6 @@
 | B-6 | Datos empresariales | Razón social, NIF, domicilio, contacto, DPO si aplica | LEG-1/2, facturación |
 | B-7 | Verificación de edad certificada | Elegir proveedor (contratación) | AGE-1 |
 | B-8 | Dominio comercial | Dominio y DNS | Producción, correo |
-| B-9 | Rama de lanzamiento en remoto | Autorizar el push de `claude/kascai-launch` (el clasificador de permisos bloqueó la creación remota combinada con una etiqueta) | Preview de esta rama |
 
 ## Decisiones comerciales pendientes
 | ID | Decisión | Propuesta |

@@ -4,7 +4,7 @@
 | Suite | Comando | Resultado | Tipo |
 | --- | --- | --- | --- |
 | Unitarias | `npm test` | 7/7 suites (103 casos) | Local, sin red |
-| Base de datos | `npm run test:db` | 50/50 (48 SQL + 2 de concurrencia con 20 y 10 procesos simultáneos) | **PostgreSQL 16 real** con imitación de Supabase (no es Supabase real) |
+| Base de datos | `npm run test:db` | 59/59 (9 de cuentas/RLS + 48 de negocio + 2 de concurrencia con 20 y 10 procesos simultáneos) | **PostgreSQL 16 real** con imitación de Supabase (no es Supabase real) |
 | Tipos / lint / build | `npx tsc --noEmit`, `npx eslint src`, `npm run build` | Correctos | — |
 | Landing (planes) | Captura móvil local | Prueba gratuita · Basic · Premium · Kascai Credits | Local |
 

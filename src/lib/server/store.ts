@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getSupabaseServerClient, isSupabaseConfigured } from "@/lib/supabase/server";
+import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import type { Character, ChatMessage, CompanionState } from "@/lib/types";
 
 /**
@@ -24,15 +25,21 @@ export class StoreError extends Error {
   }
 }
 
-export type Session = { supabase: SupabaseClient; userId: string };
+/**
+ * supabase: cliente con la sesión del usuario (lecturas, protegidas por RLS).
+ * db: cliente de servicio para las escrituras autorizadas por el servidor (siempre filtradas por userId).
+ */
+export type Session = { supabase: SupabaseClient; db: SupabaseClient; userId: string };
 
 /** Devuelve la sesión del usuario, creando un usuario anónimo si no existe. */
 export async function getSession(): Promise<Session> {
   const supabase = await getSupabaseServerClient();
-  if (!supabase) throw new StoreError("Supabase no está configurado.", 500);
+  const db = getSupabaseAdminClient();
+  if (!supabase || !db) throw new StoreError("Supabase no está configurado.", 500);
 
+  // getUser valida el token con Supabase Auth (no se confía en la cookie sin verificar).
   const { data } = await supabase.auth.getUser();
-  if (data.user) return { supabase, userId: data.user.id };
+  if (data.user) return { supabase, db, userId: data.user.id };
 
   const { data: signIn, error } = await supabase.auth.signInAnonymously();
   if (error || !signIn.user) {
@@ -44,7 +51,7 @@ export async function getSession(): Promise<Session> {
   // El perfil no se puede modificar desde el cliente (RLS, migración 0007): la verificación de edad se
   // registra con una función controlada que solo actúa sobre el propio usuario.
   await supabase.rpc("record_age_verification", { p_method: "self_declaration" });
-  return { supabase, userId: signIn.user.id };
+  return { supabase, db, userId: signIn.user.id };
 }
 
 const mediaUrl = (path: string) => `/api/media/${path}`;
@@ -188,14 +195,14 @@ export async function createCharacter(
     input.portrait.mime,
   );
 
-  const { data: character, error } = await session.supabase
+  const { data: character, error } = await session.db
     .from("characters")
     .insert({ id: characterId, user_id: session.userId, name: input.name, appearance: input.appearance, age: input.age, portrait_path: path, voice_id: input.voiceId })
     .select("id, name, appearance, age, portrait_path, voice_id, created_at")
     .single();
   if (error) fail("crear personaje", error);
 
-  const { error: convError } = await session.supabase
+  const { error: convError } = await session.db
     .from("conversations")
     .insert({ user_id: session.userId, character_id: characterId });
   if (convError) fail("crear conversación", convError);
@@ -207,11 +214,19 @@ export async function saveMediaForCharacter(session: Session, characterId: strin
   return uploadMedia(session, `${session.userId}/${characterId}/${crypto.randomUUID()}.${extFor(mime)}`, bytes, mime);
 }
 
+/** Comprueba con la sesión del usuario (RLS) que la conversación es suya antes de escribir con la clave de servicio. */
+async function assertOwnConversation(session: Session, conversationId: string) {
+  const { data, error } = await session.supabase.from("conversations").select("id").eq("id", conversationId).eq("user_id", session.userId).maybeSingle();
+  if (error) fail("comprobar conversación", error);
+  if (!data) throw new StoreError("No autorizado.", 403);
+}
+
 export async function insertMessages(
   session: Session,
   conversationId: string,
   messages: (ChatMessage & { mediaPath?: string })[],
 ): Promise<ChatMessage[]> {
+  await assertOwnConversation(session, conversationId);
   const rows = messages.map((m) => ({
     id: m.id,
     conversation_id: conversationId,
@@ -225,12 +240,20 @@ export async function insertMessages(
     notice: m.notice ?? null,
     created_at: m.createdAt,
   }));
-  const { data, error } = await session.supabase
-    .from("messages")
-    .insert(rows)
-    .select(MESSAGE_COLUMNS);
-  if (error) fail("guardar mensajes", error);
-  await session.supabase.from("conversations").update({ updated_at: new Date().toISOString() }).eq("id", conversationId);
+  const { data, error } = await session.db.from("messages").insert(rows).select(MESSAGE_COLUMNS);
+  if (error) {
+    // Reintento tras un corte de red: los mensajes ya se guardaron. Se devuelven sin duplicarlos.
+    if (error.code === "23505") {
+      const { data: existing, error: readError } = await session.supabase
+        .from("messages")
+        .select(MESSAGE_COLUMNS)
+        .eq("conversation_id", conversationId)
+        .in("id", rows.map((r) => r.id));
+      if (!readError && existing && existing.length === rows.length) return (existing as MessageRow[]).map(toMessage);
+    }
+    fail("guardar mensajes", error);
+  }
+  await session.db.from("conversations").update({ updated_at: new Date().toISOString() }).eq("id", conversationId).eq("user_id", session.userId);
   return (data as MessageRow[]).map(toMessage);
 }
 
@@ -239,7 +262,10 @@ export async function updateVideoMessage(
   messageId: string,
   patch: { status: "ready" | "failed"; mediaPath?: string; content?: string },
 ): Promise<ChatMessage> {
-  const { data, error } = await session.supabase
+  // El mensaje debe ser visible para el usuario (RLS) antes de modificarlo con la clave de servicio.
+  const { data: own } = await session.supabase.from("messages").select("id").eq("id", messageId).maybeSingle();
+  if (!own) throw new StoreError("No autorizado.", 403);
+  const { data, error } = await session.db
     .from("messages")
     .update({ status: patch.status, media_path: patch.mediaPath ?? null, job: null, ...(patch.content ? { content: patch.content } : {}) })
     .eq("id", messageId)
@@ -262,7 +288,7 @@ export async function getMessage(session: Session, conversationId: string, messa
 }
 
 export async function saveMemory(session: Session, conversationId: string, memory: string[]) {
-  const { error } = await session.supabase.from("conversations").update({ memory }).eq("id", conversationId);
+  const { error } = await session.db.from("conversations").update({ memory }).eq("id", conversationId).eq("user_id", session.userId);
   if (error) fail("guardar memoria", error);
 }
 
@@ -281,6 +307,6 @@ export async function deleteAll(session: Session) {
       await session.supabase.storage.from(MEDIA_BUCKET).remove(files.map((f) => `${prefix}/${f.name}`));
     }
   }
-  const { error } = await session.supabase.from("characters").delete().eq("user_id", session.userId);
+  const { error } = await session.db.from("characters").delete().eq("user_id", session.userId);
   if (error) fail("borrar personaje", error);
 }
