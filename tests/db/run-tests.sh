@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Pruebas reales de la base de datos: migra una base limpia y ejecuta los tests SQL y de concurrencia.
+# Requiere un PostgreSQL local (PGHOST/PGPORT/PGUSER). No usa ningún servicio externo.
+set -euo pipefail
+DIR="$(cd "$(dirname "$0")" && pwd)"
+"$DIR/run-migrations.sh" kascai_test >/dev/null
+psql -X -q -d kascai_test -f "$DIR/billing.test.sql" 2>&1 | sed -n 's/^psql:[^ ]* WARNING:  //p; s/^WARNING:  //p; /ERROR/p'
+"$DIR/concurrency.test.sh" kascai_test

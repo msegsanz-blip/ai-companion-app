@@ -1,0 +1,24 @@
+# Bloqueos externos y decisiones pendientes
+
+## Bloqueos (necesitan una acción del usuario)
+| ID | Bloqueo | Qué hace falta | Bloquea |
+| --- | --- | --- | --- |
+| B-1 | No hay proyecto Supabase propio de Kascai | Crear proyecto en supabase.com (región UE), email OTP de 6 dígitos con plantilla `{{ .Token }}`, URLs de retorno de la Preview, variables `NEXT_PUBLIC_SUPABASE_URL`/`NEXT_PUBLIC_SUPABASE_ANON_KEY` en Vercel (solo Preview); para validar: permitir `<ref>.supabase.co` en esta sesión y la clave de servidor por el formulario seguro | AUTH-1, AUTH-3 (validación), AUTH-9, TRIAL-2 |
+| B-2 | Google OAuth | Cliente OAuth «Web» en Google Cloud con retorno `https://<ref>.supabase.co/auth/v1/callback`, configurado en Supabase | AUTH-10 |
+| B-3 | Apple Sign in | Cuenta Apple Developer Program (99 $/año), Services ID, clave `.p8`, Team ID, Key ID | AUTH-11 |
+| B-4 | Correo transaccional | SMTP propio (p. ej. Resend) con dominio verificado | EMAIL-1, OTP para usuarios reales |
+| B-5 | Pasarela de pagos | Elegir proveedor que admita expresamente la actividad; cuenta sandbox | SUB-2, PAY-2 (real) |
+| B-6 | Datos empresariales | Razón social, NIF, domicilio, contacto, DPO si aplica | LEG-1/2, facturación |
+| B-7 | Verificación de edad certificada | Elegir proveedor (contratación) | AGE-1 |
+| B-8 | Dominio comercial | Dominio y DNS | Producción, correo |
+| B-9 | Rama de lanzamiento en remoto | Autorizar el push de `claude/kascai-launch` (el clasificador de permisos bloqueó la creación remota combinada con una etiqueta) | Preview de esta rama |
+
+## Decisiones comerciales pendientes
+| ID | Decisión | Propuesta |
+| --- | --- | --- |
+| D-C1 | Coste de la nota de voz | 1 crédito hasta ~600 caracteres; 2 créditos por encima (ver `UNIT_ECONOMICS.md`) |
+| D-C2 | Retratos gratuitos al crear la pareja | Máximo 5 |
+| D-C3 | Mensajes de la prueba gratuita | 50 (valor configurado, ya mostrado en la landing anterior) |
+| D-C4 | Uso razonable del chat en Basic/Premium | Medir antes de fijar; propuesta inicial 300 mensajes/día |
+| D-P3 | «Crear otra pareja en su lugar» frente a «una sola pareja» | Sustituir por «Eliminar pareja» con confirmación |
+| D-P4 | Modo sin cuenta | Desactivarlo al tener registro; usarlo solo para importar |

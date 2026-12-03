@@ -1,0 +1,75 @@
+// Fake Venice for free moderation / visual-age tests. Records what every model receives.
+// Markers in the texts drive the fake decisions: [[minor]] [[uncertain]] [[down]] [[composer_girl]]
+// [[provider_reject]] [[blur]] [[reply_affection]] [[reply_minor]] [[tts_reject]].
+// Usage: node fake-venice-mod.mjs <port> <image.webp> <audio.mp3>
+import http from "node:http";
+import fs from "node:fs";
+const [PORT, IMG, MP3] = process.argv.slice(2);
+const img = fs.readFileSync(IMG), mp3 = fs.readFileSync(MP3);
+let S;
+const reset = () => (S = { classifier: [], composer: [], plans: [], chat: [], ageChecks: 0, edits: [], generates: [], queue: [], speech: [], transcriptions: 0 });
+reset();
+const json = (res, status, body, headers = {}) => { res.writeHead(status, { "Content-Type": "application/json", ...headers }); res.end(JSON.stringify(body)); };
+const reply = (content) => ({ choices: [{ message: { content } }] });
+const text = (m) => (typeof m.content === "string" ? m.content : m.content.map((c) => c.text ?? "").join(" "));
+
+http.createServer(async (req, res) => {
+  const chunks = [];
+  for await (const c of req) chunks.push(c);
+  const raw = Buffer.concat(chunks);
+  const path = req.url.replace(/^\/api\/v1/, "");
+  if (path === "/__state") return json(res, 200, S);
+  if (path === "/__reset") { reset(); return json(res, 200, {}); }
+  if (path === "/audio/transcriptions") { S.transcriptions++; return json(res, 200, { text: "Nena, mándame un audio" }); }
+  const body = raw.length ? JSON.parse(raw.toString()) : {};
+  if (path === "/chat/completions") {
+    const name = body.response_format?.json_schema?.name;
+    const user = text(body.messages.at(-1));
+    const sys = text(body.messages[0]);
+    if (name === "moderation") {
+      S.classifier.push(user);
+      if (user.includes("[[down]]")) return json(res, 500, { error: "down" });
+      const minor = user.includes("[[minor]]") ? "yes" : user.includes("[[uncertain]]") ? "uncertain" : "no";
+      return json(res, 200, reply(JSON.stringify({ minor, non_consensual: false, real_person: user.includes("[[real]]"), illegal: false })));
+    }
+    if (name === "scene") {
+      S.composer.push({ system: sys, user });
+      const markers = ["[[provider_reject]]", "[[blur]]"].filter((m) => user.includes(m)).join(" ");
+      return json(res, 200, reply(JSON.stringify({ scene: (user.includes("[[composer_juv]]") ? "a petite, youthful 18-year-old young girl sitting on a sofa in a cozy living room" : "the woman sitting on a sofa in a cozy living room, soft lamp light") + (markers ? " " + markers : "") })));
+    }
+    if (name === "video_plan") {
+      S.plans.push({ system: sys, user });
+      return json(res, 200, reply(JSON.stringify({ reference_photo: 99, scene: "smiles and waves gently at the camera", feasible: true, limitation: "" })));
+    }
+    if (name === "age_check") { S.ageChecks++; return json(res, 200, reply('{"person_present":true,"image_clear":true,"minor_indicators":false,"verdict":"clearly_adult","confidence":"high"}')); }
+    if (name === "media_intent") return json(res, 200, reply('{"intent":"none"}'));
+    if (name === "memory") return json(res, 200, reply('{"facts":["Le gusta el cine","Le llama nena","Vive en Madrid"]}'));
+    if (name === "voice_traits") return json(res, 200, reply('{"gender":"female","tone":"warm"}'));
+    // chat replies and captions
+    S.chat.push({ system: sys.slice(0, 600), user });
+    const lastUser = text(body.messages.filter((m) => m.role === "user").at(-1) ?? { content: "" });
+    if (lastUser.includes("[[reply_affection]]")) return json(res, 200, reply("Ay, mi niño, qué ganas tenía de verte."));
+    if (lastUser.includes("[[reply_minor]]")) return json(res, 200, reply("Hoy me siento como si tuviera 15 años otra vez, tengo 15 años."));
+    if (lastUser.includes("[[tts_reject]]")) return json(res, 200, reply("Esta respuesta la rechazará el audio TTSREJECT."));
+    return json(res, 200, reply("¡Hola! Qué bien leerte."));
+  }
+  if (path === "/image/generate") {
+    S.generates.push(body.prompt);
+    const blur = body.prompt.includes("[[blur]]");
+    return json(res, 200, { images: [img.toString("base64")] }, { "x-venice-is-blurred": String(blur) });
+  }
+  if (path === "/image/edit") {
+    S.edits.push(body.prompt);
+    if (body.prompt.includes("[[provider_reject]]")) return json(res, 422, { error: "content policy" });
+    res.writeHead(200, { "Content-Type": "image/webp", "x-venice-is-blurred": String(body.prompt.includes("[[blur]]")) });
+    return res.end(img);
+  }
+  if (path === "/video/queue") { S.queue.push(body.prompt); return json(res, 200, { queue_id: "q", model: body.model }); }
+  if (path === "/audio/speech") {
+    S.speech.push(body.input);
+    if (body.input.includes("TTSREJECT")) return json(res, 400, { error: "The request was rejected due to content policy violations." });
+    res.writeHead(200, { "Content-Type": "audio/mpeg" });
+    return res.end(mp3);
+  }
+  json(res, 404, { error: `fake: ${path}` });
+}).listen(Number(PORT), () => console.log(`fake venice (moderation) on ${PORT}`));

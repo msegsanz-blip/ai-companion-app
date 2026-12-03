@@ -41,10 +41,9 @@ export async function getSession(): Promise<Session> {
       503,
     );
   }
-  await supabase
-    .from("profiles")
-    .update({ age_verified_at: new Date().toISOString(), age_verification_method: "self_declaration", accepted_terms_at: new Date().toISOString() })
-    .eq("id", signIn.user.id);
+  // El perfil no se puede modificar desde el cliente (RLS, migración 0007): la verificación de edad se
+  // registra con una función controlada que solo actúa sobre el propio usuario.
+  await supabase.rpc("record_age_verification", { p_method: "self_declaration" });
   return { supabase, userId: signIn.user.id };
 }
 

@@ -1,0 +1,13 @@
+# Decisiones
+
+| Fecha | Decisión | Motivo |
+| --- | --- | --- |
+| 2026-12-03 | De ECC se incorporan solo `verification-loop`, `tdd-workflow`, `security-review` y `eval-harness` (copias sin scripts) | Valor directo; sin hooks ni procesos en segundo plano. `continuous-learning-v2` descartada por ejecutar scripts en cada herramienta; `backend/frontend-patterns` por genéricas; `multi-workflow` no existe en la versión 2.2.3 |
+| 2026-12-03 | Skills de Kascai consolidadas en 4 (`kascai-launch`, `-architecture`, `-business`, `-trust`) y agentes en 4 | Evitar duplicidades y consumo de contexto (permitido por el documento) |
+| 2026-12-03 | Toda la lógica de dinero y prestaciones en funciones SQL `security definer` ejecutables solo por `service_role` | Atomicidad, bloqueo por usuario (`FOR UPDATE`), idempotencia; el navegador no puede manipular saldos |
+| 2026-12-03 | Reserva → confirmación → liberación para cada generación | No cobrar lo no entregado; devolver automáticamente si falla |
+| 2026-12-03 | Prueba gratuita por cuenta en `trial_state` (no por pareja ni dispositivo) | Requisito: no reiniciar al crear otra pareja o cambiar de dispositivo |
+| 2026-12-03 | Planes y packs se crean inactivos; vídeos de 10/15 s inactivos | Precios pendientes de aprobación; el proveedor actual genera 5 s |
+| 2026-12-03 | El perfil deja de ser editable desde el navegador; la edad se registra con `record_age_verification` | Impedir autodesbloqueo de baneos o de la verificación de edad |
+| 2026-12-03 | Pruebas de base de datos sobre PostgreSQL 16 local con una imitación mínima de Supabase | Verificación real sin servicios externos ni coste; no sustituye la validación en Supabase real |
+| 2026-12-03 | Landing: «Prueba gratuita / Basic / Premium» + Kascai Credits, con «precios provisionales» | Coherencia con el modelo y sin publicidad engañosa |

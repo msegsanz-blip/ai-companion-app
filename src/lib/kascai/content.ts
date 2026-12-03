@@ -63,34 +63,39 @@ export type Plan = {
   highlight?: boolean;
 };
 
+/**
+ * Planes mostrados en la landing. Propuesta comercial inicial del documento de lanzamiento, pendiente de
+ * aprobación definitiva: la fuente de verdad es la base de datos (tablas plans, credit_packs y
+ * content_prices, migración 0008). Mientras no haya pasarela de pagos, solo se puede empezar gratis.
+ */
 export const PLANS: Plan[] = [
   {
     id: "gratis",
-    name: "Gratis",
+    name: "Prueba gratuita",
     price: "0 €",
     period: "para empezar",
     tagline: "Conócela sin compromiso.",
     features: [
       { label: "Tu pareja con retrato y voz", included: true },
-      { label: "50 mensajes de prueba", included: true },
-      { label: "3 fotos", included: true },
-      { label: "Escuchar sus notas de voz", included: true },
-      { label: "Vídeos", included: false },
+      { label: "Chat de prueba", included: true },
+      { label: "Tu primera foto en el chat, gratis", included: true },
+      { label: "Más fotos: vista previa difuminada que desbloqueas con créditos", included: true },
+      { label: "Notas de voz y vídeos con créditos", included: true },
     ],
   },
   {
-    id: "plus",
-    name: "Plus",
+    id: "basic",
+    name: "Basic",
     price: "9,99 €",
     period: "al mes",
     tagline: "Para hablar a diario.",
     highlight: true,
     features: [
-      { label: "Mensajes sin límite (uso razonable)", included: true },
-      { label: "60 fotos al mes", included: true },
-      { label: "30 min de notas de voz al mes", included: true },
-      { label: "5 vídeos al mes", included: true },
-      { label: "Memoria a largo plazo", included: true },
+      { label: "Chat con uso razonable", included: true },
+      { label: "Memoria completa de vuestras conversaciones", included: true },
+      { label: "30 fotos al mes", included: true },
+      { label: "Notas de voz y vídeos con créditos", included: true },
+      { label: "Cancelas cuando quieras desde tu perfil", included: true },
     ],
   },
   {
@@ -100,13 +105,25 @@ export const PLANS: Plan[] = [
     period: "al mes",
     tagline: "Todo, con más margen.",
     features: [
-      { label: "Todo lo de Plus", included: true },
-      { label: "200 fotos al mes", included: true },
-      { label: "2 h de notas de voz al mes", included: true },
-      { label: "20 vídeos al mes", included: true },
-      { label: "Prioridad en la generación", included: true },
+      { label: "Chat con uso razonable", included: true },
+      { label: "Memoria completa de vuestras conversaciones", included: true },
+      { label: "60 fotos al mes", included: true },
+      { label: "30 notas de voz al mes", included: true },
+      { label: "5 vídeos de 5 segundos al mes", included: true },
     ],
   },
+];
+
+/** Kascai Credits: packs y tarifas iniciales (configurables en la base de datos). */
+export const CREDIT_PACKS = [
+  { price: "10 €", credits: 50 },
+  { price: "20 €", credits: 110 },
+  { price: "50 €", credits: 300 },
+];
+export const CREDIT_PRICES = [
+  { label: "Foto", credits: 1 },
+  { label: "Nota de voz", credits: 1 },
+  { label: "Vídeo de 5 s", credits: 5 },
 ];
 
 export const FAQ = [

@@ -1,0 +1,33 @@
+// Regression: create an 18-year-old partner in the UI (fake Venice), start chatting, check age shown and stored.
+const { chromium, devices } = require('playwright');
+const FAKE = 'http://127.0.0.1:3903/api/v1';
+(async () => {
+  await fetch(`${FAKE}/__reset`);
+  const b = await chromium.launch();
+  const p = await (await b.newContext({ ...devices['Pixel 7'] })).newPage();
+  const errs = [];
+  p.on('pageerror', (e) => errs.push(e.message));
+  await p.goto('http://localhost:3100/crear');
+  await p.fill('input[type=date]', '1990-05-01');
+  for (const c of await p.$$('input[type=checkbox]')) await c.check();
+  await p.click('button[type=submit]');
+  await p.waitForSelector('text=¿Cómo es?');
+  await p.fill('input[placeholder="Ej. Nora"]', 'Lucy');
+  await p.selectOption('select', '18');
+  await p.fill('textarea', 'Mujer morena, pelo ondulado, ojos verdes, sonrisa de niña traviesa');
+  await p.click('text=Generar retrato');
+  await p.waitForSelector('text=Regenerar retrato', { timeout: 20000 });
+  const st = await (await fetch(`${FAKE}/__state`)).json();
+  console.log('portrait prompt uses visual age 25:', /looks 25 years old/.test(st.generates[0]), '| classifier real age 18:', /CHARACTER_DECLARED_AGE: 18\b/.test(st.classifier[0]), '| ambiguous "niña" sent for context check:', /FLAGGED_EXPRESSIONS/.test(st.classifier[0]));
+  await p.click('text=Confirmar y hablar con Lucy');
+  await p.waitForSelector('textarea[aria-label^="Mensaje para"]', { timeout: 15000 });
+  const stored = await p.evaluate(() => new Promise((res) => { const r = indexedDB.open('alma', 1); r.onsuccess = () => { const g = r.result.transaction('kv').objectStore('kv').get('character'); g.onsuccess = () => res({ age: g.result.age, voiceId: g.result.voiceId }); }; }));
+  console.log('stored character keeps real age:', JSON.stringify(stored), '| header shows:', (await p.locator('main:visible').innerText()).match(/Lucy · \d+ años/)?.[0]);
+  await p.fill('textarea', 'Nena, ¿qué tal el día?');
+  await p.click('[aria-label="Enviar"]');
+  await p.waitForFunction(() => /en línea/.test(document.querySelector('header')?.innerText ?? ''), null, { timeout: 20000 });
+  const bubbles = await p.locator('main:visible p.whitespace-pre-wrap').allTextContents();
+  console.log('chat with "Nena…" works (not blocked):', bubbles.length >= 2, '| alerts:', await p.locator('footer [role=alert]').count());
+  console.log('errors', errs);
+  await b.close();
+})();

@@ -3,7 +3,7 @@ import { KascaiLogo } from "@/components/kascai/brand";
 import { ChatPreview } from "@/components/kascai/chat-preview";
 import { Icon } from "@/components/kascai/icons";
 import { ButtonLink, Pill, SectionHeading } from "@/components/kascai/ui";
-import { FAQ, FEATURES, PLANS, STEPS } from "@/lib/kascai/content";
+import { CREDIT_PACKS, CREDIT_PRICES, FAQ, FEATURES, PLANS, STEPS } from "@/lib/kascai/content";
 
 const NAV = [
   { href: "#como-funciona", label: "Cómo funciona" },
@@ -109,7 +109,7 @@ export default function Landing() {
         {/* Planes (visual, sin pasarela de pago) */}
         <section id="planes" className="scroll-mt-24 border-y border-line/70 bg-cream-2/50 py-20 md:py-28">
           <div className="mx-auto max-w-6xl px-5">
-            <SectionHeading eyebrow="Planes" title="Empieza gratis y sube cuando quieras" intro="Precios orientativos: los pagos todavía no están disponibles." />
+            <SectionHeading eyebrow="Planes" title="Empieza gratis y sube cuando quieras" intro="Precios provisionales: los pagos todavía no están disponibles." />
             <div className="mt-14 grid gap-5 lg:grid-cols-3">
               {PLANS.map((p) => (
                 <article
@@ -144,6 +144,21 @@ export default function Landing() {
                   )}
                 </article>
               ))}
+            </div>
+            <div className="mt-8 rounded-[1.75rem] border border-line bg-paper p-7">
+              <h3 className="font-display text-xl font-bold">Kascai Credits</h3>
+              <p className="mt-2 max-w-2xl text-[15px] text-ink-soft">
+                Con o sin suscripción, puedes comprar créditos para fotos, notas de voz y vídeos. No caducan, siempre ves el
+                coste antes de usarlos y, si una generación falla, no se descuentan.
+              </p>
+              <div className="mt-5 flex flex-wrap gap-3 text-[15px]">
+                {CREDIT_PACKS.map((c) => (
+                  <span key={c.price} className="rounded-full border border-line bg-cream px-4 py-2">
+                    <strong>{c.price}</strong> · {c.credits} créditos
+                  </span>
+                ))}
+              </div>
+              <p className="mt-4 text-sm text-ink-soft">{CREDIT_PRICES.map((c) => `${c.label}: ${c.credits} ${c.credits === 1 ? "crédito" : "créditos"}`).join(" · ")}</p>
             </div>
           </div>
         </section>

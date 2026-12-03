@@ -6,7 +6,9 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "node --no-warnings --experimental-strip-types --test \"tests/unit/*.test.ts\"",
+    "test:db": "tests/db/run-tests.sh"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
