@@ -8,12 +8,12 @@ Una tarea solo es `done` si sus criterios de aceptación están comprobados por 
 | --- | --- | --- | --- |
 | AUTH-1 | Proyecto Supabase propio de Kascai + variables en Vercel Preview | URL y clave pública en Preview; host permitido para pruebas | blocked (B-1) |
 | AUTH-2 | Migración 0007: perfiles con correo/proveedores, edad ligada a la cuenta, consentimientos, perfil no editable desde el navegador, una conversación por pareja, audio en el bucket | Pruebas DB «Cuentas» | **done** |
-| AUTH-3 | Pantalla única `/acceder`: correo con OTP de 6 dígitos (reenvío con espera, errores, caducidad), Google, Apple oculto; ruta `/auth/callback`; sesión renovada en `proxy.ts` | E2E contra Supabase real (OTP generado por API de administración) | todo (código) / blocked (validación: B-1) |
+| AUTH-3 | Pantalla única `/acceder`: correo con OTP de 6 dígitos (reenvío con espera, errores, caducidad), Google, Apple oculto; ruta `/auth/callback`; sesión renovada en `proxy.ts` | E2E contra Supabase real (OTP generado por API de administración) | **done (simulado)**: `tests/e2e/auth-e2e.js` 23/23 con Supabase simulado; validación real pendiente (B-1) |
 | AUTH-4 | Escrituras de pareja/mensajes/memoria desde el servidor (service role) y RLS solo de lectura para el cliente | Prueba DB: el navegador no puede insertar mensajes ni cambiar la edad de su pareja | doing: migración 0009 y código hechos; RLS verificado (`accounts.test.sql`); falta validar la app contra Supabase real (B-1) |
-| AUTH-5 | Tras el acceso: `/crear` sin pareja, `/chat` con pareja (decidido en servidor); una sola pareja | E2E | todo (decisión D-P3) |
+| AUTH-5 | Tras el acceso: `/crear` sin pareja, `/chat` con pareja (decidido en servidor); una sola pareja | E2E | **done (simulado)**: `/auth/continue`, 409 al crear una segunda, «Eliminar pareja» con confirmación |
 | AUTH-6 | Importar datos del modo local a la cuenta (vista previa, reanudable, sin duplicados, sin borrar lo local hasta confirmar) | E2E con IndexedDB simulado | todo |
-| AUTH-7 | Cerrar sesión (limpia cachés locales, conserva datos en Supabase) | E2E | todo |
-| AUTH-8 | Aceptación de términos con versión registrada | Prueba DB + E2E | todo |
+| AUTH-7 | Cerrar sesión (limpia cachés locales, conserva datos en Supabase) | E2E | **done (simulado)** |
+| AUTH-8 | Aceptación de términos con versión registrada | Prueba DB + E2E | **done (simulado)**: casilla obligatoria, `legal_acceptances` con versión `2026-12-borrador` |
 | AUTH-9 | Protección contra abuso de OTP y registros automatizados (límites de Supabase + captcha) | Configuración verificada | blocked (B-1) |
 | AUTH-10 | Google OAuth propio de Kascai | Inicio de sesión real en Preview | blocked (B-2) |
 | AUTH-11 | Apple Sign in (oculto hasta verificar) | Inicio de sesión real en Preview | blocked (B-3) |
@@ -24,7 +24,7 @@ Una tarea solo es `done` si sus criterios de aceptación están comprobados por 
 | TRIAL-1 | Modelo y funciones atómicas: 1 foto visible + N difuminadas por cuenta, límite configurable, idempotencia, liberación si falla | Pruebas DB «Prueba gratuita» | **done** |
 | TRIAL-2 | Integrar reserva/confirmación/liberación en las rutas de foto, vídeo y audio; `media_items`; vista difuminada generada en servidor; el original nunca llega sin derecho | E2E con Venice simulado + Supabase | todo (depende de AUTH-1/4) |
 | TRIAL-3 | UI de foto bloqueada en el chat: vista difuminada, coste, desbloquear, ver planes, comprar créditos | E2E | todo |
-| TRIAL-4 | Límite de chat de la prueba gratuita (configurable) | Prueba DB + E2E | todo |
+| TRIAL-4 | Límite de chat de la prueba gratuita (configurable) | Prueba DB + E2E | doing: 50 mensajes y uso razonable en DB (`billing_chat_message`, 0010, probado); falta conectarlo a la ruta del chat |
 
 ## P3 · Monedero y permisos de acceso
 | ID | Tarea | Criterios | Estado |
@@ -55,7 +55,7 @@ Una tarea solo es `done` si sus criterios de aceptación están comprobados por 
 | ID | Tarea | Criterios | Estado |
 | --- | --- | --- | --- |
 | LAND-1 | Planes de la landing alineados con el modelo (Prueba/Basic/Premium + créditos), sin afirmaciones de funciones no disponibles | Captura móvil | **done** |
-| LAND-2 | Acceso a registro e inicio de sesión, contacto/soporte, privacidad y seguridad en la landing | E2E | todo (tras AUTH-3) |
+| LAND-2 | Acceso a registro e inicio de sesión, contacto/soporte, privacidad y seguridad en la landing | E2E | doing: enlace «Entrar»; faltan contacto/soporte |
 | LEG-1 | Borradores de textos legales con campos `[PENDIENTE]` | Revisión por `kascai-compliance` | todo |
 | LEG-2 | Páginas legales publicadas (hoy «en preparación») | E2E | todo (tras LEG-1) |
 | MKT-1 | SEO técnico: metadatos, Open Graph, `sitemap.xml`, `robots.txt` | Build + validación | todo |
@@ -63,6 +63,6 @@ Una tarea solo es `done` si sus criterios de aceptación están comprobados por 
 | EMAIL-1 | Emails transaccionales con identidad de Kascai | Envío real | blocked (B-4) |
 | OPS-1 | Monitorización de errores, alertas de coste, copias de seguridad | Configuración verificada | todo |
 | QA-1 | Pruebas E2E autocontenidas (activos sintéticos) y CI | CI en verde | todo |
-| COST-1 | Límite de retratos al crear la pareja | Decisión del usuario | blocked (D-C2) |
-| COST-2 | Coste de la nota de voz por longitud | Decisión del usuario | blocked (D-C1) |
+| COST-1 | Límite de retratos al crear la pareja | Prueba DB | **done (DB)**: 5 por cuenta (`billing_portrait_attempt`, 0010); falta conectarlo a la ruta del retrato (TRIAL-2) |
+| COST-2 | Coste de la nota de voz por longitud | Prueba DB | **done (DB)**: `audio_long` = 2 créditos a partir de 600 caracteres; falta conectarlo a la ruta de voz |
 | AGE-1 | Verificación de edad con proveedor certificado (hoy autodeclaración) | Integración real | blocked (B-7) |

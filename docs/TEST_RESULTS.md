@@ -1,5 +1,16 @@
 # Resultados de pruebas
 
+## 2026-12-03 · sesión 2 (rama `claude/kascai-launch`)
+| Suite | Comando | Resultado | Tipo |
+| --- | --- | --- | --- |
+| Base de datos | `npm run test:db` | 69/69 (+10: retratos por cuenta, 50 mensajes, uso razonable, nota larga 2 créditos) | PostgreSQL 16 real |
+| Acceso | `node tests/e2e/auth-e2e.js` (app compilada con `NEXT_PUBLIC_SUPABASE_URL` del simulador) | 23/23 | **SIMULADO**: `tests/fakes/fake-supabase.mjs` |
+| Regresión modo local | `node tests/e2e/mod-e2e.mjs` | 67/67 | Venice simulado |
+| Unitarias, tipos, lint, build | `npm test`, `tsc`, `eslint`, `npm run build` | Correctos | — |
+
+Pendiente de validar contra Supabase real (B-1): envío real del correo con el código, caducidad real, límites reales de
+Supabase, Google real, vinculación de identidades real, RLS en Supabase.
+
 ## 2026-12-03 (rama `claude/kascai-launch`)
 | Suite | Comando | Resultado | Tipo |
 | --- | --- | --- | --- |

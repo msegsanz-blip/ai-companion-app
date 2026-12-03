@@ -21,8 +21,9 @@ create table if not exists public.app_settings (
 insert into public.app_settings (key, value, description) values
   ('trial.visible_photos', '1', 'Fotos del chat gratuitas y visibles por cuenta (prueba gratuita).'),
   ('trial.blurred_photos', '3', 'Fotos adicionales generadas y mostradas difuminadas por cuenta, en total.'),
-  ('trial.chat_messages', '50', 'Mensajes de chat de la prueba gratuita por cuenta (pendiente de aprobación).'),
-  ('portrait.max_generations', 'null', 'Retratos que se pueden generar al crear la pareja (null = sin límite; propuesta pendiente).')
+  ('trial.chat_messages', '50', 'Mensajes de chat de la prueba gratuita por cuenta (aprobado provisionalmente 2026-12-03).'),
+  ('portrait.max_generations', '5', 'Retratos que se pueden generar al crear la pareja, por cuenta (aprobado provisionalmente 2026-12-03).'),
+  ('audio.long_threshold_chars', '600', 'Caracteres a partir de los cuales una nota de voz es «larga» (tarifa audio_long).')
 on conflict (key) do nothing;
 
 create table if not exists public.plans (
@@ -56,12 +57,12 @@ on conflict (id) do nothing;
 
 -- Tarifas en créditos. Los vídeos de 10 y 15 s quedan inactivos hasta confirmar que el proveedor los ofrece.
 create table if not exists public.content_prices (
-  kind text primary key check (kind in ('photo', 'audio', 'video_5s', 'video_10s', 'video_15s')),
+  kind text primary key check (kind in ('photo', 'audio', 'audio_long', 'video_5s', 'video_10s', 'video_15s')),
   credits integer not null check (credits > 0),
   active boolean not null default true
 );
 insert into public.content_prices (kind, credits, active) values
-  ('photo', 1, true), ('audio', 1, true), ('video_5s', 5, true), ('video_10s', 10, false), ('video_15s', 15, false)
+  ('photo', 1, true), ('audio', 1, true), ('audio_long', 2, true), ('video_5s', 5, true), ('video_10s', 10, false), ('video_15s', 15, false)
 on conflict (kind) do nothing;
 
 /* ------------------------------------------------------------- Estado por usuario */
@@ -122,7 +123,7 @@ create index if not exists media_items_user on public.media_items (user_id, crea
 create table if not exists public.generation_holds (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references public.profiles (id) on delete cascade,
-  kind text not null check (kind in ('photo', 'audio', 'video_5s', 'video_10s', 'video_15s')),
+  kind text not null check (kind in ('photo', 'audio', 'audio_long', 'video_5s', 'video_10s', 'video_15s')),
   source text not null check (source in ('trial_visible', 'trial_blurred', 'plan', 'credits')),
   credits integer not null default 0 check (credits >= 0),
   period_start timestamptz,
@@ -262,7 +263,7 @@ declare
   price integer;
   allowance integer;
   v_used integer;
-  counter_kind text := case when p_kind like 'video%' then 'video' else p_kind end;
+  counter_kind text := case when p_kind like 'video%' then 'video' when p_kind like 'audio%' then 'audio' else p_kind end;
 begin
   if p_idempotency_key is null or char_length(p_idempotency_key) < 8 then raise exception 'invalid_idempotency_key'; end if;
   perform public.billing_ensure_user(p_user);
@@ -366,7 +367,7 @@ begin
   elsif h.source = 'plan' then
     update public.usage_counters
        set used = greatest(0, used - (case when h.kind like 'video%' then (select credits from public.content_prices where kind = h.kind) / 5 else 1 end))
-     where user_id = p_user and period_start = h.period_start and kind = (case when h.kind like 'video%' then 'video' else h.kind end);
+     where user_id = p_user and period_start = h.period_start and kind = (case when h.kind like 'video%' then 'video' when h.kind like 'audio%' then 'audio' else h.kind end);
   elsif h.source = 'trial_visible' then
     update public.trial_state set visible_photos_used = greatest(0, visible_photos_used - 1) where user_id = p_user;
   elsif h.source = 'trial_blurred' then

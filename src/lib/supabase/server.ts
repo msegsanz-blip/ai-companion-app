@@ -6,6 +6,8 @@ import { createServerClient } from "@supabase/ssr";
  * Modo Supabase: URL, clave pública y clave de servicio (las escrituras las hace el servidor, migración 0009).
  * Sin las tres, la app funciona en modo local.
  */
+export const SESSION_COOKIE_OPTIONS = { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax" as const, path: "/" };
+
 export function isSupabaseConfigured() {
   return Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY && process.env.SUPABASE_SERVICE_ROLE_KEY);
 }
@@ -17,6 +19,8 @@ export async function getSupabaseServerClient() {
   if (!url || !key) return null;
   const cookieStore = await cookies();
   return createServerClient(url, key, {
+    // La sesión solo se usa en el servidor: las cookies no son legibles desde JavaScript.
+    cookieOptions: SESSION_COOKIE_OPTIONS,
     cookies: {
       getAll: () => cookieStore.getAll(),
       setAll: (list) => {

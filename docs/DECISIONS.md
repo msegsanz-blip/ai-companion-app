@@ -10,4 +10,8 @@
 | 2026-12-03 | Planes y packs se crean inactivos; vídeos de 10/15 s inactivos | Precios pendientes de aprobación; el proveedor actual genera 5 s |
 | 2026-12-03 | El perfil deja de ser editable desde el navegador; la edad se registra con `record_age_verification` | Impedir autodesbloqueo de baneos o de la verificación de edad |
 | 2026-12-03 | Pruebas de base de datos sobre PostgreSQL 16 local con una imitación mínima de Supabase | Verificación real sin servicios externos ni coste; no sustituye la validación en Supabase real |
+| 2026-12-03 | Aprobado provisionalmente por el usuario: audios largos 2 créditos, 5 retratos, 50 mensajes de prueba, «Eliminar pareja», sin modo sin cuenta cuando funcione el acceso, límites de chat según costes reales | Decisiones D-C1, D-C2, D-C3, D-P3, D-P4 |
+| 2026-12-03 | Acceso 100 % en servidor (rutas propias + `@supabase/ssr`), cookies de sesión `httpOnly`, sin usuarios anónimos | Tokens fuera del alcance de JavaScript; límites y mensajes controlados; sin enumeración de cuentas |
+| 2026-12-03 | Google se activa con `AUTH_GOOGLE_ENABLED=true` y Apple con `AUTH_APPLE_ENABLED=true` solo tras verificar su configuración | No mostrar como funcional un proveedor no verificado |
+| 2026-12-03 | Límite de intentos propio en memoria además de los de Supabase | Defensa adicional; los límites efectivos entre instancias son los de Supabase |
 | 2026-12-03 | Landing: «Prueba gratuita / Basic / Premium» + Kascai Credits, con «precios provisionales» | Coherencia con el modelo y sin publicidad engañosa |

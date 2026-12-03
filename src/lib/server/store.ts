@@ -31,27 +31,18 @@ export class StoreError extends Error {
  */
 export type Session = { supabase: SupabaseClient; db: SupabaseClient; userId: string };
 
-/** Devuelve la sesión del usuario, creando un usuario anónimo si no existe. */
+/**
+ * Sesión del usuario autenticado (Supabase Auth: correo con código, Google; Apple cuando se active).
+ * Ya no se crean usuarios anónimos: sin sesión válida, la petición se rechaza y el cliente va a /acceder.
+ */
 export async function getSession(): Promise<Session> {
   const supabase = await getSupabaseServerClient();
   const db = getSupabaseAdminClient();
   if (!supabase || !db) throw new StoreError("Supabase no está configurado.", 500);
-
   // getUser valida el token con Supabase Auth (no se confía en la cookie sin verificar).
   const { data } = await supabase.auth.getUser();
-  if (data.user) return { supabase, db, userId: data.user.id };
-
-  const { data: signIn, error } = await supabase.auth.signInAnonymously();
-  if (error || !signIn.user) {
-    throw new StoreError(
-      `No se pudo iniciar la sesión en Supabase: ${error?.message ?? "sin usuario"}. ¿Están activados los inicios de sesión anónimos?`,
-      503,
-    );
-  }
-  // El perfil no se puede modificar desde el cliente (RLS, migración 0007): la verificación de edad se
-  // registra con una función controlada que solo actúa sobre el propio usuario.
-  await supabase.rpc("record_age_verification", { p_method: "self_declaration" });
-  return { supabase, db, userId: signIn.user.id };
+  if (!data.user) throw new StoreError("Inicia sesión para continuar.", 401);
+  return { supabase, db, userId: data.user.id };
 }
 
 const mediaUrl = (path: string) => `/api/media/${path}`;
@@ -184,8 +175,10 @@ export async function createCharacter(
   session: Session,
   input: { name: string; appearance: string; age: number; voiceId: string; portrait: { bytes: Uint8Array; mime: string } },
 ): Promise<CompanionState> {
-  // Sin catálogo: un único personaje activo por usuario. Se elimina el anterior.
-  await deleteAll(session);
+  // Una sola pareja por usuario: no se sustituye automáticamente. Para crear otra hay que eliminarla antes
+  // (con confirmación). La base de datos lo garantiza además con un índice único.
+  const { data: current } = await session.supabase.from("characters").select("id").eq("user_id", session.userId).limit(1);
+  if (current && current.length > 0) throw new StoreError("Ya tienes una pareja. Elimínala antes de crear otra.", 409);
 
   const characterId = crypto.randomUUID();
   const path = await uploadMedia(

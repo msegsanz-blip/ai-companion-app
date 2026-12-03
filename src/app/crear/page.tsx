@@ -31,6 +31,7 @@ export default function CreatePartnerPage() {
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [mode, setMode] = useState<"local" | "supabase" | null>(null);
   const [existing, setExisting] = useState<Existing | null>(null);
   const [checked, setChecked] = useState(false);
   const [replacing, setReplacing] = useState(false);
@@ -47,6 +48,7 @@ export default function CreatePartnerPage() {
       try {
         const res = await api<CompanionResponse>("/api/companion");
         const state = res.mode === "local" ? await localStore.load() : res.state;
+        if (!cancelled) setMode(res.mode);
         if (!cancelled && state) setExisting({ name: state.character.name, portraitUrl: state.character.portraitUrl });
       } catch {
         /* sin pareja previa */
@@ -108,6 +110,18 @@ export default function CreatePartnerPage() {
     }
   }
 
+  async function deleteExisting() {
+    if (!existing) return;
+    if (!window.confirm(`¿Eliminar a ${existing.name}? Se borrarán vuestra conversación, fotos, vídeos y notas de voz. No se puede deshacer.`)) return;
+    try {
+      if (mode === "local") await localStore.reset();
+      else await api("/api/companion", { method: "DELETE" });
+      setExisting(null);
+    } catch (e) {
+      setError(errorText(e, "No se pudo eliminar la pareja."));
+    }
+  }
+
   return (
     <div className="min-h-dvh bg-cream text-ink">
       <header className="border-b border-line/70 bg-cream/85 backdrop-blur-xl">
@@ -134,11 +148,11 @@ export default function CreatePartnerPage() {
               <Link href="/chat" className={`${btn.base} ${btn.brand} ${btn.size.lg}`}>
                 Seguir hablando con {existing.name}
               </Link>
-              <button type="button" onClick={() => setReplacing(true)} className={`${btn.base} ${btn.ghost} ${btn.size.md}`}>
-                Crear otra en su lugar
+              <button type="button" onClick={() => void deleteExisting()} className={`${btn.base} ${btn.ghost} ${btn.size.md}`}>
+                Eliminar pareja
               </button>
             </div>
-            <p className="mt-4 text-xs text-ink-soft">Si creas otra, sustituirá a {existing.name} y se borrará vuestra conversación.</p>
+            <p className="mt-4 text-xs text-ink-soft">Para crear otra pareja, primero tienes que eliminar a {existing.name} y vuestra conversación.</p>
           </section>
         )}
 

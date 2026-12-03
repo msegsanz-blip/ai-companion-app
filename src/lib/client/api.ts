@@ -27,6 +27,11 @@ export async function api<T>(path: string, init?: { method?: string; body?: unkn
   } catch {
     throw new ApiError("Sin conexión. Revisa tu red e inténtalo de nuevo.", 0);
   }
+  if (res.status === 401 && path.startsWith("/api/")) {
+    // Sesión caducada o cerrada: la cuenta es necesaria (la decisión la toma el servidor).
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+    window.location.href = "/acceder";
+  }
   if (res.status === 403 && path.startsWith("/api/")) {
     const data = await res.clone().json().catch(() => ({}));
     // Recarga completa a propósito: la puerta de edad la aplica el proxy en el servidor.

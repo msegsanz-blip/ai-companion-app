@@ -350,15 +350,24 @@ export default function ChatPage() {
     return list.map((m) => (m.id === audio.messageId ? { ...m, audioUrl } : m));
   }
 
-  async function replacePartner() {
-    if (!confirm(`¿Crear otra pareja en su lugar? Se borrarán ${character!.name} y vuestra conversación.`)) return;
+  async function deletePartner() {
+    if (!confirm(`¿Eliminar a ${character!.name}? Se borrarán vuestra conversación, fotos, vídeos y notas de voz. No se puede deshacer.`)) return;
     try {
       if (mode === "local") await localStore.reset();
       else await api("/api/companion", { method: "DELETE" });
       router.push("/crear");
     } catch (e) {
-      flash(e instanceof ApiError ? e.message : "No se pudo borrar la pareja.");
+      flash(errorText(e, "No se pudo eliminar la pareja."));
     }
+  }
+
+  /** Cierra la sesión: la pareja y las conversaciones se conservan en la cuenta. */
+  async function logout() {
+    await fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
+    setMessages([]);
+    setMemory([]);
+    sessionStorage.clear();
+    window.location.replace("/");
   }
 
   const status =
@@ -425,9 +434,16 @@ export default function ChatPage() {
                 <p className="mt-2 text-ink-soft">Aún nada. Irá guardando lo importante que le cuentes.</p>
               )}
             </div>
-            <button type="button" onClick={replacePartner} className="mt-4 text-sm font-semibold text-brand-deep underline underline-offset-2">
-              Crear otra pareja en su lugar
-            </button>
+            <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
+              <button type="button" onClick={deletePartner} className="font-semibold text-brand-deep underline underline-offset-2">
+                Eliminar pareja
+              </button>
+              {mode === "supabase" && (
+                <button type="button" onClick={() => void logout()} className="text-ink-soft underline underline-offset-2 hover:text-ink">
+                  Cerrar sesión
+                </button>
+              )}
+            </div>
           </section>
         )}
       </header>

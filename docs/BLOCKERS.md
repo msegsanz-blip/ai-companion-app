@@ -12,7 +12,10 @@
 | B-7 | Verificación de edad certificada | Elegir proveedor (contratación) | AGE-1 |
 | B-8 | Dominio comercial | Dominio y DNS | Producción, correo |
 
-## Decisiones comerciales pendientes
+Al resolver B-1, añade también en Vercel (Preview): `AUTH_GOOGLE_ENABLED=true` solo cuando Google esté configurado y
+probado. Supabase → Authentication → URL Configuration: Site URL de la Preview y Redirect URL `<preview>/auth/callback`.
+
+## Decisiones comerciales (aprobadas provisionalmente el 2026-12-03; ver DECISIONS.md)
 | ID | Decisión | Propuesta |
 | --- | --- | --- |
 | D-C1 | Coste de la nota de voz | 1 crédito hasta ~600 caracteres; 2 créditos por encima (ver `UNIT_ECONOMICS.md`) |

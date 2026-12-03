@@ -25,7 +25,10 @@ export default function Landing() {
               </a>
             ))}
           </nav>
-          <ButtonLink href="/crear" variant="primary" className="ml-auto md:ml-0">
+          <a href="/acceder" className="ml-auto text-[15px] font-medium text-ink-soft transition hover:text-ink md:ml-0">
+            Entrar
+          </a>
+          <ButtonLink href="/crear" variant="primary">
             Crear mi pareja
           </ButtonLink>
         </div>

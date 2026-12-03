@@ -1,0 +1,27 @@
+import "server-only";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { LEGAL_VERSION } from "./config";
+
+/**
+ * Tareas tras un acceso correcto, con la sesión del propio usuario (RLS):
+ * - registra la verificación de edad ya superada (la exige el proxy antes de /acceder);
+ * - registra la aceptación de los textos legales con su versión (si la aceptó en este acceso);
+ * - decide el destino: /crear si aún no tiene pareja, /chat si ya la tiene.
+ * Nunca registra el correo, el código ni los tokens.
+ */
+export async function afterLogin(supabase: SupabaseClient, userId: string, opts: { acceptedTerms: boolean }): Promise<"/crear" | "/chat"> {
+  await supabase.rpc("record_age_verification", { p_method: "self_declaration" });
+  if (opts.acceptedTerms) {
+    await supabase
+      .from("legal_acceptances")
+      .upsert(
+        ["terms", "privacy", "adult_policy"].map((document) => ({ user_id: userId, document, version: LEGAL_VERSION })),
+        { onConflict: "user_id,document,version", ignoreDuplicates: true },
+      );
+  }
+  const { data } = await supabase.from("characters").select("id").eq("user_id", userId).limit(1);
+  return data && data.length > 0 ? "/chat" : "/crear";
+}
+
+/** Cookie temporal que recuerda que el usuario aceptó los términos antes de ir a Google (10 minutos). */
+export const TERMS_COOKIE = "kascai_terms";
