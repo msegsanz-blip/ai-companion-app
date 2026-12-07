@@ -25,7 +25,7 @@ import { badRequest, decodeAudioDataUrl, decodeImageDataUrl, errorResponse, read
 import { assertWithinLimit, recordUsage } from "@/lib/server/usage";
 import { logVoice, SPOKEN_REPLY_FAILED, SPOKEN_REPLY_RULE, synthesizeReply, type SpokenReply } from "@/lib/voice/server";
 import { wantsSpokenReply } from "@/lib/voice/intent";
-import { insertMessages, messageAudioPath, saveMediaForCharacter, saveMemory, uploadMedia, type Session } from "@/lib/server/store";
+import { insertMessages, messageAudioPath, replayMessage, saveMediaForCharacter, saveMemory, uploadMedia, type Session } from "@/lib/server/store";
 import { chatMessage, chatRefund } from "@/lib/server/billing";
 import type { ChatMessage, ModerationResult } from "@/lib/types";
 
@@ -52,6 +52,13 @@ export async function POST(request: Request) {
   let chatCounted: Session | null = null;
   try {
     const ctx = await resolveChatContext(body);
+
+    // Reintento tras un corte de red: si este mensaje ya se guardó, se devuelve lo guardado (mensaje y respuesta)
+    // sin volver a generar ni a contarlo en la prueba gratuita o en el uso diario.
+    if (ctx.mode === "supabase" && ctx.session && ctx.conversation && isUuid(body?.message?.id)) {
+      const replay = await replayMessage(ctx.session, ctx.conversation.id, body!.message!.id!);
+      if (replay) return NextResponse.json({ messages: replay, replay: true });
+    }
 
     if (audio) {
       await assertWithinLimit("voice_asr");

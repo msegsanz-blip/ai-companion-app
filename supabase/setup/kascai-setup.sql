@@ -1,0 +1,890 @@
+-- Kascai: configuración completa de la base de datos (13 migraciones: 0001-0013).
+-- GENERADO por scripts/build-supabase-setup.mjs a partir de supabase/migrations/. No editar a mano.
+-- Una sola transacción: si algo falla, no se aplica nada. No borra datos.
+begin;
+create schema if not exists supabase_migrations;
+create table if not exists supabase_migrations.schema_migrations (version text primary key, statements text[], name text);
+do $guard$ begin
+  if exists (select 1 from supabase_migrations.schema_migrations where version in ('0001', '0002', '0003', '0004', '0005', '0006', '0007', '0008', '0009', '0010', '0011', '0012', '0013')) then
+    raise exception 'Kascai: estas migraciones ya están aplicadas en este proyecto; no se vuelven a ejecutar.';
+  end if;
+end $guard$;
+
+-- ===================================================================== 0001_init.sql
+-- Esquema inicial: usuarios (perfiles), personajes, conversaciones, mensajes y memoria.
+-- Ejecutar en Supabase: SQL Editor → pegar y ejecutar, o `supabase db push`.
+
+create extension if not exists "pgcrypto";
+
+-- Perfil 1:1 con auth.users
+create table public.profiles (
+  id uuid primary key references auth.users (id) on delete cascade,
+  display_name text,
+  birthdate date,
+  age_verified_at timestamptz,
+  age_verification_method text check (age_verification_method in ('self_declaration', 'provider')),
+  accepted_terms_at timestamptz,
+  is_banned boolean not null default false,
+  created_at timestamptz not null default now(),
+  constraint adult_only check (birthdate is null or birthdate <= (current_date - interval '18 years'))
+);
+
+create table public.characters (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  name text not null check (char_length(name) between 1 and 40),
+  appearance text not null check (char_length(appearance) between 10 and 600),
+  portrait_url text,
+  portrait_seed bigint,
+  created_at timestamptz not null default now()
+);
+create index on public.characters (user_id);
+
+create table public.conversations (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  character_id uuid not null references public.characters (id) on delete cascade,
+  summary text,                       -- resumen acumulado para memoria a largo plazo
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index on public.conversations (user_id, character_id);
+
+create table public.messages (
+  id uuid primary key default gen_random_uuid(),
+  conversation_id uuid not null references public.conversations (id) on delete cascade,
+  role text not null check (role in ('user', 'assistant')),
+  kind text not null default 'text' check (kind in ('text', 'image', 'video')),
+  content text not null,
+  media_url text,
+  created_at timestamptz not null default now()
+);
+create index on public.messages (conversation_id, created_at);
+
+create table public.memories (
+  id uuid primary key default gen_random_uuid(),
+  conversation_id uuid not null references public.conversations (id) on delete cascade,
+  fact text not null,
+  created_at timestamptz not null default now(),
+  unique (conversation_id, fact)
+);
+
+-- Registro de solicitudes bloqueadas por moderación (auditoría y detección de abuso)
+create table public.moderation_events (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid references public.profiles (id) on delete set null,
+  category text not null check (category in ('minors', 'non_consent', 'real_person', 'illegal')),
+  source text not null check (source in ('appearance', 'chat', 'image', 'video', 'model_output')),
+  excerpt text,
+  created_at timestamptz not null default now()
+);
+
+-- Row Level Security: cada usuario solo ve sus datos
+alter table public.profiles enable row level security;
+alter table public.characters enable row level security;
+alter table public.conversations enable row level security;
+alter table public.messages enable row level security;
+alter table public.memories enable row level security;
+alter table public.moderation_events enable row level security;
+
+create policy "own profile" on public.profiles
+  for all using (auth.uid() = id) with check (auth.uid() = id);
+
+create policy "own characters" on public.characters
+  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+create policy "own conversations" on public.conversations
+  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+create policy "own messages" on public.messages
+  for all using (exists (select 1 from public.conversations c where c.id = conversation_id and c.user_id = auth.uid()))
+  with check (exists (select 1 from public.conversations c where c.id = conversation_id and c.user_id = auth.uid()));
+
+create policy "own memories" on public.memories
+  for all using (exists (select 1 from public.conversations c where c.id = conversation_id and c.user_id = auth.uid()))
+  with check (exists (select 1 from public.conversations c where c.id = conversation_id and c.user_id = auth.uid()));
+
+-- moderation_events: solo escritura desde el servidor (service role); sin políticas para clientes.
+
+-- Crear perfil automáticamente al registrarse
+create or replace function public.handle_new_user() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  insert into public.profiles (id) values (new.id);
+  return new;
+end $$;
+
+create trigger on_auth_user_created
+  after insert on auth.users
+  for each row execute function public.handle_new_user();
+insert into supabase_migrations.schema_migrations (version, name) values ('0001', 'init');
+
+-- ===================================================================== 0002_venice_media.sql
+-- Persistencia real para la integración con Venice: imágenes/vídeos en Storage,
+-- estado de vídeos en cola y memoria a largo plazo.
+-- Requisitos en el panel de Supabase: Authentication → Sign In / Providers →
+-- activar "Allow anonymous sign-ins".
+
+alter table public.characters
+  drop column if exists portrait_url,
+  drop column if exists portrait_seed,
+  add column portrait_path text not null default '';
+
+alter table public.conversations
+  add column if not exists memory jsonb not null default '[]'::jsonb;
+
+alter table public.messages
+  drop column if exists media_url,
+  add column media_path text,
+  add column status text not null default 'ready' check (status in ('ready', 'pending', 'failed')),
+  add column job text;
+
+-- Bucket privado para retratos, fotos y vídeos (máx. 50 MB por archivo)
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('media', 'media', false, 52428800, array['image/webp', 'image/png', 'image/jpeg', 'video/mp4'])
+on conflict (id) do nothing;
+
+-- Cada usuario solo accede a su carpeta: media/<user_id>/...
+create policy "media: read own" on storage.objects
+  for select to authenticated
+  using (bucket_id = 'media' and (storage.foldername(name))[1] = auth.uid()::text);
+
+create policy "media: insert own" on storage.objects
+  for insert to authenticated
+  with check (bucket_id = 'media' and (storage.foldername(name))[1] = auth.uid()::text);
+
+create policy "media: delete own" on storage.objects
+  for delete to authenticated
+  using (bucket_id = 'media' and (storage.foldername(name))[1] = auth.uid()::text);
+
+-- Registro de bloqueos: permitir que el propio usuario inserte sus eventos
+create policy "insert own moderation events" on public.moderation_events
+  for insert to authenticated
+  with check (user_id = auth.uid());
+insert into supabase_migrations.schema_migrations (version, name) values ('0002', 'venice_media');
+
+-- ===================================================================== 0003_media_scene_notice.sql
+-- Escena realmente generada de cada foto/vídeo (para peticiones encadenadas como
+-- «ahora de perfil») y metadatos de los avisos de fallo (fase y referencia).
+alter table public.messages
+  add column if not exists scene text,
+  add column if not exists notice jsonb;
+insert into supabase_migrations.schema_migrations (version, name) values ('0003', 'media_scene_notice');
+
+-- ===================================================================== 0004_voice_one_partner.sql
+-- Kascai: voz asignada a cada pareja y una única pareja por usuario.
+alter table public.characters
+  add column if not exists voice_id text;
+
+-- Una sola pareja por usuario (la app sustituye la anterior al crear una nueva).
+create unique index if not exists characters_one_per_user on public.characters (user_id);
+insert into supabase_migrations.schema_migrations (version, name) values ('0004', 'voice_one_partner');
+
+-- ===================================================================== 0005_character_age.sql
+-- Kascai: edad elegida al crear la pareja (18-80), atributo independiente del personaje.
+alter table public.characters
+  add column if not exists age smallint check (age between 18 and 80);
+insert into supabase_migrations.schema_migrations (version, name) values ('0005', 'character_age');
+
+-- ===================================================================== 0006_audio_messages.sql
+-- Kascai: preparación de notas de voz (mensajes de tipo audio). Sin efecto hasta
+-- que se configure un proveedor de audio (VOICE_PROVIDER).
+alter table public.messages drop constraint if exists messages_kind_check;
+alter table public.messages
+  add constraint messages_kind_check check (kind in ('text', 'image', 'video', 'audio'));
+insert into supabase_migrations.schema_migrations (version, name) values ('0006', 'audio_messages');
+
+-- ===================================================================== 0007_accounts.sql
+-- Kascai: cuentas reales (Supabase Auth), consentimientos y endurecimiento de permisos.
+-- No destructiva: añade columnas, tablas, índices y políticas; no borra datos.
+
+-- 1. Perfil: correo y proveedores vinculados (sincronizados desde auth.users) y versión de textos aceptados.
+alter table public.profiles
+  add column if not exists email text,
+  add column if not exists auth_providers text[] not null default '{}',
+  add column if not exists terms_version text,
+  add column if not exists privacy_version text;
+
+create or replace function public.handle_new_user() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  insert into public.profiles (id, email, auth_providers)
+  values (
+    new.id,
+    new.email,
+    coalesce(array(select jsonb_array_elements_text(coalesce(new.raw_app_meta_data -> 'providers', '[]'::jsonb))), '{}')
+  )
+  on conflict (id) do update set email = excluded.email, auth_providers = excluded.auth_providers;
+  return new;
+end $$;
+
+-- Al vincular Google/Apple/correo a la misma cuenta, Supabase actualiza raw_app_meta_data.providers.
+drop trigger if exists on_auth_user_updated on auth.users;
+create trigger on_auth_user_updated
+  after update of email, raw_app_meta_data on auth.users
+  for each row execute function public.handle_new_user();
+
+-- 2. El usuario puede LEER su perfil, pero no modificar campos sensibles (baneo, edad, proveedores)
+--    desde el navegador. Los cambios pasan por funciones controladas o por el servidor.
+drop policy if exists "own profile" on public.profiles;
+create policy "read own profile" on public.profiles for select to authenticated using (auth.uid() = id);
+
+-- Verificación de edad ligada a la cuenta (la registra el propio usuario autenticado; método controlado).
+create or replace function public.record_age_verification(p_method text default 'self_declaration')
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null then raise exception 'not_authenticated'; end if;
+  if p_method not in ('self_declaration') then raise exception 'invalid_method'; end if;
+  update public.profiles
+     set age_verified_at = coalesce(age_verified_at, now()),
+         age_verification_method = coalesce(age_verification_method, p_method)
+   where id = auth.uid();
+end $$;
+revoke execute on function public.record_age_verification(text) from public, anon;
+grant execute on function public.record_age_verification(text) to authenticated;
+
+-- 3. Aceptación de textos legales con versión (sin IP ni datos innecesarios).
+create table if not exists public.legal_acceptances (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  document text not null check (document in ('terms', 'privacy', 'cookies', 'adult_policy', 'contract', 'credits')),
+  version text not null check (char_length(version) between 1 and 40),
+  accepted_at timestamptz not null default now(),
+  unique (user_id, document, version)
+);
+alter table public.legal_acceptances enable row level security;
+drop policy if exists "read own acceptances" on public.legal_acceptances;
+create policy "read own acceptances" on public.legal_acceptances for select to authenticated using (user_id = auth.uid());
+drop policy if exists "insert own acceptances" on public.legal_acceptances;
+create policy "insert own acceptances" on public.legal_acceptances for insert to authenticated with check (user_id = auth.uid());
+
+-- 4. Una conversación por pareja (evita duplicados por reintentos o condiciones de carrera).
+create unique index if not exists conversations_one_per_character on public.conversations (character_id);
+
+-- 5. Notas de voz en el bucket privado (antes solo admitía imágenes y vídeo).
+update storage.buckets
+   set allowed_mime_types = array['image/webp', 'image/png', 'image/jpeg', 'video/mp4',
+                                  'audio/webm', 'audio/mp4', 'audio/mpeg', 'audio/ogg', 'audio/wav']
+ where id = 'media';
+insert into supabase_migrations.schema_migrations (version, name) values ('0007', 'accounts');
+
+-- ===================================================================== 0008_billing.sql
+-- Kascai: prueba gratuita, planes Basic/Premium, Kascai Credits, monedero auditable y desbloqueo de contenido.
+--
+-- Principios:
+-- - Toda la configuración comercial (precios, packs, tarifas, límites) está en tablas, no en el código.
+--   Los valores iniciales son la PROPUESTA del documento de lanzamiento, pendiente de aprobación
+--   (planes y packs se crean inactivos hasta que haya pasarela de pago).
+-- - El saldo y las prestaciones solo cambian mediante funciones atómicas e idempotentes que únicamente
+--   puede ejecutar el servidor (service_role). El navegador solo puede LEER sus propios datos (RLS).
+-- - Reserva al empezar a generar, confirma al entregar, libera si falla: nunca se cobra lo no entregado.
+-- No destructiva.
+
+/* ------------------------------------------------------------------ Configuración */
+
+create table if not exists public.app_settings (
+  key text primary key,
+  value jsonb not null,
+  description text,
+  updated_at timestamptz not null default now(),
+  updated_by uuid
+);
+insert into public.app_settings (key, value, description) values
+  ('trial.visible_photos', '1', 'Fotos del chat gratuitas y visibles por cuenta (prueba gratuita).'),
+  ('trial.blurred_photos', '3', 'Fotos adicionales generadas y mostradas difuminadas por cuenta, en total.'),
+  ('trial.chat_messages', '50', 'Mensajes de chat de la prueba gratuita por cuenta (aprobado provisionalmente 2026-12-03).'),
+  ('portrait.max_generations', '5', 'Retratos que se pueden generar al crear la pareja, por cuenta (aprobado provisionalmente 2026-12-03).'),
+  ('audio.long_threshold_chars', '600', 'Caracteres a partir de los cuales una nota de voz es «larga» (tarifa audio_long).')
+on conflict (key) do nothing;
+
+create table if not exists public.plans (
+  id text primary key check (id in ('basic', 'premium')),
+  name text not null,
+  price_cents integer not null check (price_cents > 0),
+  currency text not null default 'EUR',
+  monthly_photos integer not null default 0 check (monthly_photos >= 0),
+  monthly_audio integer not null default 0 check (monthly_audio >= 0),
+  monthly_videos integer not null default 0 check (monthly_videos >= 0),
+  chat_daily_fair_use integer check (chat_daily_fair_use is null or chat_daily_fair_use > 0),
+  active boolean not null default false,
+  updated_at timestamptz not null default now()
+);
+insert into public.plans (id, name, price_cents, monthly_photos, monthly_audio, monthly_videos) values
+  ('basic', 'Basic', 999, 30, 0, 0),
+  ('premium', 'Premium', 1999, 60, 30, 5)
+on conflict (id) do nothing;
+
+create table if not exists public.credit_packs (
+  id text primary key,
+  price_cents integer not null check (price_cents >= 1000),
+  currency text not null default 'EUR',
+  credits integer not null check (credits > 0),
+  active boolean not null default false,
+  sort integer not null default 0
+);
+insert into public.credit_packs (id, price_cents, credits, sort) values
+  ('pack_10', 1000, 50, 1), ('pack_20', 2000, 110, 2), ('pack_50', 5000, 300, 3)
+on conflict (id) do nothing;
+
+-- Tarifas en créditos. Los vídeos de 10 y 15 s quedan inactivos hasta confirmar que el proveedor los ofrece.
+create table if not exists public.content_prices (
+  kind text primary key check (kind in ('photo', 'audio', 'audio_long', 'video_5s', 'video_10s', 'video_15s')),
+  credits integer not null check (credits > 0),
+  active boolean not null default true
+);
+insert into public.content_prices (kind, credits, active) values
+  ('photo', 1, true), ('audio', 1, true), ('audio_long', 2, true), ('video_5s', 5, true), ('video_10s', 10, false), ('video_15s', 15, false)
+on conflict (kind) do nothing;
+
+/* ------------------------------------------------------------- Estado por usuario */
+
+create table if not exists public.wallets (
+  user_id uuid primary key references public.profiles (id) on delete cascade,
+  balance integer not null default 0 check (balance >= 0),
+  reserved integer not null default 0 check (reserved >= 0),
+  updated_at timestamptz not null default now(),
+  constraint reserved_within_balance check (reserved <= balance)
+);
+
+create table if not exists public.subscriptions (
+  user_id uuid primary key references public.profiles (id) on delete cascade,
+  plan_id text not null references public.plans (id),
+  status text not null check (status in ('active', 'past_due', 'canceled', 'expired')),
+  current_period_start timestamptz not null,
+  current_period_end timestamptz not null,
+  cancel_at_period_end boolean not null default false,
+  provider text,
+  provider_ref text unique,
+  updated_at timestamptz not null default now()
+);
+
+-- Prueba gratuita por CUENTA (no por pareja ni dispositivo): no se reinicia al crear otra pareja.
+create table if not exists public.trial_state (
+  user_id uuid primary key references public.profiles (id) on delete cascade,
+  visible_photos_used integer not null default 0 check (visible_photos_used >= 0),
+  blurred_photos_used integer not null default 0 check (blurred_photos_used >= 0),
+  chat_messages_used integer not null default 0 check (chat_messages_used >= 0)
+);
+
+-- Prestaciones mensuales consumidas por periodo (no se acumulan entre periodos).
+create table if not exists public.usage_counters (
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  period_start timestamptz not null,
+  kind text not null check (kind in ('photo', 'audio', 'video')),
+  used integer not null default 0 check (used >= 0),
+  primary key (user_id, period_start, kind)
+);
+
+-- Contenido multimedia con control de acceso: el original solo se entrega si no está bloqueado.
+create table if not exists public.media_items (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  message_id uuid,
+  kind text not null check (kind in ('photo', 'video', 'audio')),
+  original_path text not null,
+  preview_path text,
+  locked boolean not null default false,
+  unlock_source text check (unlock_source in ('trial', 'plan', 'credits', 'included')),
+  unlocked_at timestamptz,
+  created_at timestamptz not null default now()
+);
+create index if not exists media_items_user on public.media_items (user_id, created_at);
+
+-- Reservas de generación: una por petición (idempotente por clave).
+create table if not exists public.generation_holds (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  kind text not null check (kind in ('photo', 'audio', 'audio_long', 'video_5s', 'video_10s', 'video_15s')),
+  source text not null check (source in ('trial_visible', 'trial_blurred', 'plan', 'credits')),
+  credits integer not null default 0 check (credits >= 0),
+  period_start timestamptz,
+  status text not null default 'reserved' check (status in ('reserved', 'captured', 'released')),
+  idempotency_key text not null,
+  media_id uuid references public.media_items (id),
+  created_at timestamptz not null default now(),
+  settled_at timestamptz,
+  unique (user_id, idempotency_key)
+);
+
+-- Pagos recibidos (idempotentes por referencia del proveedor).
+create table if not exists public.payments (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  provider text not null,
+  provider_ref text not null unique,
+  kind text not null check (kind in ('credit_pack', 'subscription')),
+  pack_id text references public.credit_packs (id),
+  amount_cents integer not null,
+  currency text not null,
+  credits integer not null default 0,
+  status text not null check (status in ('succeeded', 'refunded', 'disputed')),
+  created_at timestamptz not null default now()
+);
+
+-- Libro de movimientos: cada cambio de saldo o reserva queda registrado con su referencia.
+create table if not exists public.wallet_ledger (
+  id bigserial primary key,
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  entry_type text not null check (entry_type in ('purchase', 'reserve', 'capture', 'release', 'refund', 'adjustment', 'unlock')),
+  balance_delta integer not null default 0,
+  reserved_delta integer not null default 0,
+  balance_after integer not null,
+  reserved_after integer not null,
+  hold_id uuid references public.generation_holds (id),
+  media_id uuid references public.media_items (id),
+  payment_id uuid references public.payments (id),
+  description text not null,
+  created_by uuid,
+  created_at timestamptz not null default now()
+);
+create index if not exists wallet_ledger_user on public.wallet_ledger (user_id, created_at);
+
+/* -------------------------------------------------------------- Administración */
+
+create table if not exists public.admins (
+  user_id uuid primary key references public.profiles (id) on delete cascade,
+  role text not null default 'admin' check (role in ('admin', 'support')),
+  created_at timestamptz not null default now()
+);
+create table if not exists public.admin_audit (
+  id bigserial primary key,
+  admin_id uuid not null,
+  action text not null,
+  target_user uuid,
+  details jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now()
+);
+
+/* ------------------------------------------------------------------- Seguridad */
+
+do $$ declare t text; begin
+  foreach t in array array['app_settings','plans','credit_packs','content_prices','wallets','subscriptions','trial_state',
+                           'usage_counters','media_items','generation_holds','payments','wallet_ledger','admins','admin_audit'] loop
+    execute format('alter table public.%I enable row level security', t);
+  end loop;
+end $$;
+
+-- Catálogo comercial público (landing incluida). Sin políticas de escritura: solo el servidor escribe.
+drop policy if exists "public read settings" on public.app_settings;
+create policy "public read settings" on public.app_settings for select to anon, authenticated using (true);
+drop policy if exists "public read plans" on public.plans;
+create policy "public read plans" on public.plans for select to anon, authenticated using (true);
+drop policy if exists "public read packs" on public.credit_packs;
+create policy "public read packs" on public.credit_packs for select to anon, authenticated using (true);
+drop policy if exists "public read prices" on public.content_prices;
+create policy "public read prices" on public.content_prices for select to anon, authenticated using (true);
+
+-- Datos propios: solo lectura. admins y admin_audit: sin acceso desde el navegador.
+do $$ declare t text; begin
+  foreach t in array array['wallets','subscriptions','trial_state','usage_counters','media_items','generation_holds','payments','wallet_ledger'] loop
+    execute format('drop policy if exists "read own" on public.%I', t);
+    execute format('create policy "read own" on public.%I for select to authenticated using (user_id = auth.uid())', t);
+  end loop;
+end $$;
+
+/* --------------------------------------------------------------- Funciones de negocio */
+
+create or replace function public.billing_setting_int(p_key text) returns integer
+language sql stable security definer set search_path = public as $$
+  select nullif(value::text, 'null')::integer from public.app_settings where key = p_key
+$$;
+
+-- Plan activo y periodo actual (sin suscripción: mes natural, para no acumular prestaciones).
+create or replace function public.billing_current_plan(p_user uuid)
+returns table (plan_id text, period_start timestamptz, monthly_photos integer, monthly_audio integer, monthly_videos integer)
+language sql stable security definer set search_path = public as $$
+  select p.id, s.current_period_start, p.monthly_photos, p.monthly_audio, p.monthly_videos
+    from public.subscriptions s join public.plans p on p.id = s.plan_id
+   where s.user_id = p_user and s.status in ('active', 'past_due') and now() < s.current_period_end
+$$;
+
+create or replace function public.billing_ensure_user(p_user uuid) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not exists (select 1 from public.profiles where id = p_user) then raise exception 'unknown_user'; end if;
+  insert into public.wallets (user_id) values (p_user) on conflict do nothing;
+  insert into public.trial_state (user_id) values (p_user) on conflict do nothing;
+end $$;
+
+create or replace function public.billing_log(p_user uuid, p_type text, p_bal integer, p_res integer, p_desc text,
+  p_hold uuid default null, p_media uuid default null, p_payment uuid default null, p_by uuid default null)
+returns void language plpgsql security definer set search_path = public as $$
+declare w public.wallets;
+begin
+  update public.wallets set balance = balance + p_bal, reserved = reserved + p_res, updated_at = now()
+   where user_id = p_user returning * into w;
+  insert into public.wallet_ledger (user_id, entry_type, balance_delta, reserved_delta, balance_after, reserved_after,
+                                    hold_id, media_id, payment_id, description, created_by)
+  values (p_user, p_type, p_bal, p_res, w.balance, w.reserved, p_hold, p_media, p_payment, p_desc, p_by);
+end $$;
+
+/*
+ * Reserva antes de generar. Orden: prueba gratuita (solo fotos, sin plan) → prestación del plan →
+ * créditos (solo con confirmación explícita del coste) → nada.
+ * outcome: reserved | existing | confirmation_required | insufficient_credits | limit_reached | unavailable
+ */
+create or replace function public.billing_reserve(p_user uuid, p_kind text, p_idempotency_key text, p_confirm_credits boolean default false)
+returns table (outcome text, hold_id uuid, source text, credits integer, locked boolean)
+language plpgsql security definer set search_path = public as $$
+declare
+  h public.generation_holds;
+  w public.wallets;
+  t public.trial_state;
+  pl record;
+  price integer;
+  allowance integer;
+  v_used integer;
+  counter_kind text := case when p_kind like 'video%' then 'video' when p_kind like 'audio%' then 'audio' else p_kind end;
+begin
+  if p_idempotency_key is null or char_length(p_idempotency_key) < 8 then raise exception 'invalid_idempotency_key'; end if;
+  perform public.billing_ensure_user(p_user);
+  -- Bloqueo por usuario: serializa reservas simultáneas del mismo usuario.
+  select * into w from public.wallets where user_id = p_user for update;
+
+  select * into h from public.generation_holds where user_id = p_user and idempotency_key = p_idempotency_key;
+  if found then
+    return query select 'existing'::text, h.id, h.source, h.credits, h.source = 'trial_blurred';
+    return;
+  end if;
+
+  select cp.credits into price from public.content_prices cp where cp.kind = p_kind and cp.active;
+  if price is null then return query select 'unavailable'::text, null::uuid, null::text, 0, false; return; end if;
+
+  select * into pl from public.billing_current_plan(p_user);
+
+  -- 1. Prueba gratuita (solo fotos y solo sin plan activo).
+  if p_kind = 'photo' and pl.plan_id is null then
+    select * into t from public.trial_state where user_id = p_user for update;
+    if t.visible_photos_used < coalesce(public.billing_setting_int('trial.visible_photos'), 0) then
+      update public.trial_state set visible_photos_used = visible_photos_used + 1 where user_id = p_user;
+      insert into public.generation_holds (user_id, kind, source, idempotency_key) values (p_user, p_kind, 'trial_visible', p_idempotency_key) returning * into h;
+      return query select 'reserved'::text, h.id, h.source, 0, false;
+      return;
+    end if;
+  end if;
+
+  -- 2. Prestación mensual del plan.
+  if pl.plan_id is not null then
+    allowance := case counter_kind when 'photo' then pl.monthly_photos when 'audio' then pl.monthly_audio else pl.monthly_videos end;
+    -- Un vídeo de 10/15 s consume tantas unidades de vídeo como bloques de 5 s.
+    insert into public.usage_counters (user_id, period_start, kind) values (p_user, pl.period_start, counter_kind) on conflict do nothing;
+    select uc.used into v_used from public.usage_counters uc where uc.user_id = p_user and uc.period_start = pl.period_start and uc.kind = counter_kind for update;
+    if v_used + (case when p_kind like 'video%' then price / 5 else 1 end) <= allowance then
+      update public.usage_counters set used = used + (case when p_kind like 'video%' then price / 5 else 1 end)
+       where user_id = p_user and period_start = pl.period_start and kind = counter_kind;
+      insert into public.generation_holds (user_id, kind, source, period_start, idempotency_key)
+      values (p_user, p_kind, 'plan', pl.period_start, p_idempotency_key) returning * into h;
+      return query select 'reserved'::text, h.id, h.source, 0, false;
+      return;
+    end if;
+  end if;
+
+  -- 3. Créditos comprados (requiere confirmación explícita del coste).
+  if w.balance - w.reserved >= price then
+    if not p_confirm_credits then
+      return query select 'confirmation_required'::text, null::uuid, 'credits'::text, price, false;
+      return;
+    end if;
+    insert into public.generation_holds (user_id, kind, source, credits, idempotency_key)
+    values (p_user, p_kind, 'credits', price, p_idempotency_key) returning * into h;
+    perform public.billing_log(p_user, 'reserve', 0, price, 'Reserva: ' || p_kind, h.id);
+    return query select 'reserved'::text, h.id, h.source, price, false;
+    return;
+  end if;
+
+  -- 4. Foto de prueba difuminada (sin plan y sin créditos suficientes), dentro del límite por cuenta.
+  if p_kind = 'photo' and pl.plan_id is null then
+    if t.blurred_photos_used < coalesce(public.billing_setting_int('trial.blurred_photos'), 0) then
+      update public.trial_state set blurred_photos_used = blurred_photos_used + 1 where user_id = p_user;
+      insert into public.generation_holds (user_id, kind, source, idempotency_key) values (p_user, p_kind, 'trial_blurred', p_idempotency_key) returning * into h;
+      return query select 'reserved'::text, h.id, h.source, 0, true;
+      return;
+    end if;
+    return query select 'limit_reached'::text, null::uuid, null::text, price, false;
+    return;
+  end if;
+
+  return query select 'insufficient_credits'::text, null::uuid, null::text, price, false;
+end $$;
+
+-- Confirmar al entregar el contenido. Idempotente.
+create or replace function public.billing_capture(p_user uuid, p_hold uuid, p_media uuid default null)
+returns text language plpgsql security definer set search_path = public as $$
+declare h public.generation_holds;
+begin
+  perform 1 from public.wallets where user_id = p_user for update;
+  select * into h from public.generation_holds where id = p_hold and user_id = p_user for update;
+  if not found then raise exception 'hold_not_found'; end if;
+  if h.status <> 'reserved' then return h.status; end if;
+  update public.generation_holds set status = 'captured', settled_at = now(), media_id = coalesce(p_media, media_id) where id = h.id;
+  if h.credits > 0 then
+    perform public.billing_log(p_user, 'capture', -h.credits, -h.credits, 'Consumo: ' || h.kind, h.id, p_media);
+  end if;
+  return 'captured';
+end $$;
+
+-- Liberar si la generación falla: devuelve créditos, prestación o uso de prueba. Idempotente.
+create or replace function public.billing_release(p_user uuid, p_hold uuid)
+returns text language plpgsql security definer set search_path = public as $$
+declare h public.generation_holds;
+begin
+  perform 1 from public.wallets where user_id = p_user for update;
+  select * into h from public.generation_holds where id = p_hold and user_id = p_user for update;
+  if not found then raise exception 'hold_not_found'; end if;
+  if h.status <> 'reserved' then return h.status; end if;
+  update public.generation_holds set status = 'released', settled_at = now() where id = h.id;
+  if h.source = 'credits' then
+    perform public.billing_log(p_user, 'release', 0, -h.credits, 'Generación fallida: reserva liberada', h.id);
+  elsif h.source = 'plan' then
+    update public.usage_counters
+       set used = greatest(0, used - (case when h.kind like 'video%' then (select credits from public.content_prices where kind = h.kind) / 5 else 1 end))
+     where user_id = p_user and period_start = h.period_start and kind = (case when h.kind like 'video%' then 'video' when h.kind like 'audio%' then 'audio' else h.kind end);
+  elsif h.source = 'trial_visible' then
+    update public.trial_state set visible_photos_used = greatest(0, visible_photos_used - 1) where user_id = p_user;
+  elsif h.source = 'trial_blurred' then
+    update public.trial_state set blurred_photos_used = greatest(0, blurred_photos_used - 1) where user_id = p_user;
+  end if;
+  return 'released';
+end $$;
+
+/*
+ * Desbloquear una foto difuminada: prestación del plan → créditos (con confirmación) → nada.
+ * La imagen desbloqueada es exactamente la original guardada: no se vuelve a generar. Idempotente.
+ * outcome: unlocked | already_unlocked | confirmation_required | insufficient_credits | not_found
+ */
+create or replace function public.billing_unlock(p_user uuid, p_media uuid, p_confirm_credits boolean default false)
+returns table (outcome text, credits integer)
+language plpgsql security definer set search_path = public as $$
+declare m public.media_items; w public.wallets; pl record; price integer; v_used integer;
+begin
+  perform public.billing_ensure_user(p_user);
+  select * into w from public.wallets where user_id = p_user for update;
+  select * into m from public.media_items where id = p_media and user_id = p_user for update;
+  if not found then return query select 'not_found'::text, 0; return; end if;
+  if not m.locked then return query select 'already_unlocked'::text, 0; return; end if;
+  select cp.credits into price from public.content_prices cp where cp.kind = m.kind;
+
+  select * into pl from public.billing_current_plan(p_user);
+  if pl.plan_id is not null and m.kind = 'photo' then
+    insert into public.usage_counters (user_id, period_start, kind) values (p_user, pl.period_start, 'photo') on conflict do nothing;
+    select uc.used into v_used from public.usage_counters uc where uc.user_id = p_user and uc.period_start = pl.period_start and uc.kind = 'photo' for update;
+    if v_used < pl.monthly_photos then
+      update public.usage_counters set used = used + 1 where user_id = p_user and period_start = pl.period_start and kind = 'photo';
+      update public.media_items set locked = false, unlock_source = 'plan', unlocked_at = now() where id = m.id;
+      return query select 'unlocked'::text, 0; return;
+    end if;
+  end if;
+
+  if w.balance - w.reserved < price then return query select 'insufficient_credits'::text, price; return; end if;
+  if not p_confirm_credits then return query select 'confirmation_required'::text, price; return; end if;
+  update public.media_items set locked = false, unlock_source = 'credits', unlocked_at = now() where id = m.id;
+  perform public.billing_log(p_user, 'unlock', -price, 0, 'Desbloqueo de ' || m.kind, null, m.id);
+  return query select 'unlocked'::text, price;
+end $$;
+
+-- Compra de créditos confirmada por el webhook del proveedor. Idempotente por referencia del proveedor.
+create or replace function public.billing_grant_purchase(p_user uuid, p_provider text, p_ref text, p_pack text, p_amount_cents integer, p_currency text)
+returns text language plpgsql security definer set search_path = public as $$
+declare pk public.credit_packs; pay public.payments;
+begin
+  perform public.billing_ensure_user(p_user);
+  perform 1 from public.wallets where user_id = p_user for update;
+  select * into pk from public.credit_packs where id = p_pack;
+  if not found then raise exception 'unknown_pack'; end if;
+  if p_amount_cents <> pk.price_cents or upper(p_currency) <> pk.currency then raise exception 'amount_mismatch'; end if;
+  insert into public.payments (user_id, provider, provider_ref, kind, pack_id, amount_cents, currency, credits, status)
+  values (p_user, p_provider, p_ref, 'credit_pack', p_pack, p_amount_cents, upper(p_currency), pk.credits, 'succeeded')
+  on conflict (provider_ref) do nothing returning * into pay;
+  if pay.id is null then return 'duplicate'; end if;
+  perform public.billing_log(p_user, 'purchase', pk.credits, 0, 'Compra de ' || pk.credits || ' créditos', null, null, pay.id);
+  return 'granted';
+end $$;
+
+-- Ajuste manual auditado (solo administradores).
+create or replace function public.billing_admin_adjust(p_admin uuid, p_user uuid, p_delta integer, p_reason text)
+returns text language plpgsql security definer set search_path = public as $$
+declare w public.wallets;
+begin
+  if not exists (select 1 from public.admins where user_id = p_admin and role = 'admin') then raise exception 'not_admin'; end if;
+  if p_reason is null or char_length(trim(p_reason)) < 5 then raise exception 'reason_required'; end if;
+  perform public.billing_ensure_user(p_user);
+  select * into w from public.wallets where user_id = p_user for update;
+  if w.balance + p_delta < w.reserved then raise exception 'would_go_negative'; end if;
+  perform public.billing_log(p_user, 'adjustment', p_delta, 0, 'Ajuste: ' || p_reason, null, null, null, p_admin);
+  insert into public.admin_audit (admin_id, action, target_user, details) values (p_admin, 'wallet_adjust', p_user, jsonb_build_object('delta', p_delta, 'reason', p_reason));
+  return 'adjusted';
+end $$;
+
+-- Solo el servidor (service_role) ejecuta las funciones de negocio. Supabase concede EXECUTE a anon y
+-- authenticated por defecto: se retira explícitamente.
+do $$ declare f text; begin
+  foreach f in array array[
+    'billing_setting_int(text)', 'billing_current_plan(uuid)', 'billing_ensure_user(uuid)',
+    'billing_log(uuid,text,integer,integer,text,uuid,uuid,uuid,uuid)', 'billing_reserve(uuid,text,text,boolean)',
+    'billing_capture(uuid,uuid,uuid)', 'billing_release(uuid,uuid)', 'billing_unlock(uuid,uuid,boolean)',
+    'billing_grant_purchase(uuid,text,text,text,integer,text)', 'billing_admin_adjust(uuid,uuid,integer,text)'] loop
+    execute format('revoke execute on function public.%s from public, anon, authenticated', f);
+    execute format('grant execute on function public.%s to service_role', f);
+  end loop;
+end $$;
+insert into supabase_migrations.schema_migrations (version, name) values ('0008', 'billing');
+
+-- ===================================================================== 0009_server_writes.sql
+-- Kascai: el navegador solo LEE sus parejas, conversaciones, mensajes y memoria. Todas las escrituras las hace el
+-- servidor (service_role) después de verificar la sesión, la moderación y la firma del retrato.
+-- Antes, las políticas "for all" permitían escribir directamente con la clave pública y saltarse esos controles.
+-- No destructiva: solo cambia políticas.
+drop policy if exists "own characters" on public.characters;
+drop policy if exists "read own characters" on public.characters;
+create policy "read own characters" on public.characters for select to authenticated using (auth.uid() = user_id);
+
+drop policy if exists "own conversations" on public.conversations;
+drop policy if exists "read own conversations" on public.conversations;
+create policy "read own conversations" on public.conversations for select to authenticated using (auth.uid() = user_id);
+
+drop policy if exists "own messages" on public.messages;
+drop policy if exists "read own messages" on public.messages;
+create policy "read own messages" on public.messages for select to authenticated
+  using (exists (select 1 from public.conversations c where c.id = conversation_id and c.user_id = auth.uid()));
+
+drop policy if exists "own memories" on public.memories;
+drop policy if exists "read own memories" on public.memories;
+create policy "read own memories" on public.memories for select to authenticated
+  using (exists (select 1 from public.conversations c where c.id = conversation_id and c.user_id = auth.uid()));
+insert into supabase_migrations.schema_migrations (version, name) values ('0009', 'server_writes');
+
+-- ===================================================================== 0010_usage_limits.sql
+-- Kascai: límites por cuenta aprobados provisionalmente (2026-12-03).
+-- - Retratos al crear la pareja: máximo configurable (portrait.max_generations = 5), por CUENTA.
+-- - Prueba gratuita: mensajes de chat (trial.chat_messages = 50) sin plan activo.
+-- - Uso razonable del chat con plan: plans.chat_daily_fair_use (null = sin límite hasta medir costes reales).
+-- Se cuenta al empezar y se devuelve si la operación falla. Solo el servidor ejecuta las funciones.
+-- No destructiva.
+alter table public.trial_state add column if not exists portrait_generations integer not null default 0 check (portrait_generations >= 0);
+alter table public.usage_counters drop constraint if exists usage_counters_kind_check;
+alter table public.usage_counters add constraint usage_counters_kind_check check (kind in ('photo', 'audio', 'video', 'chat'));
+
+-- outcome: allowed | limit_reached
+create or replace function public.billing_portrait_attempt(p_user uuid)
+returns table (outcome text, used integer, max_allowed integer)
+language plpgsql security definer set search_path = public as $$
+declare t public.trial_state; lim integer := public.billing_setting_int('portrait.max_generations');
+begin
+  perform public.billing_ensure_user(p_user);
+  select * into t from public.trial_state where user_id = p_user for update;
+  if lim is not null and t.portrait_generations >= lim then
+    return query select 'limit_reached'::text, t.portrait_generations, lim; return;
+  end if;
+  update public.trial_state set portrait_generations = portrait_generations + 1 where user_id = p_user;
+  return query select 'allowed'::text, t.portrait_generations + 1, lim;
+end $$;
+
+create or replace function public.billing_portrait_refund(p_user uuid) returns void
+language sql security definer set search_path = public as $$
+  update public.trial_state set portrait_generations = greatest(0, portrait_generations - 1) where user_id = p_user
+$$;
+
+-- Un mensaje de chat del usuario. Sin plan: cuenta contra la prueba gratuita. Con plan: uso razonable diario.
+-- outcome: allowed | trial_limit | fair_use_limit
+create or replace function public.billing_chat_message(p_user uuid)
+returns table (outcome text, used_count integer, max_allowed integer)
+language plpgsql security definer set search_path = public as $$
+declare t public.trial_state; pl record; day timestamptz := date_trunc('day', now()); lim integer; v_used integer;
+begin
+  perform public.billing_ensure_user(p_user);
+  select * into pl from public.billing_current_plan(p_user);
+  if pl.plan_id is null then
+    lim := public.billing_setting_int('trial.chat_messages');
+    select * into t from public.trial_state where user_id = p_user for update;
+    if lim is not null and t.chat_messages_used >= lim then
+      return query select 'trial_limit'::text, t.chat_messages_used, lim; return;
+    end if;
+    update public.trial_state set chat_messages_used = chat_messages_used + 1 where user_id = p_user;
+    return query select 'allowed'::text, t.chat_messages_used + 1, lim; return;
+  end if;
+  select chat_daily_fair_use into lim from public.plans where id = pl.plan_id;
+  insert into public.usage_counters (user_id, period_start, kind) values (p_user, day, 'chat') on conflict do nothing;
+  select uc.used into v_used from public.usage_counters uc where uc.user_id = p_user and uc.period_start = day and uc.kind = 'chat' for update;
+  if lim is not null and v_used >= lim then
+    return query select 'fair_use_limit'::text, v_used, lim; return;
+  end if;
+  update public.usage_counters set used = used + 1 where user_id = p_user and period_start = day and kind = 'chat';
+  return query select 'allowed'::text, v_used + 1, lim;
+end $$;
+
+-- Devuelve el mensaje si la respuesta no se pudo generar.
+create or replace function public.billing_chat_refund(p_user uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare pl record;
+begin
+  select * into pl from public.billing_current_plan(p_user);
+  if pl.plan_id is null then
+    update public.trial_state set chat_messages_used = greatest(0, chat_messages_used - 1) where user_id = p_user;
+  else
+    update public.usage_counters set used = greatest(0, used - 1)
+     where user_id = p_user and period_start = date_trunc('day', now()) and kind = 'chat';
+  end if;
+end $$;
+
+do $$ declare f text; begin
+  foreach f in array array['billing_portrait_attempt(uuid)', 'billing_portrait_refund(uuid)', 'billing_chat_message(uuid)', 'billing_chat_refund(uuid)'] loop
+    execute format('revoke execute on function public.%s from public, anon, authenticated', f);
+    execute format('grant execute on function public.%s to service_role', f);
+  end loop;
+end $$;
+insert into supabase_migrations.schema_migrations (version, name) values ('0010', 'usage_limits');
+
+-- ===================================================================== 0011_locked_media.sql
+-- Kascai: fotos bloqueadas (prueba gratuita) con original protegido.
+-- - Bucket privado `locked` SIN políticas para usuarios: ni siquiera el dueño puede listar o descargar el original
+--   con su sesión. Solo el servidor (service_role) lo lee tras comprobar el derecho de acceso (media_items.locked).
+-- - La vista previa difuminada (generada en el servidor) va al bucket `media` del usuario.
+-- - Cada mensaje puede apuntar a su contenido protegido (media_item_id).
+-- No destructiva.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('locked', 'locked', false, 52428800, array['image/webp', 'image/png', 'image/jpeg'])
+on conflict (id) do nothing;
+
+alter table public.media_items add column if not exists original_bucket text not null default 'locked'
+  check (original_bucket in ('locked', 'media'));
+alter table public.messages add column if not exists media_item_id uuid references public.media_items (id) on delete set null;
+create index if not exists messages_media_item on public.messages (media_item_id);
+insert into supabase_migrations.schema_migrations (version, name) values ('0011', 'locked_media');
+
+-- ===================================================================== 0012_backfill_profiles.sql
+-- Kascai: perfiles para los usuarios que ya existían en auth.users antes de aplicar las migraciones
+-- (el disparador on_auth_user_created solo actúa en altas nuevas). Conserva a los usuarios existentes.
+-- No destructiva: solo inserta perfiles que faltan; no modifica ni borra nada.
+insert into public.profiles (id, email, auth_providers)
+select u.id,
+       u.email,
+       coalesce(array(select jsonb_array_elements_text(coalesce(u.raw_app_meta_data -> 'providers', '[]'::jsonb))), '{}')
+  from auth.users u
+ where not exists (select 1 from public.profiles p where p.id = u.id);
+insert into supabase_migrations.schema_migrations (version, name) values ('0012', 'backfill_profiles');
+
+-- ===================================================================== 0013_api_grants.sql
+-- Kascai: permisos explícitos para la API de datos (PostgREST).
+-- Los proyectos Supabase recientes ya no conceden permisos por defecto sobre las tablas creadas con SQL. Se conceden
+-- con mínimo privilegio; RLS sigue decidiendo qué filas ve cada usuario (y sigue activado en todas las tablas).
+-- No destructiva.
+
+-- Servidor (service_role): acceso completo; solo se usa en rutas de servidor tras verificar la sesión.
+grant usage on schema public to anon, authenticated, service_role;
+grant all on all tables in schema public to service_role;
+grant usage, select on all sequences in schema public to service_role;
+
+-- Usuario autenticado: solo LECTURA de sus datos (filtrados por RLS).
+grant select on public.profiles, public.characters, public.conversations, public.messages, public.memories,
+  public.legal_acceptances, public.app_settings, public.plans, public.credit_packs, public.content_prices,
+  public.wallets, public.subscriptions, public.trial_state, public.usage_counters, public.media_items,
+  public.generation_holds, public.payments, public.wallet_ledger
+  to authenticated;
+-- Únicas escrituras directas del usuario (con políticas que exigen user_id = auth.uid()).
+grant insert on public.legal_acceptances, public.moderation_events to authenticated;
+
+-- Visitantes (landing): solo el catálogo comercial público.
+grant select on public.app_settings, public.plans, public.credit_packs, public.content_prices to anon;
+insert into supabase_migrations.schema_migrations (version, name) values ('0013', 'api_grants');
+
+commit;

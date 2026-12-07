@@ -1,0 +1,188 @@
+// E2E contra el SUPABASE REAL de Kascai (Auth, Postgres con RLS, Storage) con la app real en local y Venice SIMULADO
+// (tests/fakes/fake-venice-mod.mjs: ningún crédito de Venice). Crea usuarios de prueba kascai-e2e+…@example.com y los
+// elimina al terminar (solo datos creados por esta prueba).
+// Requiere: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY y SUPABASE_ANON_KEY en el entorno (nunca se imprimen).
+// Uso: node tests/e2e/real-supabase-e2e.js [http://localhost:3100]
+const { request } = require("playwright");
+const crypto = require("crypto");
+const BASE = process.argv[2] ?? "http://localhost:3100";
+const SB = process.env.SUPABASE_URL;
+const SERVICE = process.env.SUPABASE_SERVICE_ROLE_KEY;
+const ANON = process.env.SUPABASE_ANON_KEY;
+if (!SB || !SERVICE || !ANON) throw new Error("faltan variables de Supabase");
+const admin = (path, init = {}) => fetch(SB + path, { ...init, headers: { apikey: SERVICE, Authorization: `Bearer ${SERVICE}`, "Content-Type": "application/json", ...(init.headers ?? {}) } });
+const asUser = (token, path, init = {}) => fetch(SB + path, { ...init, headers: { apikey: ANON, Authorization: `Bearer ${token}`, "Content-Type": "application/json", ...(init.headers ?? {}) } });
+const sha = (b) => crypto.createHash("sha256").update(b).digest("hex");
+let pass = 0, fail = 0;
+const check = (label, ok, detail = "") => { ok ? pass++ : fail++; console.log(`${ok ? "PASS" : "FAIL"} ${label}${detail ? `  [${detail}]` : ""}`); };
+const created = [];
+
+/** Código de 6 dígitos real de Supabase Auth sin enviar correo (API de administración). */
+async function otpFor(email) {
+  const r = await admin("/auth/v1/admin/generate_link", { method: "POST", body: JSON.stringify({ type: "magiclink", email }) });
+  const d = await r.json();
+  if (!d.email_otp && !d.properties?.email_otp) throw new Error(`generate_link: ${r.status} ${JSON.stringify(d).slice(0, 120)}`);
+  return d.email_otp ?? d.properties.email_otp;
+}
+async function appSession(label) {
+  const api = await request.newContext({ baseURL: BASE });
+  await api.post("/api/verificar-edad", { data: { birthdate: "1990-05-01", acceptTerms: true, acceptRules: true } });
+  const email = `kascai-e2e+${label}-${crypto.randomBytes(4).toString("hex")}@example.com`;
+  return { api, email };
+}
+/** Sigue la redirección a la URL firmada de Storage con fetch (usa el proxy de red), no con el cliente de Playwright. */
+async function mediaBytes(api, path) {
+  const r = await api.get(path, { maxRedirects: 0 });
+  if (r.status() !== 302) return { status: r.status(), bytes: Buffer.alloc(0) };
+  const res = await fetch(r.headers().location);
+  return { status: res.status, bytes: Buffer.from(await res.arrayBuffer()) };
+}
+const accessToken = async (api) => {
+  const c = (await api.storageState()).cookies.filter((x) => /^sb-.*-auth-token(\.\d+)?$/.test(x.name)).sort((a, b) => a.name.localeCompare(b.name));
+  let raw = c.map((x) => x.value).join("");
+  if (raw.startsWith("base64-")) raw = Buffer.from(raw.slice(7), "base64").toString();
+  return JSON.parse(raw).access_token;
+};
+
+(async () => {
+  try {
+    // 1. Registro con correo y código (usuario nuevo) → /crear
+    const A = await appSession("a");
+    // Usuario nuevo: el código lo emite Supabase al crear la cuenta (generate_link crea el usuario si no existe).
+    const codeA = await otpFor(A.email);
+    const wrong = await A.api.post("/api/auth/verify", { data: { email: A.email, code: codeA === "000000" ? "111111" : "000000", acceptTerms: true } });
+    check("código incorrecto rechazado por Supabase Auth real", wrong.status() === 400 && (await wrong.json()).error.includes("no es correcto"));
+    const v = await A.api.post("/api/auth/verify", { data: { email: A.email, code: codeA, acceptTerms: true } });
+    const vj = await v.json();
+    check("registro con código de 6 dígitos (Supabase Auth real) → /crear", v.status() === 200 && vj.next === "/crear", JSON.stringify(vj));
+    const tokenA = await accessToken(A.api);
+    const meA = await (await asUser(tokenA, "/auth/v1/user")).json();
+    created.push(meA.id);
+    const prof = await (await admin(`/rest/v1/profiles?id=eq.${meA.id}&select=email,auth_providers,age_verified_at`)).json();
+    check("perfil creado con correo, proveedor y edad verificada ligada a la cuenta", prof[0]?.email === A.email && prof[0]?.auth_providers.includes("email") && !!prof[0]?.age_verified_at);
+    const legal = await (await admin(`/rest/v1/legal_acceptances?user_id=eq.${meA.id}&select=document,version`)).json();
+    check("términos, privacidad y política de adultos aceptados con versión", legal.length === 3 && legal.every((l) => l.version === "2026-12-borrador"));
+    const reused = await A.api.post("/api/auth/verify", { data: { email: A.email, code: codeA, acceptTerms: true } });
+    check("el mismo código no se puede reutilizar", reused.status() === 400);
+
+    // 2. Crear pareja (Venice simulado; Supabase real: Storage + tablas)
+    const portrait = await A.api.post("/api/companion/portrait", { data: { name: "Lucy", appearance: "Mujer morena de pelo ondulado y ojos verdes, sonrisa cálida", age: 30 } });
+    const pj = await portrait.json();
+    check("retrato generado (Venice simulado) y contado en el límite real de la cuenta", portrait.status() === 200 && !!pj.token);
+    const save = await A.api.post("/api/companion", { data: { name: "Lucy", appearance: "Mujer morena de pelo ondulado y ojos verdes, sonrisa cálida", age: 30, portrait: pj.image, token: pj.token, voiceId: pj.voice?.id } });
+    check("pareja guardada en Supabase (tabla + retrato en Storage privado)", save.status() === 200, String(save.status()));
+    const again = await A.api.post("/api/companion", { data: { name: "Otra", appearance: "Mujer rubia de ojos azules y pelo corto", age: 31, portrait: pj.image, token: pj.token } });
+    check("una sola pareja por usuario: la segunda se rechaza", again.status() >= 400, String(again.status()));
+    const cont = await A.api.get("/auth/continue", { maxRedirects: 0 });
+    check("con pareja: el servidor lleva a /chat", cont.headers().location?.endsWith("/chat"));
+
+    // 3. Conversación persistente
+    const m1 = await A.api.post("/api/chat", { data: { message: { id: crypto.randomUUID(), content: "Hola Lucy, ¿qué tal el día?" } } });
+    check("mensaje y respuesta guardados en Supabase", m1.status() === 200 && (await m1.json()).messages?.length === 2);
+    const trial = await (await admin(`/rest/v1/trial_state?user_id=eq.${meA.id}&select=chat_messages_used,portrait_generations`)).json();
+    check("prueba gratuita real: 1 mensaje y 1 retrato contados", trial[0]?.chat_messages_used === 1 && trial[0]?.portrait_generations === 1, JSON.stringify(trial[0]));
+    const dupId = crypto.randomUUID();
+    const d1 = await A.api.post("/api/chat", { data: { message: { id: dupId, content: "Mensaje con reintento" } } });
+    const d2 = await A.api.post("/api/chat", { data: { message: { id: dupId, content: "Mensaje con reintento" } } });
+    const dupRows = await (await admin(`/rest/v1/messages?id=eq.${dupId}&select=id`)).json();
+    const d2j = await d2.json();
+    const trial2 = (await (await admin(`/rest/v1/trial_state?user_id=eq.${meA.id}&select=chat_messages_used`)).json())[0];
+    check("reintento del mismo mensaje: sin duplicados, misma respuesta y sin contarlo dos veces", d1.status() === 200 && d2.status() === 200 && d2j.replay === true && dupRows.length === 1 && trial2.chat_messages_used === 2, `${d1.status()}/${d2.status()} usados=${trial2.chat_messages_used}`);
+
+    // 4. Fotos: 1.ª gratis visible, 2.ª bloqueada (original en `locked`)
+    const ph1 = await A.api.post("/api/chat/photo", { data: { request: "una foto en el sofá", fromChat: false, idempotencyKey: crypto.randomUUID() } });
+    const ph1j = await ph1.json();
+    check("1.ª foto gratuita y visible (reserva real → captura)", ph1.status() === 200 && !ph1j.messages.at(-1).locked);
+    const ph2 = await A.api.post("/api/chat/photo", { data: { request: "otra foto en el balcón", fromChat: false, idempotencyKey: crypto.randomUUID() } });
+    const ph2j = await ph2.json();
+    const locked = ph2j.messages?.at(-1);
+    check("2.ª foto bloqueada con vista difuminada", ph2.status() === 200 && locked?.locked === true && !!locked.mediaItemId, String(ph2.status()));
+    const item = (await (await admin(`/rest/v1/media_items?id=eq.${locked.mediaItemId}&select=original_path,original_bucket,preview_path,locked`)).json())[0];
+    const original = await (await admin(`/storage/v1/object/${item.original_bucket}/${item.original_path}`)).arrayBuffer();
+    const shown = (await mediaBytes(A.api, `/api/media/item/${locked.mediaItemId}`)).bytes;
+    check("el navegador recibe la vista previa, no el original", sha(Buffer.from(shown)) !== sha(Buffer.from(original)) && item.original_bucket === "locked");
+    const direct = await asUser(tokenA, `/storage/v1/object/locked/${item.original_path}`);
+    const signTry = await asUser(tokenA, `/storage/v1/object/sign/locked/${item.original_path}`, { method: "POST", body: JSON.stringify({ expiresIn: 60 }) });
+    check("Storage real: el dueño NO puede descargar ni firmar el original bloqueado", direct.status >= 400 && signTry.status >= 400, `${direct.status}/${signTry.status}`);
+    const selfUnlock = await asUser(tokenA, `/rest/v1/media_items?id=eq.${locked.mediaItemId}`, { method: "PATCH", body: JSON.stringify({ locked: false }), headers: { Prefer: "return=representation" } });
+    const selfBody = await selfUnlock.json().catch(() => null);
+    const stillLocked = (await (await admin(`/rest/v1/media_items?id=eq.${locked.mediaItemId}&select=locked`)).json())[0]?.locked;
+    check("RLS real: el usuario no puede desbloquearla escribiendo en la tabla", (selfUnlock.status >= 400 || (Array.isArray(selfBody) && selfBody.length === 0)) && stillLocked === true, `HTTP ${selfUnlock.status}, sigue bloqueada: ${stillLocked}`);
+    const noCredits = await A.api.post("/api/media/unlock", { data: { mediaItemId: locked.mediaItemId, confirm: true } });
+    check("desbloquear sin créditos: 402 con el coste", noCredits.status() === 402);
+
+    // 5. Créditos: compra simulada en sandbox (función real), confirmación y desbloqueo del original exacto
+    const grant = await admin("/rest/v1/rpc/billing_grant_purchase", { method: "POST", body: JSON.stringify({ p_user: meA.id, p_provider: "sandbox-e2e", p_ref: `e2e-${crypto.randomUUID()}`, p_pack: "pack_10", p_amount_cents: 1000, p_currency: "EUR" }) });
+    check("compra de créditos (sandbox, sin pago real): +50", (await grant.json()) === "granted");
+    const ask = await A.api.post("/api/media/unlock", { data: { mediaItemId: locked.mediaItemId, confirm: false } });
+    check("desbloquear pide confirmar el coste", ask.status() === 402 && (await ask.json()).code === "confirmation_required");
+    const un = await A.api.post("/api/media/unlock", { data: { mediaItemId: locked.mediaItemId, confirm: true } });
+    const after = (await mediaBytes(A.api, `/api/media/item/${locked.mediaItemId}`)).bytes;
+    const wallet = (await (await admin(`/rest/v1/wallets?user_id=eq.${meA.id}&select=balance,reserved`)).json())[0];
+    check("desbloqueada: se entrega EXACTAMENTE el original y cuesta 1 crédito", un.status() === 200 && sha(Buffer.from(after)) === sha(Buffer.from(original)) && wallet.balance === 49 && wallet.reserved === 0, JSON.stringify(wallet));
+    const un2 = await A.api.post("/api/media/unlock", { data: { mediaItemId: locked.mediaItemId, confirm: true } });
+    const wallet2 = (await (await admin(`/rest/v1/wallets?user_id=eq.${meA.id}&select=balance`)).json())[0];
+    check("desbloquear otra vez no vuelve a cobrar", un2.status() === 200 && wallet2.balance === 49);
+    const askPaid = await A.api.post("/api/chat/photo", { data: { request: "una foto en la cocina", fromChat: false, idempotencyKey: "e2e-key-" + crypto.randomUUID() } });
+    check("con créditos, la siguiente foto pide confirmación antes de cobrar", askPaid.status() === 402 && (await askPaid.json()).code === "confirm_credits");
+    const ledger = await (await admin(`/rest/v1/wallet_ledger?user_id=eq.${meA.id}&select=entry_type,balance_delta`)).json();
+    check("libro de movimientos: compra y desbloqueo registrados", ledger.some((l) => l.entry_type === "purchase") && ledger.some((l) => l.entry_type === "unlock"));
+
+    // 6. Persistencia entre dispositivos y cierre de sesión
+    const B = await request.newContext({ baseURL: BASE, storageState: await A.api.storageState() });
+    const state = await (await B.get("/api/companion")).json();
+    check("otro dispositivo con la misma cuenta: misma pareja y conversación", state.mode === "supabase" && state.state?.character?.name === "Lucy" && state.state.messages.length >= 6, `${state.state?.messages?.length} mensajes`);
+    check("la foto desbloqueada sigue desbloqueada al recuperar la conversación", state.state.messages.some((m) => m.mediaItemId === locked.mediaItemId && m.locked === false));
+    await B.post("/api/auth/logout");
+    const afterLogout = await B.get("/api/companion");
+    check("tras cerrar sesión: sin acceso a datos privados (401)", afterLogout.status() === 401);
+    const relog = await A.api.post("/api/auth/verify", { data: { email: A.email, code: await otpFor(A.email), acceptTerms: false } });
+    check("volver a entrar con la misma cuenta: directo al chat con la misma pareja", (await relog.json()).next === "/chat");
+
+    // 7. Separación entre usuarios (RLS real)
+    const C = await appSession("c");
+    await C.api.post("/api/auth/verify", { data: { email: C.email, code: await otpFor(C.email), acceptTerms: true } });
+    const tokenC = await accessToken(C.api);
+    const meC = await (await asUser(tokenC, "/auth/v1/user")).json();
+    created.push(meC.id);
+    const leakTables = {};
+    for (const t of ["characters", "conversations", "messages", "media_items", "wallets", "wallet_ledger", "profiles", "legal_acceptances"]) {
+      leakTables[t] = (await (await asUser(tokenC, `/rest/v1/${t}?select=*&user_id=eq.${meA.id}`)).json()).length ?? 0;
+    }
+    leakTables.profiles = (await (await asUser(tokenC, `/rest/v1/profiles?select=id&id=eq.${meA.id}`)).json()).length;
+    check("RLS real: otro usuario no ve NADA de la cuenta ajena", Object.values(leakTables).every((n) => n === 0), JSON.stringify(leakTables));
+    const otherMedia = await C.api.get(`/api/media/item/${locked.mediaItemId}`, { maxRedirects: 0 });
+    const otherUnlock = await C.api.post("/api/media/unlock", { data: { mediaItemId: locked.mediaItemId, confirm: true } });
+    check("otro usuario no puede ver ni desbloquear la foto ajena", otherMedia.status() === 404 && otherUnlock.status() === 404);
+    const otherPortrait = await asUser(tokenC, `/storage/v1/object/media/${meA.id}/`, { method: "GET" });
+    check("Storage real: otro usuario no accede a la carpeta ajena", otherPortrait.status >= 400, String(otherPortrait.status));
+    const rpcAsUser = await asUser(tokenC, "/rest/v1/rpc/billing_grant_purchase", { method: "POST", body: JSON.stringify({ p_user: meC.id, p_provider: "x", p_ref: "hack", p_pack: "pack_50", p_amount_cents: 5000, p_currency: "EUR" }) });
+    check("un usuario no puede regalarse créditos llamando a las funciones", rpcAsUser.status >= 400, String(rpcAsUser.status));
+    const forge = await asUser(tokenC, "/rest/v1/messages", { method: "POST", body: JSON.stringify({ conversation_id: crypto.randomUUID(), role: "assistant", content: "inyectado" }) });
+    check("un usuario no puede insertar mensajes saltándose el servidor", forge.status >= 400, String(forge.status));
+  } catch (e) {
+    fail++;
+    // Solo la primera línea: nunca se imprimen trazas con cookies o tokens.
+    console.log("FAIL excepción:", String(e.message).split("\n")[0].slice(0, 200));
+  } finally {
+    // Limpieza: solo los usuarios y archivos creados por esta prueba.
+    for (const id of created) {
+      for (const bucket of ["media", "locked"]) {
+        const list = await (await admin(`/storage/v1/object/list/${bucket}`, { method: "POST", body: JSON.stringify({ prefix: id, limit: 1000 }) })).json().catch(() => []);
+        const nested = [];
+        for (const entry of Array.isArray(list) ? list : []) {
+          if (entry.id) nested.push(`${id}/${entry.name}`);
+          else {
+            const sub = await (await admin(`/storage/v1/object/list/${bucket}`, { method: "POST", body: JSON.stringify({ prefix: `${id}/${entry.name}`, limit: 1000 }) })).json().catch(() => []);
+            for (const s of Array.isArray(sub) ? sub : []) nested.push(`${id}/${entry.name}/${s.name}`);
+          }
+        }
+        if (nested.length) await admin(`/storage/v1/object/${bucket}`, { method: "DELETE", body: JSON.stringify({ prefixes: nested }) });
+      }
+      await admin(`/auth/v1/admin/users/${id}`, { method: "DELETE" });
+    }
+    console.log(`limpieza: ${created.length} usuarios de prueba eliminados con sus archivos`);
+    console.log(`\n${pass} passed, ${fail} failed`);
+    process.exit(fail ? 1 : 0);
+  }
+})();

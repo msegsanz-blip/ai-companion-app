@@ -6,3 +6,4 @@ DIR="$(cd "$(dirname "$0")" && pwd)"
 "$DIR/run-migrations.sh" kascai_test >/dev/null
 for t in accounts billing limits locked-media; do psql -X -q -d kascai_test -f "$DIR/$t.test.sql" 2>&1; done | sed -n 's/^psql:[^ ]* WARNING:  //p; s/^WARNING:  //p; /ERROR/p'
 "$DIR/concurrency.test.sh" kascai_test
+"$DIR/backfill.test.sh"

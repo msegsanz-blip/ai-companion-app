@@ -219,6 +219,29 @@ export async function saveMediaForCharacter(session: Session, characterId: strin
   return uploadMedia(session, `${session.userId}/${characterId}/${crypto.randomUUID()}.${extFor(mime)}`, bytes, mime);
 }
 
+/**
+ * Mensaje ya guardado (reintento): devuelve el mensaje del usuario y la respuesta que lo siguió, o null si no existe.
+ * Lectura con la sesión del usuario (RLS).
+ */
+export async function replayMessage(session: Session, conversationId: string, messageId: string): Promise<ChatMessage[] | null> {
+  const { data: own } = await session.supabase
+    .from("messages")
+    .select(MESSAGE_COLUMNS)
+    .eq("conversation_id", conversationId)
+    .eq("id", messageId)
+    .maybeSingle();
+  if (!own) return null;
+  const { data: next } = await session.supabase
+    .from("messages")
+    .select(MESSAGE_COLUMNS)
+    .eq("conversation_id", conversationId)
+    .eq("role", "assistant")
+    .gt("created_at", (own as MessageRow).created_at)
+    .order("created_at", { ascending: true })
+    .limit(1);
+  return withLockState(session, [own as MessageRow, ...((next ?? []) as MessageRow[])].map(toMessage));
+}
+
 /** Comprueba con la sesión del usuario (RLS) que la conversación es suya antes de escribir con la clave de servicio. */
 async function assertOwnConversation(session: Session, conversationId: string) {
   const { data, error } = await session.supabase.from("conversations").select("id").eq("id", conversationId).eq("user_id", session.userId).maybeSingle();

@@ -9,6 +9,16 @@ begin
   if cond is not true then raise exception 'FAIL: %', label; end if;
   raise warning 'PASS: %', label;
 end $$;
+create or replace function pg_temp.denied(stmt text, label text) returns void language plpgsql as $$
+declare n integer;
+begin
+  execute stmt;
+  get diagnostics n = row_count;
+  if n <> 0 then raise exception 'FAIL: % (% filas modificadas)', label, n; end if;
+  raise warning 'PASS: % (0 filas)', label;
+exception when insufficient_privilege then raise warning 'PASS: % (sin permiso)', label;
+end $$;
+grant execute on function pg_temp.denied(text, text) to authenticated;
 
 -- Usuarios de prueba (el disparador crea sus perfiles).
 insert into auth.users (id, email, email_confirmed_at, raw_app_meta_data) values
@@ -26,7 +36,7 @@ select pg_temp.ok((select count(*) from public.profiles) = (select count(*) from
 
 set role authenticated; set request.jwt.claim.sub = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 select pg_temp.ok((select count(*) = 1 from public.profiles), 'RLS: el usuario solo ve su perfil');
-with u as (update public.profiles set is_banned = false, age_verified_at = now() returning 1) select pg_temp.ok((select count(*) = 0 from u), 'RLS: el usuario no puede modificar campos sensibles de su perfil');
+select pg_temp.denied($sql$update public.profiles set is_banned = false, age_verified_at = now()$sql$, 'RLS: el usuario no puede modificar campos sensibles de su perfil');
 select public.record_age_verification('self_declaration');
 reset role;
 select pg_temp.ok((select age_verified_at is not null from public.profiles where id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'), 'verificación de edad ligada a la cuenta mediante función controlada');
@@ -127,12 +137,22 @@ select pg_temp.ok((select outcome = 'not_found' from public.billing_unlock('bbbb
 set role authenticated; set request.jwt.claim.sub = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 select pg_temp.ok((select count(*) = 1 from public.wallets), 'RLS: el usuario solo ve su monedero');
 select pg_temp.ok((select count(*) = 0 from public.wallet_ledger where user_id <> 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'), 'RLS: el usuario no ve movimientos ajenos');
-select pg_temp.ok((select count(*) = 0 from public.admins), 'RLS: la lista de administradores no es visible');
+do $$ declare n int; begin
+  select count(*) into n from public.admins;
+  if n <> 0 then raise exception 'FAIL: la lista de administradores es visible'; end if;
+  raise warning 'PASS: la lista de administradores no es visible (0 filas)';
+exception when insufficient_privilege then raise warning 'PASS: la lista de administradores no es visible (sin permiso)';
+end $$;
 select pg_temp.ok((select count(*) = 2 from public.plans), 'catálogo de planes visible para el usuario');
 reset role;
 set role anon;
 select pg_temp.ok((select count(*) = 3 from public.credit_packs), 'catálogo de packs visible en la landing (anónimo)');
-select pg_temp.ok((select count(*) = 0 from public.wallets), 'anónimo: sin acceso a monederos');
+do $$ declare n int; begin
+  select count(*) into n from public.wallets;
+  if n <> 0 then raise exception 'FAIL: un anónimo ve monederos'; end if;
+  raise warning 'PASS: anónimo: sin acceso a monederos (0 filas)';
+exception when insufficient_privilege then raise warning 'PASS: anónimo: sin acceso a monederos (sin permiso)';
+end $$;
 reset role;
 do $$ begin perform public.billing_admin_adjust('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 100, 'intento no autorizado');
   raise exception 'FAIL: ajuste por un no administrador';
