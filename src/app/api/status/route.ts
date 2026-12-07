@@ -1,6 +1,7 @@
 import { connection, NextResponse } from "next/server";
 import { voiceProvider, faceRefineMode, mediaDebugEnabled, veniceModels, venicePhotoSafeMode, veniceSafeMode, videoSettings } from "@/lib/venice/config";
 import { isSupabaseConfigured } from "@/lib/server/store";
+import { checkSupabaseConfig } from "@/lib/supabase/config-check";
 
 /**
  * Diagnóstico de la configuración en uso (protegido por la puerta de edad y,
@@ -21,5 +22,6 @@ export async function GET() {
     voiceProvider: voiceProvider ?? "sin configurar (notas de voz desactivadas)",
     sensitiveDebugLogs: mediaDebugEnabled(),
     storage: isSupabaseConfigured() ? "supabase" : "local (IndexedDB)",
+    supabaseConfig: checkSupabaseConfig(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY),
   });
 }

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/server/store";
-import { authErrorMessage, isValidEmail } from "@/lib/auth/errors";
+import { authErrorMessage, isAuthUnavailable, isValidEmail } from "@/lib/auth/errors";
 import { afterLogin } from "@/lib/auth/post-login";
 import { clientIp, hit } from "@/lib/auth/rate-limit";
 import { readJson } from "@/lib/server/http";
@@ -22,8 +22,8 @@ export async function POST(request: Request) {
   const supabase = (await getSupabaseServerClient())!;
   const { data, error } = await supabase.auth.verifyOtp({ email, token: code, type: "email" });
   if (error || !data.user) {
-    console.info(JSON.stringify({ event: "auth", op: "otp_verify", outcome: "failed", status: error?.status, code: error?.code }));
-    return NextResponse.json({ error: authErrorMessage(error) }, { status: 400 });
+    console.info(JSON.stringify({ event: "auth", op: "otp_verify", outcome: "failed", status: error?.status, code: error?.code, name: error?.name }));
+    return NextResponse.json({ error: authErrorMessage(error) }, { status: isAuthUnavailable(error) ? 503 : 400 });
   }
   const next = await afterLogin(supabase, data.user.id, { acceptedTerms: body?.acceptTerms === true });
   console.info(JSON.stringify({ event: "auth", op: "otp_verify", outcome: "ok", next }));

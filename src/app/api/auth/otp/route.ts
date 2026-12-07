@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/server/store";
-import { authErrorMessage, isValidEmail } from "@/lib/auth/errors";
+import { authErrorMessage, isAuthUnavailable, isValidEmail } from "@/lib/auth/errors";
 import { otpResendSeconds } from "@/lib/auth/config";
 import { clientIp, hit } from "@/lib/auth/rate-limit";
 import { readJson } from "@/lib/server/http";
@@ -27,8 +27,8 @@ export async function POST(request: Request) {
   const supabase = (await getSupabaseServerClient())!;
   const { error } = await supabase.auth.signInWithOtp({ email, options: { shouldCreateUser: true } });
   if (error) {
-    console.info(JSON.stringify({ event: "auth", op: "otp_send", outcome: "failed", status: error.status, code: error.code }));
-    return NextResponse.json({ error: authErrorMessage(error) }, { status: error.status === 429 ? 429 : 400 });
+    console.info(JSON.stringify({ event: "auth", op: "otp_send", outcome: "failed", status: error.status, code: error.code, name: error.name }));
+    return NextResponse.json({ error: authErrorMessage(error) }, { status: error.status === 429 ? 429 : isAuthUnavailable(error) ? 503 : 400 });
   }
   console.info(JSON.stringify({ event: "auth", op: "otp_send", outcome: "sent" }));
   return NextResponse.json({ ok: true, cooldown });

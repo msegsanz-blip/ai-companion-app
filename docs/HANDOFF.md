@@ -2,6 +2,12 @@
 
 **Última sesión:** 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
 
+## Sesión 3b (2026-12-07): error de acceso por correo en la Preview
+- Causa: errata en `NEXT_PUBLIC_SUPABASE_URL` de Vercel Preview (`qgg…` en vez de `qqg…`). Corregida y redesplegada.
+- `/api/status` → `supabaseConfig.ok` detecta URL y clave de proyectos distintos; fallos de red → 503 «El servicio de acceso no responde».
+- E2E real 37/37 (incluye envío real del código). Falta la prueba manual en la Preview (B-10).
+- Logs de Auth de Supabase: el endpoint `logs.all` se ha retirado; `analytics/endpoints/logs` no expone `auth_logs` con este token.
+
 ## Sesión 3 (2026-12-07): Supabase real
 - Accesos: GitHub (push), Supabase Management API y Vercel API mediante credenciales guardadas en el entorno (nunca en el chat).
 - Migraciones 0001-0013 aplicadas al proyecto `qqgsakmfmgzttwwoweog` (`npm run db:migrate <ref>` aplica solo las pendientes;

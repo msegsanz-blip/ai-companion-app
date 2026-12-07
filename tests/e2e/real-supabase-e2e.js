@@ -46,6 +46,22 @@ const accessToken = async (api) => {
 
 (async () => {
   try {
+    // 0. Configuración y envío REAL del código por correo (SMTP de Supabase) a la dirección de pruebas de Resend,
+    //    que acepta el mensaje sin entregarlo a nadie.
+    const S = await appSession("s");
+    const status = await (await S.api.get("/api/status")).json();
+    check("configuración: la URL y la clave pública son del mismo proyecto", status.supabaseConfig?.ok === true, JSON.stringify(status.supabaseConfig));
+    const sinkEmail = `delivered+kascai-${crypto.randomBytes(4).toString("hex")}@resend.dev`;
+    const sent = await S.api.post("/api/auth/otp", { data: { email: sinkEmail, acceptTerms: true } });
+    check("envío real del código de 6 dígitos desde /api/auth/otp (Supabase + SMTP)", sent.status() === 200 && (await sent.json()).ok === true, String(sent.status()));
+    const resend = await S.api.post("/api/auth/otp", { data: { email: sinkEmail, acceptTerms: true } });
+    check("reenvío inmediato limitado (espera entre códigos)", resend.status() === 429);
+    const sinkLink = await (await admin("/auth/v1/admin/generate_link", { method: "POST", body: JSON.stringify({ type: "magiclink", email: sinkEmail }) })).json();
+    const sinkId = sinkLink.id ?? sinkLink.user?.id;
+    if (sinkId) created.push(sinkId);
+    const sv = await S.api.post("/api/auth/verify", { data: { email: sinkEmail, code: sinkLink.email_otp ?? sinkLink.properties?.email_otp, acceptTerms: true } });
+    check("la cuenta creada por el envío real se verifica con su código → /crear", sv.status() === 200 && (await sv.json()).next === "/crear");
+
     // 1. Registro con correo y código (usuario nuevo) → /crear
     const A = await appSession("a");
     // Usuario nuevo: el código lo emite Supabase al crear la cuenta (generate_link crea el usuario si no existe).

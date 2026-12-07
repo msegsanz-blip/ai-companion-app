@@ -1,5 +1,19 @@
 # Resultados de pruebas
 
+## 2026-12-07 · Incidencia de acceso por correo en la Preview
+- **Síntoma:** «No se ha podido completar el acceso. Inténtalo de nuevo» al pedir el código en la Preview.
+- **Causa real:** errata en la variable de Vercel `NEXT_PUBLIC_SUPABASE_URL` (Preview): `qggsakmfmgzttwwoweog` en lugar de
+  `qqgsakmfmgzttwwoweog`. Supabase JS devolvía `AuthRetryableFetchError` (estado 0) y la app lo mostraba con el mensaje genérico.
+  Reproducido en local con la URL errónea; el SMTP (Resend) y la clave pública eran correctos.
+- **Corrección:** variable corregida (solo Preview) y nuevo despliegue `dpl_HavFZ6h33CF8RVB8SyeARDEtZyRa` (READY). Endurecimiento:
+  `/api/status` compara la referencia de la URL con la de la clave (`supabaseConfig`), los fallos de red/5xx devuelven 503 con
+  «El servicio de acceso no responde» y el registro incluye el tipo de error.
+| Suite | Resultado | Tipo |
+| --- | --- | --- |
+| `tests/e2e/real-supabase-e2e.js` (+4: configuración, envío real del código desde `/api/auth/otp` vía SMTP a la dirección de pruebas de Resend, reenvío limitado, verificación de la cuenta creada) | **37/37** | **Supabase real** + app local + Venice simulado |
+| `npm test` (+4: `auth-config.test.ts`) | 12/12 | Local |
+| Preview desplegada | No probada automáticamente (B-10) | Pendiente de prueba manual |
+
 ## 2026-12-07 · Supabase real (rama `claude/kascai-diseno` = `claude/kascai-launch`, commit `0b959bf`)
 | Suite | Resultado | Tipo |
 | --- | --- | --- |
