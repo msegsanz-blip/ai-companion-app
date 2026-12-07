@@ -4,7 +4,7 @@
 | ID | Bloqueo | Qué hace falta | Bloquea |
 | --- | --- | --- | --- |
 | B-1 | ~~Proyecto Supabase de Kascai~~ **Resuelto 2026-12-07**: proyecto `qqgsakmfmgzttwwoweog` (Frankfurt), migraciones 0001-0013 aplicadas, SMTP propio, código de 6 dígitos, `SUPABASE_SERVICE_ROLE_KEY` (Sensitive, solo Preview de `claude/kascai-diseno`) y `AUTH_GOOGLE_ENABLED` en Vercel | — |
-| B-2 | Google OAuth: activado en Supabase (cliente propio) y en la Preview; la redirección de Supabase a Google es correcta. **Falta que una persona inicie sesión con Google en la Preview** para verificar la configuración de Google Cloud | Probar «Continuar con Google» en la Preview | AUTH-10 |
+| B-2 | Google OAuth: Supabase correcto (proveedor activo, ID de cliente `521793535333-…` y secreto guardados, redirección a Google correcta). **Google rechaza el acceso con `Error 400: redirect_uri_mismatch`** (comprobado 2026-12-07): el cliente OAuth de Google Cloud no tiene registrada la URI `https://qqgsakmfmgzttwwoweog.supabase.co/auth/v1/callback` | Google Cloud Console → APIs y servicios → Credenciales → cliente OAuth `521793535333-…` → «URI de redirección autorizados»: añadir esa URI exacta y guardar; si la pantalla de consentimiento está «En pruebas», añadir los correos que vayan a probar como usuarios de prueba. Después, iniciar sesión con Google en la Preview | AUTH-10 |
 | B-3 | Apple Sign in | Cuenta Apple Developer Program (99 $/año), Services ID, clave `.p8`, Team ID, Key ID | AUTH-11 |
 | B-4 | Correo transaccional | SMTP propio (p. ej. Resend) con dominio verificado | EMAIL-1, OTP para usuarios reales |
 | B-5 | Pasarela de pagos | Elegir proveedor que admita expresamente la actividad; cuenta sandbox | SUB-2, PAY-2 (real) |

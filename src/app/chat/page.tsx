@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/kascai/icons";
+import { AccountMenu } from "@/components/kascai/account-menu";
 import { btn } from "@/components/kascai/ui";
 import { blobToDataUrl, canRecordVoice, fmtTime, Lightbox, prepareUserPhoto, useVoiceNote, VoiceNotePlayer } from "@/components/kascai/chat/media";
 import { api, ApiError, errorText, localPayload, type AppFeatures, type CompanionResponse } from "@/lib/client/api";
@@ -407,15 +408,6 @@ export default function ChatPage() {
     }
   }
 
-  /** Cierra la sesión: la pareja y las conversaciones se conservan en la cuenta. */
-  async function logout() {
-    await fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
-    setMessages([]);
-    setMemory([]);
-    sessionStorage.clear();
-    window.location.replace("/");
-  }
-
   const status =
     pending === "text" ? "escribiendo…" : pending === "voice" ? "grabando un audio…" : pending === "image" ? "preparando una foto…" : pending === "video" ? "preparando un vídeo…" : "en línea";
 
@@ -452,6 +444,14 @@ export default function ChatPage() {
           >
             <Icon name="info" />
           </button>
+          {mode === "supabase" && (
+            <AccountMenu
+              onBeforeLogout={() => {
+                setMessages([]);
+                setMemory([]);
+              }}
+            />
+          )}
         </div>
 
         {showInfo && (
@@ -484,11 +484,6 @@ export default function ChatPage() {
               <button type="button" onClick={deletePartner} className="font-semibold text-brand-deep underline underline-offset-2">
                 Eliminar pareja
               </button>
-              {mode === "supabase" && (
-                <button type="button" onClick={() => void logout()} className="text-ink-soft underline underline-offset-2 hover:text-ink">
-                  Cerrar sesión
-                </button>
-              )}
             </div>
           </section>
         )}

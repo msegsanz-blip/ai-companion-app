@@ -26,7 +26,7 @@ export default function AccessPage({ searchParams }: PageProps<"/acceder">) {
 }
 
 async function AccessGate({ searchParams }: { searchParams: PageProps<"/acceder">["searchParams"] }) {
-  const { error } = await searchParams;
+  const { error, sesion } = await searchParams;
   const enabled = isSupabaseConfigured();
   if (enabled) {
     const supabase = await getSupabaseServerClient();
@@ -39,6 +39,7 @@ async function AccessGate({ searchParams }: { searchParams: PageProps<"/acceder"
       providers={authProviders()}
       resendSeconds={otpResendSeconds()}
       initialError={typeof error === "string" ? (ERRORS[error] ?? null) : null}
+      notice={sesion === "cerrada" ? "Has cerrado sesión. Tu pareja y vuestras conversaciones siguen guardadas en tu cuenta." : null}
     />
   );
 }

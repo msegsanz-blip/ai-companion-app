@@ -1,5 +1,12 @@
 # Resultados de pruebas
 
+## 2026-12-07 · Cerrar sesión y verificación de Google
+| Suite | Resultado | Tipo |
+| --- | --- | --- |
+| `tests/e2e/real-supabase-e2e.js` (+10, navegador real Chromium): menú de la cuenta con correo, «Cerrar sesión» → `/acceder?sesion=cerrada` con aviso, cookies de sesión borradas, token de renovación revocado en Supabase, cuenta/pareja/mensajes intactos, APIs privadas 401, `/chat` y `/crear` → `/acceder`, correo y Google disponibles de nuevo, inicio del flujo de Google, nuevo acceso con correo con la misma pareja | **47/47** | **Supabase real** + app local + Venice simulado |
+| Google OAuth de extremo a extremo (Supabase → Google) | **Falla en Google**: `Error 400: redirect_uri_mismatch` para `https://qqgsakmfmgzttwwoweog.supabase.co/auth/v1/callback` | Real (sin iniciar sesión) |
+| `npm test`, `tsc`, `eslint`, `build` | Correctos | — |
+
 ## 2026-12-07 · Incidencia de acceso por correo en la Preview
 - **Síntoma:** «No se ha podido completar el acceso. Inténtalo de nuevo» al pedir el código en la Preview.
 - **Causa real:** errata en la variable de Vercel `NEXT_PUBLIC_SUPABASE_URL` (Preview): `qggsakmfmgzttwwoweog` en lugar de

@@ -2,6 +2,13 @@
 
 **Última sesión:** 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
 
+## Sesión 3c (2026-12-07): cerrar sesión
+- `AccountMenu` (`src/components/kascai/account-menu.tsx`) en las cabeceras de `/chat` y `/crear`; `GET /api/auth/me` (correo y proveedores).
+- `POST /api/auth/logout`: `signOut({ scope: "local" })` (solo este dispositivo) y borrado garantizado de las cookies `sb-*`
+  en el mismo almacén de cookies; `Clear-Site-Data: "cache"`; la verificación de edad del dispositivo se conserva.
+- E2E real 47/47 (`run-real-e2e.sh` ahora arranca con `AUTH_GOOGLE_ENABLED=true` como la Preview; capturas con `E2E_SCREENSHOTS=<dir>`).
+- Google: `redirect_uri_mismatch` en Google Cloud (B-2).
+
 ## Sesión 3b (2026-12-07): error de acceso por correo en la Preview
 - Causa: errata en `NEXT_PUBLIC_SUPABASE_URL` de Vercel Preview (`qgg…` en vez de `qqg…`). Corregida y redesplegada.
 - `/api/status` → `supabaseConfig.ok` detecta URL y clave de proyectos distintos; fallos de red → 503 «El servicio de acceso no responde».

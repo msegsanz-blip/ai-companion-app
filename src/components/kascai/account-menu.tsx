@@ -1,0 +1,97 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { Icon } from "@/components/kascai/icons";
+
+type Account = { email: string | null; providers: string[] };
+
+const providerLabel = (p: string) => (p === "google" ? "Google" : p === "apple" ? "Apple" : p === "email" ? "correo" : p);
+
+/**
+ * Menú de la cuenta (solo con cuentas de Supabase): correo con el que se ha entrado y «Cerrar sesión».
+ * Cerrar sesión no borra la cuenta, la pareja ni las conversaciones: solo la sesión de este dispositivo.
+ */
+export function AccountMenu({ onBeforeLogout }: { onBeforeLogout?: () => void }) {
+  const [account, setAccount] = useState<Account | null>(null);
+  const [open, setOpen] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/auth/me", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!cancelled && d?.mode === "supabase") setAccount({ email: d.email, providers: d.providers ?? [] });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  if (!account) return null;
+
+  async function logout() {
+    setLeaving(true);
+    onBeforeLogout?.();
+    await fetch("/api/auth/logout", { method: "POST", cache: "no-store" }).catch(() => {});
+    try {
+      sessionStorage.clear();
+    } catch {}
+    // Navegación completa: descarta el estado en memoria y la caché del enrutador de esta sesión.
+    window.location.replace("/acceder?sesion=cerrada");
+  }
+
+  return (
+    <div ref={ref} className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-label="Tu cuenta"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-ink-soft hover:bg-cream-2"
+      >
+        <Icon name="user" />
+      </button>
+      {open && (
+        <div role="menu" aria-label="Tu cuenta" className="absolute right-0 top-12 z-30 w-64 animate-rise rounded-2xl border border-line bg-paper p-2 text-sm shadow-soft">
+          <div className="px-3 py-2">
+            <p className="text-xs text-ink-soft">Has entrado como</p>
+            <p className="truncate font-semibold text-ink" title={account.email ?? undefined}>{account.email ?? "tu cuenta"}</p>
+            {account.providers.length > 0 && (
+              <p className="mt-0.5 text-xs text-ink-soft">con {account.providers.map(providerLabel).join(" y ")}</p>
+            )}
+          </div>
+          <div className="my-1 border-t border-line/70" />
+          <button
+            type="button"
+            role="menuitem"
+            disabled={leaving}
+            onClick={() => void logout()}
+            className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left font-semibold text-ink hover:bg-cream-2 disabled:opacity-60"
+          >
+            <Icon name="logout" className="h-4 w-4 text-brand-deep" />
+            {leaving ? "Cerrando sesión…" : "Cerrar sesión"}
+          </button>
+          <p className="px-3 pb-1 pt-1 text-xs leading-relaxed text-ink-soft">Tu pareja y vuestras conversaciones se conservan en tu cuenta.</p>
+        </div>
+      )}
+    </div>
+  );
+}

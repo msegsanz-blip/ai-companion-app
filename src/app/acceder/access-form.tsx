@@ -12,11 +12,13 @@ export function AccessForm({
   providers,
   resendSeconds,
   initialError,
+  notice,
 }: {
   enabled: boolean;
   providers: { email: boolean; google: boolean; apple: boolean };
   resendSeconds: number;
   initialError: string | null;
+  notice?: string | null;
 }) {
   const [step, setStep] = useState<Step>("options");
   const [terms, setTerms] = useState(false);
@@ -220,6 +222,11 @@ export function AccessForm({
             </form>
           )}
 
+          {notice && !info && !error && step === "options" && (
+            <p role="status" className="rounded-2xl border border-line bg-cream-2 px-4 py-3 text-sm text-ink">
+              {notice}
+            </p>
+          )}
           {info && !error && (
             <p role="status" className="rounded-2xl border border-line bg-cream-2 px-4 py-3 text-sm text-ink">
               {info} Si no lo ves, revisa la carpeta de spam.

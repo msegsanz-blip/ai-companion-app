@@ -12,10 +12,10 @@ Una tarea solo es `done` si sus criterios de aceptación están comprobados por 
 | AUTH-4 | Escrituras de pareja/mensajes/memoria desde el servidor (service role) y RLS solo de lectura para el cliente | Prueba real | **done (real)**: E2E real 33/33 (el navegador no puede escribir ni desbloquear) |
 | AUTH-5 | Tras el acceso: `/crear` sin pareja, `/chat` con pareja (decidido en servidor); una sola pareja | E2E | **done (simulado)**: `/auth/continue`, 409 al crear una segunda, «Eliminar pareja» con confirmación |
 | AUTH-6 | Importar datos del modo local a la cuenta (vista previa, reanudable, sin duplicados, sin borrar lo local hasta confirmar) | E2E con IndexedDB simulado | todo |
-| AUTH-7 | Cerrar sesión (limpia cachés locales, conserva datos en Supabase) | E2E | **done (simulado)** |
+| AUTH-7 | Cerrar sesión (limpia cachés locales, conserva datos en Supabase) | E2E | **done (real en local)**: menú de la cuenta en `/chat` y `/crear`, `signOut` revoca la sesión, cookies borradas, datos conservados, rutas privadas protegidas, nuevo acceso (E2E real 47/47) |
 | AUTH-8 | Aceptación de términos con versión registrada | Prueba DB + E2E | **done (simulado)**: casilla obligatoria, `legal_acceptances` con versión `2026-12-borrador` |
 | AUTH-9 | Protección contra abuso de OTP y registros automatizados (límites de Supabase + captcha) | Configuración verificada | blocked (B-1) |
-| AUTH-10 | Google OAuth propio de Kascai | Inicio de sesión real en Preview | blocked (B-2) |
+| AUTH-10 | Google OAuth propio de Kascai | Inicio de sesión real en Preview | blocked (B-2: `redirect_uri_mismatch` en Google Cloud) |
 | AUTH-11 | Apple Sign in (oculto hasta verificar) | Inicio de sesión real en Preview | blocked (B-3) |
 
 ## P2 · Prueba gratuita y fotos bloqueadas

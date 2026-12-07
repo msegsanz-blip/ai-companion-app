@@ -3,7 +3,7 @@
 // elimina al terminar (solo datos creados por esta prueba).
 // Requiere: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY y SUPABASE_ANON_KEY en el entorno (nunca se imprimen).
 // Uso: node tests/e2e/real-supabase-e2e.js [http://localhost:3100]
-const { request } = require("playwright");
+const { request, chromium } = require("playwright");
 const crypto = require("crypto");
 const BASE = process.argv[2] ?? "http://localhost:3100";
 const SB = process.env.SUPABASE_URL;
@@ -149,11 +149,61 @@ const accessToken = async (api) => {
     const state = await (await B.get("/api/companion")).json();
     check("otro dispositivo con la misma cuenta: misma pareja y conversación", state.mode === "supabase" && state.state?.character?.name === "Lucy" && state.state.messages.length >= 6, `${state.state?.messages?.length} mensajes`);
     check("la foto desbloqueada sigue desbloqueada al recuperar la conversación", state.state.messages.some((m) => m.mediaItemId === locked.mediaItemId && m.locked === false));
-    await B.post("/api/auth/logout");
-    const afterLogout = await B.get("/api/companion");
-    check("tras cerrar sesión: sin acceso a datos privados (401)", afterLogout.status() === 401);
+    await B.dispose();
+
+    // 6b. Cerrar sesión desde el menú de la cuenta (navegador real): sin borrar la cuenta ni la pareja.
+    const before = await A.api.storageState();
+    const authCookie = (cs) => cs.filter((x) => /^sb-.*-auth-token(\.\d+)?$/.test(x.name));
+    let raw = authCookie(before.cookies).sort((a, b) => a.name.localeCompare(b.name)).map((x) => x.value).join("");
+    if (raw.startsWith("base64-")) raw = Buffer.from(raw.slice(7), "base64").toString();
+    const refreshToken = JSON.parse(raw).refresh_token;
+    const charsBefore = (await (await admin(`/rest/v1/characters?user_id=eq.${meA.id}&select=id`)).json()).length;
+    const msgsBefore = (await (await admin(`/rest/v1/messages?select=id,conversations!inner(user_id)&conversations.user_id=eq.${meA.id}`)).json()).length;
+    const browser = await chromium.launch();
+    try {
+      const ctx = await browser.newContext({ baseURL: BASE, storageState: before, viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+      const page = await ctx.newPage();
+      await page.goto("/chat");
+      await page.getByRole("button", { name: "Tu cuenta" }).click();
+      const menu = page.getByRole("menu", { name: "Tu cuenta" });
+      await menu.waitFor();
+      const shots = process.env.E2E_SCREENSHOTS; // carpeta opcional para capturas de revisión visual
+      if (shots) await page.waitForTimeout(600).then(() => page.screenshot({ path: `${shots}/menu-cuenta.png` }));
+      check("menú de la cuenta en el chat: correo y «Cerrar sesión»", (await menu.textContent()).includes(A.email) && (await menu.getByRole("menuitem", { name: "Cerrar sesión" }).count()) === 1);
+      await menu.getByRole("menuitem", { name: "Cerrar sesión" }).click();
+      await page.waitForURL(/\/acceder\?sesion=cerrada$/, { timeout: 15000 });
+      check("tras «Cerrar sesión»: redirige a /acceder con aviso", await page.getByText("Has cerrado sesión").waitFor({ timeout: 10000 }).then(() => true, () => false));
+      if (shots) await page.waitForTimeout(600).then(() => page.screenshot({ path: `${shots}/sesion-cerrada.png` }));
+      check("cookies de sesión de Supabase eliminadas del navegador", authCookie(await ctx.cookies()).length === 0);
+      const refresh = await fetch(`${SB}/auth/v1/token?grant_type=refresh_token`, { method: "POST", headers: { apikey: ANON, "Content-Type": "application/json" }, body: JSON.stringify({ refresh_token: refreshToken }) });
+      check("sesión revocada en Supabase (signOut): el token de renovación ya no sirve", refresh.status >= 400, String(refresh.status));
+      const charsAfter = (await (await admin(`/rest/v1/characters?user_id=eq.${meA.id}&select=id`)).json()).length;
+      const msgsAfter = (await (await admin(`/rest/v1/messages?select=id,conversations!inner(user_id)&conversations.user_id=eq.${meA.id}`)).json()).length;
+      const { status: userStatus } = await admin(`/auth/v1/admin/users/${meA.id}`);
+      check("cerrar sesión no borra la cuenta, la pareja ni la conversación", userStatus === 200 && charsAfter === charsBefore && charsAfter === 1 && msgsAfter === msgsBefore, `${charsBefore}->${charsAfter} parejas, ${msgsBefore}->${msgsAfter} mensajes`);
+      const priv = {};
+      for (const path of ["/api/companion", "/api/auth/me", "/api/chat", "/api/chat/photo", "/api/media/unlock"]) {
+        priv[path] = (path === "/api/companion" || path === "/api/auth/me" ? await ctx.request.get(path) : await ctx.request.post(path, { data: {} })).status();
+      }
+      check("tras cerrar sesión, las APIs privadas exigen sesión (401)", Object.values(priv).every((c) => c === 401), JSON.stringify(priv));
+      for (const path of ["/chat", "/crear"]) {
+        await page.goto(path);
+        check(`tras cerrar sesión, ${path} lleva a /acceder`, new URL(page.url()).pathname === "/acceder" && new URL(page.url()).searchParams.get("next") === path, page.url());
+      }
+      const back = await page.goto("/acceder?sesion=cerrada");
+      const offers = await page.getByText("Continuar con correo electrónico").waitFor({ timeout: 10000 }).then(() => true, () => false);
+      check("/acceder ofrece de nuevo correo y Google", back.status() === 200 && offers && (await page.getByText("Continuar con Google").count()) > 0);
+      const g = await ctx.request.get("/api/auth/google?terms=1", { maxRedirects: 0 });
+      const gLoc = new URL(g.headers().location ?? "http://x/");
+      check("«Continuar con Google» tras cerrar sesión inicia el flujo OAuth en Supabase", g.status() === 307 && gLoc.origin === SB && gLoc.pathname === "/auth/v1/authorize" && gLoc.searchParams.get("provider") === "google", `${g.status()} ${gLoc.origin}${gLoc.pathname}`);
+      await ctx.close();
+    } finally {
+      await browser.close();
+    }
     const relog = await A.api.post("/api/auth/verify", { data: { email: A.email, code: await otpFor(A.email), acceptTerms: false } });
-    check("volver a entrar con la misma cuenta: directo al chat con la misma pareja", (await relog.json()).next === "/chat");
+    check("volver a entrar con correo: directo al chat con la misma pareja", (await relog.json()).next === "/chat");
+    const again2 = await (await A.api.get("/api/companion")).json();
+    check("tras volver a entrar: misma pareja y conversación", again2.state?.character?.name === "Lucy" && again2.state.messages.length === msgsBefore, `${again2.state?.messages?.length} mensajes`);
 
     // 7. Separación entre usuarios (RLS real)
     const C = await appSession("c");

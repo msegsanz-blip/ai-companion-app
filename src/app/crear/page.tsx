@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { KascaiLogo } from "@/components/kascai/brand";
 import { Icon } from "@/components/kascai/icons";
+import { AccountMenu } from "@/components/kascai/account-menu";
 import { btn } from "@/components/kascai/ui";
 import { api, ApiError, type CompanionResponse, errorText } from "@/lib/client/api";
 import { localStore } from "@/lib/client/local-store";
@@ -127,11 +128,14 @@ export default function CreatePartnerPage() {
       <header className="border-b border-line/70 bg-cream/85 backdrop-blur-xl">
         <div className="mx-auto flex h-16 max-w-5xl items-center justify-between px-5">
           <KascaiLogo />
-          {existing && (
-            <Link href="/chat" className={`${btn.base} ${btn.ghost} ${btn.size.md}`}>
-              Ir al chat
-            </Link>
-          )}
+          <div className="flex items-center gap-2">
+            {existing && (
+              <Link href="/chat" className={`${btn.base} ${btn.ghost} ${btn.size.md}`}>
+                Ir al chat
+              </Link>
+            )}
+            {mode === "supabase" && <AccountMenu />}
+          </div>
         </div>
       </header>
 
