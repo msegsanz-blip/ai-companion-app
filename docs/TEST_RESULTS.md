@@ -1,5 +1,16 @@
 # Resultados de pruebas
 
+## 2026-12-07 · Supabase real (rama `claude/kascai-diseno` = `claude/kascai-launch`, commit `0b959bf`)
+| Suite | Resultado | Tipo |
+| --- | --- | --- |
+| Verificación del esquema real (tablas, RLS, políticas, buckets `media`/`locked`, planes, packs, tarifas, límites, funciones, disparadores, 13 migraciones) | 15/15 | **Supabase real** (Management API, solo lectura) |
+| `tests/e2e/real-supabase-e2e.js`: registro con código real, código incorrecto y reutilizado, perfil y términos, pareja única, conversación y reintentos, prueba gratuita, fotos bloqueadas, Storage privado, créditos (sandbox), desbloqueo del original exacto, persistencia entre dispositivos, cierre y nuevo acceso, aislamiento entre usuarios, funciones y escrituras prohibidas al navegador | **33/33** | **Supabase real** + app local + Venice simulado; usuarios de prueba eliminados al terminar |
+| `npm run test:db` con imitación estricta (sin permisos por defecto) | 75/75 | PostgreSQL 16 local |
+| Preview desplegada (`dpl_HBsroTVbZDueXQdAEhxgv7Bbd8oo`, READY) | No probada automáticamente | Bloqueo B-10 |
+
+Errores reales encontrados y corregidos gracias a Supabase real: sin permisos de API por defecto (0013), usuario previo sin perfil (0012),
+plantilla de alta con enlace en lugar de código (configuración de Auth), reintento de mensaje con error 500 y doble respuesta.
+
 ## 2026-12-03 · sesión 2 (rama `claude/kascai-launch`)
 | Suite | Comando | Resultado | Tipo |
 | --- | --- | --- | --- |

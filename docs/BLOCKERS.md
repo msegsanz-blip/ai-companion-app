@@ -3,8 +3,8 @@
 ## Bloqueos (necesitan una acción del usuario)
 | ID | Bloqueo | Qué hace falta | Bloquea |
 | --- | --- | --- | --- |
-| B-1 | No hay proyecto Supabase propio de Kascai | Crear proyecto en supabase.com (región UE), email OTP de 6 dígitos con plantilla `{{ .Token }}`, URLs de retorno de la Preview, variables `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` y `SUPABASE_SERVICE_ROLE_KEY` (sin prefijo público) en Vercel, solo Preview; aplicar las migraciones 0001-0009; para validar: permitir `<ref>.supabase.co` en esta sesión y la clave de servidor por el formulario seguro | AUTH-1, AUTH-3 (validación), AUTH-9, TRIAL-2 |
-| B-2 | Google OAuth | Cliente OAuth «Web» en Google Cloud con retorno `https://<ref>.supabase.co/auth/v1/callback`, configurado en Supabase | AUTH-10 |
+| B-1 | ~~Proyecto Supabase de Kascai~~ **Resuelto 2026-12-07**: proyecto `qqgsakmfmgzttwwoweog` (Frankfurt), migraciones 0001-0013 aplicadas, SMTP propio, código de 6 dígitos, `SUPABASE_SERVICE_ROLE_KEY` (Sensitive, solo Preview de `claude/kascai-diseno`) y `AUTH_GOOGLE_ENABLED` en Vercel | — |
+| B-2 | Google OAuth: activado en Supabase (cliente propio) y en la Preview; la redirección de Supabase a Google es correcta. **Falta que una persona inicie sesión con Google en la Preview** para verificar la configuración de Google Cloud | Probar «Continuar con Google» en la Preview | AUTH-10 |
 | B-3 | Apple Sign in | Cuenta Apple Developer Program (99 $/año), Services ID, clave `.p8`, Team ID, Key ID | AUTH-11 |
 | B-4 | Correo transaccional | SMTP propio (p. ej. Resend) con dominio verificado | EMAIL-1, OTP para usuarios reales |
 | B-5 | Pasarela de pagos | Elegir proveedor que admita expresamente la actividad; cuenta sandbox | SUB-2, PAY-2 (real) |
@@ -14,6 +14,8 @@
 
 Al resolver B-1, añade también en Vercel (Preview): `AUTH_GOOGLE_ENABLED=true` solo cuando Google esté configurado y
 probado. Supabase → Authentication → URL Configuration: Site URL de la Preview y Redirect URL `<preview>/auth/callback`.
+
+| B-10 | Prueba automática sobre la Preview desplegada | El sistema de permisos bloqueó crear un permiso temporal de Vercel para saltar la protección de la Preview. Alternativas: prueba manual del usuario o autorización expresa | Validación de la Preview desplegada |
 
 ## Decisiones comerciales (aprobadas provisionalmente el 2026-12-03; ver DECISIONS.md)
 | ID | Decisión | Propuesta |

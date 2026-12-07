@@ -2,6 +2,14 @@
 
 **Última sesión:** 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
 
+## Sesión 3 (2026-12-07): Supabase real
+- Accesos: GitHub (push), Supabase Management API y Vercel API mediante credenciales guardadas en el entorno (nunca en el chat).
+- Migraciones 0001-0013 aplicadas al proyecto `qqgsakmfmgzttwwoweog` (`npm run db:migrate <ref>` aplica solo las pendientes;
+  `npm run db:setup-sql` genera el script único). Plantilla de alta con código de 6 dígitos.
+- Vercel (solo Preview, rama `claude/kascai-diseno`): `SUPABASE_SERVICE_ROLE_KEY` (Sensitive) y `AUTH_GOOGLE_ENABLED=true`; redeploy READY.
+- E2E real contra Supabase: 33/33 (`tests/e2e/real-supabase-e2e.js`; claves leídas de la Management API en memoria).
+- Pendiente: prueba en la Preview desplegada (B-10) y acceso real con Google (B-2).
+
 ## Sesión 2 (2026-12-03)
 - Decisiones aprobadas aplicadas en DB (0008/0010): 5 retratos, 50 mensajes, `audio_long` = 2 créditos, uso razonable configurable.
 - **Acceso** `/acceder`: correo con código de 6 dígitos y Google (PKCE), Apple preparado y desactivado; todo en servidor,
