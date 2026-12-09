@@ -5,7 +5,10 @@
 ## Sesión 4b (2026-12-09): pagos en la Preview sin webhook
 - Vercel: sin variables de Stripe ni bypass (comprobado). La Preview protegida no puede recibir webhooks; se añadió
   `/api/billing/confirm` y `/api/billing/sync` (consultan a Stripe; mismas funciones idempotentes). E2E 62/62.
-- Falta: `STRIPE_SECRET_KEY` en Vercel (lo introduce el usuario; ver B-11). Después, redesplegar y verificar.
+- `STRIPE_SECRET_KEY` (TEST, Sensitive) configurada por el usuario en Vercel → Preview, solo rama `claude/kascai-diseno`;
+  se eliminó una entrada duplicada sin rama (autorizado). Redespliegue Preview `dpl_6QAJzUfdKQBY7uhzq4L7jhyjCxhT`
+  (2147f70, READY). E2E Stripe local 62/62. La Preview (SSO) no se puede llamar desde aquí: falta la prueba manual
+  del usuario en `/planes` con tarjetas de prueba. `claude/kascai-launch` no tiene la clave (solo diseno).
 
 ## Sesión 4 (2026-12-09): Stripe en modo TEST
 - Ver `docs/PAYMENTS.md`. Migración 0014 aplicada al proyecto real; planes y packs activados (precios de la especificación).
