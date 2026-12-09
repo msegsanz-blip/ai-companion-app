@@ -72,6 +72,9 @@ export async function stripePriceFor(item: { lookupKey: string; amount: number; 
 
 /** Cliente de Stripe del usuario (uno por usuario y modo). Idempotente también ante peticiones simultáneas. */
 export async function customerFor(db: SupabaseClient, userId: string, email: string | null) {
+  // Con una eliminación de cuenta en marcha no se abre ningún pago nuevo (se cancelaría a medias).
+  const deleting = await db.from("account_deletions").select("id").eq("user_id", userId).eq("status", "in_progress").gt("lease_until", new Date().toISOString()).limit(1);
+  if (deleting.error || deleting.data?.length) throw new StoreError("Tu cuenta se está eliminando.", 409);
   const existing = await db.from("payment_customers").select("customer_ref").eq("user_id", userId).eq("provider", PROVIDER).eq("livemode", LIVEMODE).maybeSingle();
   if (existing.data) return existing.data.customer_ref as string;
   const customer = await stripe().customers.create(

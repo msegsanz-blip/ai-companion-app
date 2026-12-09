@@ -1,5 +1,21 @@
 # Resultados de pruebas
 
+## 2026-12-09 · Eliminación definitiva de cuenta (0018)
+- Unitarias: 287/287 (9 nuevas en `account-deletion.test.ts`: orden de pasos, Storage recursivo sin tocar a otros,
+  Stripe repetible y rechazo de clientes LIVE, fallos antes/después de Auth, 409 simultáneo, id no válido, reanudación).
+- Base de datos (`npm run test:db`): 197 PASS, 0 fallos (20 nuevas en `account-deletion.test.sql`: cascada completa,
+  pagos conservados con `user_id` nulo, moderación sin extracto, otro usuario intacto, nuevo alta con el mismo correo,
+  registro de borrado con una ejecución a la vez, reanudable e idempotente, sin acceso desde el navegador).
+- E2E real (`tests/e2e/account-deletion-e2e.js`: **Supabase real + Stripe TEST real + Venice simulado**, cuentas de
+  prueba): **31/31**. Alta por correo, pareja, chat, foto, Checkout abierto y suscripción Basic con webhooks reales →
+  controles (401 sin sesión, 400 sin confirmar o con `userId` ajeno, 403 otro origen, 405 GET) → borrado desde la
+  interfaz → 0 restos en Auth, tablas y Storage; usuario de Auth 404; pago conservado sin persona; en Stripe suscripción
+  `canceled`, Checkout `expired` y cliente borrado; webhook posterior ignorado (`unknown_customer`); nuevo registro con el
+  mismo correo = cuenta nueva vacía; dos borrados simultáneos → 200 + 409; la otra cuenta intacta.
+- Regresión E2E real: Supabase 90/90, Stripe TEST 62/62.
+- **No probado:** alta y borrado con Google (B-2, `redirect_uri_mismatch`); el borrado no depende del proveedor, pero
+  el nuevo registro con la misma cuenta de Google queda para la validación manual.
+
 ## 2026-12-09 · Vídeos tras caducar la reserva (0017) y falsos positivos M-1
 | Suite | Resultado | Tipo |
 | --- | --- | --- |

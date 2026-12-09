@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { cookies } from "next/headers";
+import { clearSupabaseSessionCookies } from "@/lib/auth/session-cookies";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 
 /**
@@ -18,11 +18,6 @@ export async function POST() {
   const res = NextResponse.json({ ok: true, next: "/acceder" }, { headers: { "Cache-Control": "no-store", "Clear-Site-Data": '"cache"' } });
   // Garantía: ninguna cookie de sesión de Supabase sobrevive al cierre (incluidas las troceadas `.0`, `.1`…). Se borran en el
   // mismo almacén de cookies que usa signOut para que esta escritura sea la última y prevalezca.
-  const store = await cookies();
-  for (const c of store.getAll()) {
-    if (/^sb-.+-auth-token(\.\d+)?$/.test(c.name) || /^sb-.+-auth-token-code-verifier$/.test(c.name)) {
-      store.set(c.name, "", { path: "/", maxAge: 0, expires: new Date(0), httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production" });
-    }
-  }
+  await clearSupabaseSessionCookies();
   return res;
 }

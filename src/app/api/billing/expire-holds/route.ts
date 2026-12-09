@@ -1,5 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
-import { NextResponse } from "next/server";
+import { connection, NextResponse } from "next/server";
 import { expireAllHolds } from "@/lib/server/billing";
 import { badRequest, errorResponse } from "@/lib/server/http";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
@@ -10,6 +10,7 @@ import { getSupabaseAdminClient } from "@/lib/supabase/admin";
  * La liberación también ocurre sola, por usuario, al reservar y al consultar el saldo.
  */
 export async function GET(request: Request) {
+  await connection(); // nunca se prerenderiza: cada llamada de la tarea programada se ejecuta de verdad
   const secret = process.env.CRON_SECRET;
   if (!secret) return badRequest("No disponible.", 404);
   const given = Buffer.from(request.headers.get("authorization") ?? "");

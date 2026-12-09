@@ -1,9 +1,10 @@
-import { NextResponse } from "next/server";
+import { connection, NextResponse } from "next/server";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/server/store";
 
 /** Datos mínimos de la cuenta para el menú de usuario (correo y proveedores). 401 sin sesión. */
 export async function GET() {
+  await connection(); // depende de la sesión: nunca se prerenderiza (aunque falten variables al compilar)
   if (!isSupabaseConfigured()) return NextResponse.json({ mode: "local" }, { headers: { "Cache-Control": "no-store" } });
   const supabase = (await getSupabaseServerClient())!;
   const { data } = await supabase.auth.getUser();

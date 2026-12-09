@@ -2,6 +2,24 @@
 
 **Última sesión:** 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
 
+## Sesión 4g (2026-12-09): eliminación definitiva de cuenta
+- Perfil → Configuración (`/cuenta`, entrada «Perfil y configuración» en el menú de la cuenta) → «Eliminar cuenta»:
+  advertencia de irreversibilidad, lista de lo que se borra y de lo que se conserva, casilla y escribir `ELIMINAR`.
+- `POST /api/account/delete` (`src/lib/account/deletion.ts`): usuario solo de la sesión verificada (getUser), cuerpo
+  exactamente `{"confirm":"ELIMINAR"}` (ningún id), cabecera Origin del propio sitio. Pasos idempotentes: Stripe TEST
+  (cancela suscripciones sin prorrateo, caduca Checkouts abiertos, borra el cliente; clientes de `payment_customers` y
+  buscados por `metadata.user_id`) → Storage (`media` y `locked`, carpeta del usuario, recursivo) → Supabase Auth
+  (borrado definitivo; cascada en la base de datos) → Storage otra vez → `account_deletion_finish` (comprueba cero restos).
+  Fallo antes de Auth: 503, la cuenta sigue y el usuario reintenta. Fallo después: queda pendiente y lo completa
+  `GET /api/account/deletions/resume` (`CRON_SECRET`; **sin tarea programada registrada**).
+- Migración `0018_account_deletion.sql` (**aplicada en el Supabase de Kascai**): `payments.user_id` pasa a `on delete set
+  null` (registro contable sin persona); al borrar un perfil se anula `moderation_events.excerpt`; tabla
+  `account_deletions` (sin correo ni contenido; solo service_role); `account_residue(uuid)` cuenta lo que quede del usuario
+  en Auth, todas las tablas y Storage.
+- Con un borrado en curso no se abren pagos nuevos (`customerFor` → 409).
+- Corregido de paso: `/api/billing/expire-holds`, `/api/auth/me` y `GET /api/companion` se prerenderizaban si faltaban
+  variables al compilar (ahora `connection()`); las limpiezas de los E2E borran los pagos de prueba (ya no van en cascada).
+
 ## Sesión 4f (2026-12-09): vídeos tras caducar la reserva (0017) y M-1
 - Migración `0017_video_late_settlement.sql` (**aplicada en el Supabase de Kascai**; no había reservas abiertas).
   `billing_settle_video` es el único paso que autoriza entregar un vídeo: cobra la reserva vigente, no recobra una

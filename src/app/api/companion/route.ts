@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { connection, NextResponse } from "next/server";
 import { appFeatures } from "@/lib/venice/config";
 import { DEFAULT_VOICE_ID, voiceById } from "@/lib/voice/catalog";
 import { isValidCharacterAge } from "@/lib/persona";
@@ -11,6 +11,7 @@ const mode = (): StorageMode => (isSupabaseConfigured() ? "supabase" : "local");
 
 /** Estado del compañero (personaje + historial + memoria). En modo local, el navegador es la fuente. */
 export async function GET() {
+  await connection(); // depende de la sesión: nunca se prerenderiza
   if (!isSupabaseConfigured()) return NextResponse.json({ mode: "local", state: null, features: appFeatures() });
   try {
     const session = await getSession();

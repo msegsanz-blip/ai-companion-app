@@ -364,7 +364,11 @@ const customers = [];
         }
         if (paths.length) await admin(`/storage/v1/object/${bucket}`, { method: "DELETE", body: JSON.stringify({ prefixes: paths }) });
       }
+      // Los pagos se conservan sin usuario al borrar una cuenta (migración 0018): los de prueba se borran después,
+      // cuando el borrado en cascada ya ha eliminado los movimientos que los referencian.
+      const payIds = (await (await admin(`/rest/v1/payments?user_id=eq.${id}&select=id`)).json().catch(() => [])).map((x) => x.id);
       await admin(`/auth/v1/admin/users/${id}`, { method: "DELETE" });
+      if (payIds.length) await admin(`/rest/v1/payments?id=in.(${payIds.join(",")})`, { method: "DELETE" });
     }
     console.log(`limpieza: ${customers.length} clientes de Stripe TEST y ${users.length} usuarios de prueba eliminados`);
     console.log(`\n${pass} passed, ${fail} failed`);

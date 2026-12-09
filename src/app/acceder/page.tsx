@@ -26,7 +26,7 @@ export default function AccessPage({ searchParams }: PageProps<"/acceder">) {
 }
 
 async function AccessGate({ searchParams }: { searchParams: PageProps<"/acceder">["searchParams"] }) {
-  const { error, sesion } = await searchParams;
+  const { error, sesion, cuenta } = await searchParams;
   const enabled = isSupabaseConfigured();
   if (enabled) {
     const supabase = await getSupabaseServerClient();
@@ -39,7 +39,13 @@ async function AccessGate({ searchParams }: { searchParams: PageProps<"/acceder"
       providers={authProviders()}
       resendSeconds={otpResendSeconds()}
       initialError={typeof error === "string" ? (ERRORS[error] ?? null) : null}
-      notice={sesion === "cerrada" ? "Has cerrado sesión. Tu pareja y vuestras conversaciones siguen guardadas en tu cuenta." : null}
+      notice={
+        cuenta === "eliminada"
+          ? "Tu cuenta se ha eliminado definitivamente. Si quieres, puedes registrarte de nuevo y empezar desde cero."
+          : sesion === "cerrada"
+            ? "Has cerrado sesión. Tu pareja y vuestras conversaciones siguen guardadas en tu cuenta."
+            : null
+      }
     />
   );
 }

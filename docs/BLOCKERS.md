@@ -30,6 +30,7 @@ probado. Supabase → Authentication → URL Configuration: Site URL de la Previ
 | M-7 | Coste real de vídeos fallidos | Se desconoce si Venice cobra los vídeos que rechaza o no termina; el usuario no paga en esos casos |
 | M-9 | Vídeo tardío no entregado | Si la reserva caducó y no hay créditos o cupo cuando el vídeo llega, no se entrega y se marca como fallido; el usuario no puede pagarlo después (habría que pedirlo de nuevo). Venice ya lo generó (coste para Kascai, como en M-7) |
 | M-10 | Dos consultas simultáneas del mismo vídeo terminado | Un solo cobro (probado), pero el archivo puede subirse dos veces a Storage (copia huérfana sin coste para el usuario) |
+| M-11 | Eliminación de cuenta: decisiones pendientes | (1) Plazo de conservación de `payments` sin persona y su mención en la política de privacidad (los textos legales aún no describen la eliminación); (2) estadística de moderación sin extracto: confirmar con asesoría si hay que conservar pruebas de intentos ilegales; (3) sin reembolso automático del periodo pagado ni de créditos no gastados al eliminar (comportamiento actual, falta decisión comercial); (4) registrar la tarea programada `/api/account/deletions/resume` (como la de reservas) |
 | M-8 | Clasificador | **Resuelto**: batería real (33 llamadas, 0,0037 $). El clasificador acertó 28/28; se corrigieron 3 errores de las reglas locales (dos lagunas de coerción y «coercion» en un relato). Quedan los 2 casos de M-1 |
 
 ## Decisiones comerciales (aprobadas provisionalmente el 2026-12-03; ver DECISIONS.md)
