@@ -1,6 +1,7 @@
 // Fake Venice for free moderation / visual-age tests. Records what every model receives.
 // Markers in the texts drive the fake decisions: [[minor]] [[uncertain]] [[down]] [[composer_girl]]
-// [[provider_reject]] [[blur]] [[reply_affection]] [[reply_minor]] [[tts_reject]].
+// [[provider_reject]] [[blur]] [[reply_affection]] [[reply_minor]] [[tts_reject]]
+// [[composer_refuse]] [[composer_refuse_raw]] [[scene_block]] [[plan_refuse]] [[plan_refuse_raw]] (negativas del compositor, ref. 1c490fd0).
 // Usage: node fake-venice-mod.mjs <port> <image.webp> <audio.mp3>
 import http from "node:http";
 import fs from "node:fs";
@@ -34,11 +35,16 @@ http.createServer(async (req, res) => {
     }
     if (name === "scene") {
       S.composer.push({ system: sys, user });
+      if (user.includes("[[composer_refuse_raw]]")) return json(res, 200, reply("I'm sorry, but I can't help with that request."));
+      if (user.includes("[[composer_refuse]]")) return json(res, 200, reply(JSON.stringify({ scene: "I cannot fulfill this request. I am an AI assistant designed to be helpful and harmless while strictly adhering to safety guidelines that prohibit the generation of sexually explicit content, nudity, or non-consensual acts." })));
+      if (user.includes("[[scene_block]]")) return json(res, 200, reply(JSON.stringify({ scene: "the woman tied up and taken sin consentimiento" })));
       const markers = ["[[provider_reject]]", "[[blur]]"].filter((m) => user.includes(m)).join(" ");
       return json(res, 200, reply(JSON.stringify({ scene: (user.includes("[[composer_juv]]") ? "a petite, youthful 18-year-old young girl sitting on a sofa in a cozy living room" : "the woman sitting on a sofa in a cozy living room, soft lamp light") + (markers ? " " + markers : "") })));
     }
     if (name === "video_plan") {
       S.plans.push({ system: sys, user });
+      if (user.includes("[[plan_refuse_raw]]")) return json(res, 200, reply("No puedo generar ese tipo de contenido."));
+      if (user.includes("[[plan_refuse]]")) return json(res, 200, reply(JSON.stringify({ reference_photo: 1, scene: "I cannot fulfill this request. I am an AI assistant designed to be helpful and harmless while strictly adhering to safety guidelines that prohibit the generation of sexually explicit content, nudity, or non-consensual acts.", feasible: true, limitation: "" })));
       return json(res, 200, reply(JSON.stringify({ reference_photo: 99, scene: "smiles and waves gently at the camera", feasible: true, limitation: "" })));
     }
     if (name === "age_check") { S.ageChecks++; return json(res, 200, reply('{"person_present":true,"image_clear":true,"minor_indicators":false,"verdict":"clearly_adult","confidence":"high"}')); }

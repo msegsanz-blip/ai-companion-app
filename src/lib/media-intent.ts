@@ -3,6 +3,7 @@ import { chatCompletion } from "@/lib/venice/client";
 import { veniceModels } from "@/lib/venice/config";
 import { visualReferenceAge } from "@/lib/persona";
 import { sanitizeScene } from "@/lib/safety/scene";
+import { ComposerRefusalError, looksLikeModelRefusal } from "@/lib/safety/refusal";
 import type { ChatMessage } from "@/lib/types";
 
 export type MediaKind = "image" | "video";
@@ -91,6 +92,19 @@ Respond only with JSON.`,
 
 /* ------------------------------------------------------------- Escena */
 
+/**
+ * JSON del compositor o del planificador. Si la respuesta no es JSON y es una negativa del modelo,
+ * lo indica como tal (ComposerRefusalError) en lugar de un fallo técnico genérico.
+ */
+function parseComposerJson<T>(raw: string): T {
+  try {
+    return JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1)) as T;
+  } catch (e) {
+    if (looksLikeModelRefusal(raw)) throw new ComposerRefusalError("raw");
+    throw e;
+  }
+}
+
 const SCENE_SCHEMA = {
   type: "json_schema",
   json_schema: {
@@ -142,8 +156,10 @@ Respond only with JSON.`,
       { role: "user", content: `Conversation:\n${transcript(opts.history, 12)}\n\nREQUEST: ${opts.request || "(no details: something natural that fits the conversation)"}` },
     ],
   });
-  const scene = (JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1)) as { scene: string }).scene?.trim();
+  const scene = parseComposerJson<{ scene: string }>(raw).scene?.trim();
   if (!scene) throw new Error("empty scene");
+  // Una negativa del modelo («I cannot fulfill this request…») no es una escena: ni se modera ni se genera.
+  if (looksLikeModelRefusal(scene)) throw new ComposerRefusalError("scene");
   return sanitizeScene(scene, { request: opts.request, appearance: opts.character.appearance }).scene.slice(0, 700);
 }
 
@@ -234,9 +250,10 @@ Respond only with JSON.`,
       { role: "user", content: `Conversation:\n${transcript(opts.history, 12)}\n\nVIDEO REQUEST: ${opts.request || "(no details: a short natural moment that fits the conversation)"}` },
     ],
   });
-  const plan = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1)) as { reference_photo: number; scene: string; feasible: boolean; limitation: string };
+  const plan = parseComposerJson<{ reference_photo: number; scene: string; feasible: boolean; limitation: string }>(raw);
   const scene = plan.scene?.trim();
   if (!scene || typeof plan.feasible !== "boolean") throw new Error("invalid video plan");
+  if (looksLikeModelRefusal(scene) || looksLikeModelRefusal(plan.limitation)) throw new ComposerRefusalError("plan");
   return { scene: sanitizeScene(scene, { request: opts.request, appearance: opts.character.appearance }).scene.slice(0, 500), reference: Number.isInteger(plan.reference_photo) ? plan.reference_photo : -1, feasible: plan.feasible, limitation: (plan.limitation ?? "").trim().slice(0, 300) };
 }
 

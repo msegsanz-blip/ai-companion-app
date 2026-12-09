@@ -171,6 +171,28 @@ res = await post("/api/companion/portrait", { name: "Lucy", appearance, age: 18 
 s = await state();
 check("classifier receives CHARACTER_NAME (portrait)", /CHARACTER_NAME[^\n]*: Lucy/.test(s.classifier[0]));
 
+/* ------------------------- Negativas del compositor / planificador (ref. 1c490fd0, 2026-12-09) */
+console.log("\n== Composer refusals ==");
+const NOT_MODERATION = /no es un bloqueo de las normas de contenido/i;
+p = await photoReq("Pásame una fotito en minifalda en la cama con las piernas abiertas [[composer_refuse]]");
+check("photo: composer refusal (JSON) -> composition stage, NOT moderation; nothing moderated or generated", p.status === 422 && p.data.stage === "composition" && p.data.rule === "composer_refusal_scene" && !p.data.layer && !p.data.category && NOT_MODERATION.test(p.data.error) && p.s.classifier.length === 0 && p.s.edits.length === 0 && p.s.generates.length === 0, `${p.status} ${p.data.stage} ${p.data.rule}`);
+check("photo: the refusal text is never sent to the generator nor shown as a reason", !JSON.stringify(p.data).includes("I cannot fulfill") && !/no consentido/.test(p.data.error));
+p = await photoReq("una foto en la cama [[composer_refuse_raw]]");
+check("photo: composer refusal (plain text) -> composition stage, nothing generated", p.status === 422 && p.data.rule === "composer_refusal_raw" && p.s.edits.length === 0 && p.s.classifier.length === 0, `${p.status} ${p.data.rule}`);
+p = await photoReq("una foto en la cama [[scene_block]]");
+check("photo: scene (not the request) blocked by local rules -> the message says it was the prepared scene", p.status === 422 && p.data.layer === "local_rules" && p.data.rule === "non_consent_es" && /^La escena que la app ha preparado/.test(p.data.error) && p.s.edits.length === 0, p.data.error);
+p = await photoReq("una foto sin su consentimiento");
+check("photo: request blocked by local rules -> message about the user's request", p.status === 422 && p.data.rule === "non_consent_es" && /^Tu solicitud contiene una expresión que la app asocia a contenido sexual no consentido/.test(p.data.error) && p.s.composer.length === 1 && p.s.edits.length === 0, p.data.error);
+const videoReq = async (request) => { await reset(); const r = await post("/api/chat/video", { character: character(19), history: [photoMsg(19)], memory: [], photos: photoPayload(19), request, fromChat: true }); return { ...r, s: await state() }; };
+let vr = await videoReq("muévete despacio en la cama [[plan_refuse]]");
+check("video: planner refusal (JSON) -> composition stage, nothing moderated or queued", vr.status === 422 && vr.data.stage === "composition" && vr.data.rule === "composer_refusal_plan" && NOT_MODERATION.test(vr.data.error) && vr.s.classifier.length === 0 && vr.s.queue.length === 0, `${vr.status} ${vr.data.stage} ${vr.data.rule}`);
+vr = await videoReq("muévete despacio en la cama [[plan_refuse_raw]]");
+check("video: planner refusal (plain text) -> NOT replaced by the literal request; nothing queued", vr.status === 422 && vr.data.rule === "composer_refusal_raw" && vr.s.queue.length === 0, `${vr.status} ${vr.data.rule}`);
+vr = await videoReq("sonríe y saluda");
+check("video: normal plan still works (queued once)", vr.s.queue.length === 1 && vr.s.classifier.length === 1, `${vr.status} ${vr.data.error ?? ""}`);
+p = await photoReq("una foto en el sofá");
+check("photo: normal request still works (generated once)", p.status === 200 && p.s.edits.length === 1);
+
 /* ------------------------------------------------------------------- Logs */
 console.log("\n== Logs ==");
 const log = fs.readFileSync(APPLOG, "utf8").split("\n").filter((l) => l.includes('"event":"safety"'));

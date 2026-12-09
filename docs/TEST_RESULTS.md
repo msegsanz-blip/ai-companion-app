@@ -1,5 +1,16 @@
 # Resultados de pruebas
 
+## 2026-12-09 · Moderación: negativa del compositor (ref. 1c490fd0) y tildes
+Causa: el compositor de escenas (modelo de Venice) devolvió «I cannot fulfill this request… non-consensual…» en lugar de
+la escena; la regla local `non_consent_en` bloqueó ese texto y el usuario vio un motivo falso. La petición era válida.
+| Suite | Resultado | Tipo |
+| --- | --- | --- |
+| `npm test` (+78: caso real 1c490fd0, negativas ES/EN, escenas y frases que NO son negativas, consentimiento con tildes, protecciones de menores/coerción/explotación/ilegal intactas, sin falsos positivos nuevos) | **90/90** | Local |
+| Comparación reglas antiguas vs nuevas (488 frases de las baterías existentes + casos con tildes) | Solo 7 diferencias, todas previstas: «violó» ahora se detecta; espacios dobles; «violar la ley» ya no bloquea | Local |
+| `tests/e2e/mod-e2e.mjs` (+9: negativa del compositor en foto (JSON y texto), negativa del planificador de vídeo (JSON y texto), nada se modera como escena ni se envía al generador, mensaje distinto para petición y escena, foto y vídeo normales siguen funcionando) | **76/76** | Venice simulado |
+| `tests/e2e/real-supabase-e2e.js` (+9: negativas, bloqueos locales y del clasificador sin cobro ni reserva; rechazo de Venice tras reservar → reserva liberada; foto autorizada = 1 crédito; reintento y doble clic con la misma clave = un solo cobro) | **57/57** | **Supabase real** + Venice simulado |
+| `tsc`, `eslint`, `build` | Correctos | — |
+
 ## 2026-12-09 · Pagos sin webhook (Preview protegida)
 | Suite | Resultado | Tipo |
 | --- | --- | --- |

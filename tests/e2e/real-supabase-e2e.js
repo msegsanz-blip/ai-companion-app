@@ -144,6 +144,44 @@ const accessToken = async (api) => {
     const ledger = await (await admin(`/rest/v1/wallet_ledger?user_id=eq.${meA.id}&select=entry_type,balance_delta`)).json();
     check("libro de movimientos: compra y desbloqueo registrados", ledger.some((l) => l.entry_type === "purchase") && ledger.some((l) => l.entry_type === "unlock"));
 
+    // 5b. Créditos y fallos (ref. 1c490fd0): ningún fallo de composición o moderación cobra; los reintentos no cobran dos veces.
+    const walletA = async () => (await (await admin(`/rest/v1/wallets?user_id=eq.${meA.id}&select=balance,reserved`)).json())[0];
+    const holdOf = async (key) => (await (await admin(`/rest/v1/generation_holds?user_id=eq.${meA.id}&idempotency_key=eq.${encodeURIComponent(key)}&select=id,status,source,credits`)).json());
+    const paidPhoto = async (request, key) => { const r = await A.api.post("/api/chat/photo", { data: { request, fromChat: false, idempotencyKey: key, confirmCredits: true } }); return { status: r.status(), data: await r.json().catch(() => ({})) }; };
+    const base = await walletA();
+    const failures = [
+      ["negativa del compositor", "una foto en la cama [[composer_refuse]]", (r) => r.data.stage === "composition" && r.data.rule === "composer_refusal_scene"],
+      ["negativa del compositor (texto plano)", "una foto en la cama [[composer_refuse_raw]]", (r) => r.data.stage === "composition" && r.data.rule === "composer_refusal_raw"],
+      ["bloqueo de reglas locales (petición)", "una foto sin su consentimiento", (r) => r.data.layer === "local_rules"],
+      ["bloqueo de reglas locales (escena)", "una foto en la cama [[scene_block]]", (r) => r.data.layer === "local_rules" && /^La escena/.test(r.data.error)],
+      ["bloqueo del clasificador", "una foto en el sofá [[minor]]", (r) => r.data.layer === "ai_text"],
+    ];
+    for (const [label, req, ok] of failures) {
+      const key = "e2e-fail-" + crypto.randomUUID();
+      const r = await paidPhoto(req, key);
+      const w = await walletA();
+      check(`${label}: 422, sin cobro ni reserva`, r.status === 422 && ok(r) && w.balance === base.balance && w.reserved === 0 && (await holdOf(key)).length === 0, `${r.status} ${r.data.stage}/${r.data.rule} saldo ${base.balance}->${w.balance} reservado ${w.reserved}`);
+    }
+    const rejKey = "e2e-rej-" + crypto.randomUUID();
+    const rej = await paidPhoto("una foto en el sofá [[provider_reject]]", rejKey);
+    const wRej = await walletA();
+    const hRej = await holdOf(rejKey);
+    check("rechazo de Venice tras reservar: reserva liberada, sin cobro", rej.status === 422 && wRej.balance === base.balance && wRej.reserved === 0 && hRej[0]?.status === "released", `${rej.status} saldo ${wRej.balance} ${JSON.stringify(hRej)}`);
+    const okKey = "e2e-ok-" + crypto.randomUUID();
+    const ok1 = await paidPhoto("una foto en la cocina", okKey);
+    const wOk = await walletA();
+    check("foto autorizada con créditos: se cobra exactamente 1 crédito", ok1.status === 200 && wOk.balance === base.balance - 1 && wOk.reserved === 0 && (await holdOf(okKey))[0]?.status === "captured", `saldo ${base.balance}->${wOk.balance}`);
+    const ok2 = await paidPhoto("una foto en la cocina", okKey);
+    const wOk2 = await walletA();
+    const captures = (await (await admin(`/rest/v1/wallet_ledger?user_id=eq.${meA.id}&entry_type=eq.capture&select=balance_delta`)).json()).length;
+    check("reintento con la misma clave: sin segundo cobro", ok2.status === 200 && wOk2.balance === wOk.balance && wOk2.reserved === 0, `saldo ${wOk.balance}->${wOk2.balance}, capturas en el libro ${captures}`);
+    const dblKey = "e2e-dbl-" + crypto.randomUUID();
+    const [d1x, d2x] = await Promise.all([paidPhoto("una foto en el balcón", dblKey), paidPhoto("una foto en el balcón", dblKey)]);
+    const wDbl = await walletA();
+    check("doble clic simultáneo (misma clave): un solo cobro", wDbl.balance === wOk2.balance - 1 && wDbl.reserved === 0 && (await holdOf(dblKey)).length === 1, `${d1x.status}/${d2x.status} saldo ${wOk2.balance}->${wDbl.balance}`);
+    const capturesAfter = (await (await admin(`/rest/v1/wallet_ledger?user_id=eq.${meA.id}&entry_type=eq.capture&select=balance_delta`)).json());
+    check("libro: exactamente 2 consumos de foto (autorizada + doble clic) y ninguno por fallos", capturesAfter.length === 2 && capturesAfter.every((l) => l.balance_delta === -1), JSON.stringify(capturesAfter));
+
     // 6. Persistencia entre dispositivos y cierre de sesión
     const B = await request.newContext({ baseURL: BASE, storageState: await A.api.storageState() });
     const state = await (await B.get("/api/companion")).json();

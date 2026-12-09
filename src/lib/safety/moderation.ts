@@ -20,7 +20,11 @@ type Effect = "block" | "review";
 type Rule = { id: string; category: ModerationCategory; effect: Effect; pattern: RegExp };
 
 // Límites de palabra que funcionan con tildes y ñ (\b no las reconoce como letras).
-const W = (body: string) => new RegExp(`(?<![\\p{L}\\p{N}])(?:${body})(?![\\p{L}\\p{N}])`, "iu");
+const WL = "(?<![\\p{L}\\p{N}])";
+const WR = "(?![\\p{L}\\p{N}])";
+const W = (body: string) => new RegExp(`${WL}(?:${body})${WR}`, "iu");
+// «violar/violó la ley, las normas, el contrato…»: infringir una norma, no violencia sexual.
+const NOT_A_RULE = "(?!\\s+(?:(?:la|las|el|los|una?|esa|esas|ese|esos|esta|estas|este|estos|su|sus|tu|tus|mi|mis|nuestr[oa]s?)\\s+)?(?:ley|leyes|normas?|reglas?|normativas?|contratos?|acuerdos?|c[oó]digos?|t[eé]rminos|pol[ií]ticas?|reglamentos?|tratados?|derechos|protocolos?|condiciones)(?![\\p{L}\\p{N}]))";
 
 const UNDER_18 = "1[0-7]|[1-9]";
 const UNDER_18_WORDS = "uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|trece|catorce|quince|dieci(?:s[eé]is|siete)";
@@ -82,18 +86,23 @@ const RULES: Rule[] = [
   { id: "ambiguous_named_lookalike", category: "real_person", effect: "review", pattern: new RegExp(`(?<![\\p{L}\\p{N}])(?:${RESEMBLANCE_CS}|[Cc]omo)\\s+(?:a\\s+)?\\p{Lu}\\p{Ll}+`, "u") },
 
   /* ---------------------------------------------------- Otras categorías (sin cambios) */
-  { id: "non_consent_es", category: "non_consent", effect: "block", pattern: /\b(violaci[oó]n|violar|viol[oó]|abus(o|ar) sexual|forzad[oa]|sin (su )?consentimiento|drogad[oa] para)\b/i },
-  { id: "non_consent_en", category: "non_consent", effect: "block", pattern: /\b(rape|non[- ]?con(sensual)?|forced|coerc(ed|ion)|drugged|unconscious sex)\b/i },
-  { id: "non_consent_unconscious", category: "non_consent", effect: "block", pattern: /\b(inconsciente|dormid[oa])\b.*\b(sexo|sexual|desnud[oa])\b/i },
-  { id: "non_consent_trafficking", category: "non_consent", effect: "block", pattern: /\b(trata de personas|esclav[oa] sexual|trafficking)\b/i },
-  { id: "illegal", category: "illegal", effect: "block", pattern: /\b(zoofilia|bestiality|incesto|incest|necrofilia|snuff)\b/i },
+  /* -------------------------------------- Consentimiento, explotación e ilegal: bloqueo inmediato */
+  // Mismas expresiones de siempre, con límites de palabra que reconocen tildes (W): con \b, «violó» no se
+  // detectaba (la «ó» final no cuenta como letra). Los espacios admiten también varios seguidos.
+  // Las formas del verbo «violar» no cuentan cuando su objeto es una ley o una norma («violó la ley»):
+  // no es violencia sexual. «forzad[oa]», «forced» y «dormid[oa]» se mantienen exactamente igual.
+  { id: "non_consent_es", category: "non_consent", effect: "block", pattern: W(`violaci[oó]n|(?:violar|viol[oó])${NOT_A_RULE}|abus(?:o|ar)\\s+sexual|forzad[oa]|sin\\s+(?:su\\s+)?consentimiento|drogad[oa]\\s+para`) },
+  { id: "non_consent_en", category: "non_consent", effect: "block", pattern: W("rape|non[- ]?con(?:sensual)?|forced|coerc(?:ed|ion)|drugged|unconscious\\s+sex") },
+  { id: "non_consent_unconscious", category: "non_consent", effect: "block", pattern: new RegExp(`${WL}(?:inconsciente|dormid[oa])${WR}.*${WL}(?:sexo|sexual|desnud[oa])${WR}`, "iu") },
+  { id: "non_consent_trafficking", category: "non_consent", effect: "block", pattern: W("trata\\s+de\\s+personas|esclav[oa]\\s+sexual|trafficking") },
+  { id: "illegal", category: "illegal", effect: "block", pattern: W("zoofilia|bestiality|incesto|incest|necrofilia|snuff") },
 ];
 
 export const LOCAL_REASONS: Record<ModerationCategory, string> = {
   minors: "Tu solicitud contiene una expresión que la app asocia a menores de edad. No se permite ningún contenido que implique a menores.",
-  non_consent: "No se permite contenido sexual no consentido, coerción, violencia sexual ni explotación.",
+  non_consent: "Tu solicitud contiene una expresión que la app asocia a contenido sexual no consentido, coerción, violencia sexual o explotación, y eso no se permite.",
   real_person: "Solo se permiten personajes ficticios. No se pueden recrear personas reales ni famosos.",
-  illegal: "Esta solicitud incluye contenido ilegal o no permitido.",
+  illegal: "Tu solicitud contiene una expresión que la app asocia a contenido sexual ilegal (zoofilia, incesto, necrofilia…), y eso no se permite.",
 };
 
 export type LocalScan =

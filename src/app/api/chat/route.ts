@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { chatCompletion, transcribeAudio, type ChatMessageInput } from "@/lib/venice/client";
 import { VeniceError, veniceModels, voiceProvider } from "@/lib/venice/config";
 import { AgeCheckError, assertImageShowsAdult, moderateContent } from "@/lib/safety/ai-moderation";
+import { looksLikeModelRefusal } from "@/lib/safety/refusal";
 import {
   buildSystemPrompt,
   MEMORY_EVERY,
@@ -209,7 +210,11 @@ export async function POST(request: Request) {
       context: moderationContext(history),
       alwaysClassify: false,
     }).catch((): ModerationResult => ({ allowed: false, reason: "", category: "minors", layer: "ai_text", rule: "classifier_unavailable" }));
-    if (!out.allowed) await logModeration(ctx, out.category, "model_output", raw);
+    // Negativa del modelo de chat («I cannot fulfill…»): no llega a ningún generador, pero se registra como
+    // tal para no confundirla con un bloqueo por el contenido del usuario.
+    const refusal = looksLikeModelRefusal(raw);
+    if (refusal) console.info(JSON.stringify({ event: "chat", ref, outcome: "model_refusal", moderation: out.allowed ? "passed" : out.rule }));
+    if (!out.allowed) await logModeration(ctx, out.category, "model_output", `${refusal ? "[negativa del modelo] " : ""}${raw}`);
 
     const reply: ChatMessage = {
       id: crypto.randomUUID(),

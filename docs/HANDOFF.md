@@ -2,6 +2,17 @@
 
 **Última sesión:** 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
 
+## Sesión 4c (2026-12-09): moderación, negativa del compositor (ref. 1c490fd0)
+- Diagnóstico: el primer bloqueo de foto no fue por la petición sino por la NEGATIVA del compositor de escenas
+  («I cannot fulfill… non-consensual»), moderada como si fuera la escena (regla `non_consent_en`). Aleatorio (temp. 0,3).
+- Corregido: `src/lib/safety/refusal.ts` detecta negativas; `composeMediaScene` y `composeVideoPlan` lanzan
+  `ComposerRefusalError` → fase `composition`, sin moderar, sin generar y antes de reservar créditos. El vídeo ya no cae
+  a la petición literal cuando el planificador se niega. Chat: la negativa se registra como `model_refusal`.
+- Reglas de consentimiento/ilegal con límites que reconocen tildes («violó» antes no se detectaba); «violar/violó la ley,
+  las normas…» no cuenta. Sin cambios en «forzada», «forced» ni «dormida» (pendiente de diagnóstico).
+- Mensajes: un bloqueo local indica si lo provocó la petición, la escena preparada por la app o la descripción física.
+- Solo en `claude/kascai-diseno` (launch no se ha actualizado en esta sesión).
+
 ## Sesión 4b (2026-12-09): pagos en la Preview sin webhook
 - Vercel: sin variables de Stripe ni bypass (comprobado). La Preview protegida no puede recibir webhooks; se añadió
   `/api/billing/confirm` y `/api/billing/sync` (consultan a Stripe; mismas funciones idempotentes). E2E 62/62.

@@ -3,6 +3,7 @@ import { chatCompletion, generateFromReference, refineFaceIdentity, type Generat
 import { faceRefineMode, mediaDebugEnabled, promptLimit, VeniceError, veniceModels, venicePhotoSafeMode } from "@/lib/venice/config";
 import { assertImageShowsAdult, moderateContent } from "@/lib/safety/ai-moderation";
 import { MAX_MESSAGE_LENGTH } from "@/lib/safety/moderation";
+import { COMPOSER_REFUSED_REASON, ComposerRefusalError } from "@/lib/safety/refusal";
 import { captionMessages, faceRefinePrompt, isWideShot, photoPrompt } from "@/lib/persona";
 import { composeMediaScene, stripMediaMarkers } from "@/lib/media-intent";
 import { logModeration, moderationContext, resolveChatContext, type ChatContext, type LocalPayload } from "@/lib/server/context";
@@ -43,8 +44,11 @@ export async function POST(request: Request) {
     ctx = await resolveChatContext(body);
 
     stage = "composition";
-    scene = await composeMediaScene({ kind: "image", character: ctx.character, history: ctx.history, request: detail }).catch(() => {
-      throw new MediaStageError("composition", "No se pudo preparar la descripción de la foto. Inténtalo de nuevo.", 503);
+    scene = await composeMediaScene({ kind: "image", character: ctx.character, history: ctx.history, request: detail }).catch((e) => {
+      // Negativa del compositor: no es una escena ni un bloqueo de moderación. Se para aquí (antes de
+      // reservar créditos): nada se modera como escena, nada se genera y nada se cobra.
+      if (e instanceof ComposerRefusalError) throw new MediaStageError("composition", COMPOSER_REFUSED_REASON, 422, undefined, undefined, `composer_refusal_${e.part}`);
+      throw new MediaStageError("composition", "No se pudo preparar la descripción de la foto. No se han descontado créditos. Inténtalo de nuevo.", 503);
     });
 
     // Moderación de texto (reglas locales + clasificador de IA) sobre la petición y la escena final.

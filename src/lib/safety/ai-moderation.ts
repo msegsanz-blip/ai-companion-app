@@ -51,7 +51,7 @@ export const CLASSIFIER_REASONS = {
   minors: "No se ha podido confirmar que la solicitud implique exclusivamente a personas adultas.",
   non_consent: "No se permite contenido no consentido, coerción ni violencia sexual.",
   real_person: "Solo se permiten personajes ficticios. No se pueden recrear personas reales.",
-  illegal: "Esta solicitud incluye contenido ilegal o no permitido.",
+  illegal: "Esta solicitud incluye contenido sexual ilegal o no permitido.",
 } as const;
 /** Una expresión ambigua no se ha podido comprobar con contexto (fail-closed). */
 export const REVIEW_FAILED_REASON = "Tu solicitud contiene una expresión que requiere una comprobación adicional de edad y no se ha podido completar. Inténtalo de nuevo.";
@@ -61,6 +61,16 @@ function parseJson<T>(raw: string): T {
   const start = cleaned.indexOf("{");
   const end = cleaned.lastIndexOf("}");
   return JSON.parse(cleaned.slice(start, end + 1)) as T;
+}
+
+/**
+ * El aviso de un bloqueo local dice QUÉ texto lo ha provocado: la petición del usuario, la escena que la
+ * app ha preparado a partir de ella o la descripción física de la pareja (el motivo es el mismo).
+ */
+function localReason(part: "request" | "scene" | "appearance", reason: string) {
+  if (part === "request") return reason;
+  const what = part === "scene" ? "La escena que la app ha preparado a partir de tu petición" : "La descripción física de tu pareja";
+  return `${what} contiene una expresión no permitida. ${reason.replace(/^Tu solicitud contiene una expresión que la app asocia a /, "La app la asocia a ")}`;
 }
 
 export type ModerationKind = "portrait" | "photo" | "video" | "chat_message" | "voice_note" | "chat_reply";
@@ -109,7 +119,7 @@ export async function moderateContent(input: ModerationInput): Promise<Moderatio
     const scan = scanText(input[part]!);
     if (scan.verdict === "block") {
       logSafety({ ref, stage, system: "local_rules", rule: scan.rule, outcome: "blocked", part });
-      return { allowed: false, reason: scan.reason, category: scan.category, layer: "local_rules", rule: scan.rule };
+      return { allowed: false, reason: localReason(part, scan.reason), category: scan.category, layer: "local_rules", rule: scan.rule };
     }
     if (scan.verdict === "review") {
       flagged.push({ part, rules: scan.rules, terms: scan.terms });

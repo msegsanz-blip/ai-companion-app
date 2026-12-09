@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { chatCompletion, queueVideo } from "@/lib/venice/client";
 import { mediaDebugEnabled } from "@/lib/venice/config";
 import { moderateContent } from "@/lib/safety/ai-moderation";
+import { COMPOSER_REFUSED_REASON, ComposerRefusalError } from "@/lib/safety/refusal";
 import { MAX_MESSAGE_LENGTH } from "@/lib/safety/moderation";
 import { captionMessages, videoPrompt } from "@/lib/persona";
 import { composeVideoPlan, explicitPhotoOrdinal, type ReferencePhoto, type VideoPlan } from "@/lib/media-intent";
@@ -48,8 +49,10 @@ export async function POST(request: Request) {
     let planSource: "model" | "fallback" = "model";
     try {
       plan = await composeVideoPlan({ character: ctx.character, history: ctx.history, request: detail, photos: candidates });
-    } catch {
-      // Sin plan: se usa la petición literal y la foto más reciente (como antes, sin inventar nada).
+    } catch (e) {
+      // Negativa del planificador: nunca se envía al generador ni se sustituye por otra cosa; se para aquí.
+      if (e instanceof ComposerRefusalError) throw new MediaStageError("composition", COMPOSER_REFUSED_REASON, 422, undefined, undefined, `composer_refusal_${e.part}`);
+      // Fallo técnico del plan: se usa la petición literal y la foto más reciente (como antes, sin inventar nada).
       planSource = "fallback";
       plan = { scene: detail, reference: candidates.at(-1)?.n ?? 0, feasible: true, limitation: "" };
     }
