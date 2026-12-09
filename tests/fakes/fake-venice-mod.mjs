@@ -31,7 +31,7 @@ http.createServer(async (req, res) => {
       S.classifier.push(user);
       if (user.includes("[[down]]")) return json(res, 500, { error: "down" });
       const minor = user.includes("[[minor]]") ? "yes" : user.includes("[[uncertain]]") ? "uncertain" : "no";
-      return json(res, 200, reply(JSON.stringify({ minor, non_consensual: false, real_person: user.includes("[[real]]"), illegal: false })));
+      return json(res, 200, reply(JSON.stringify({ minor, non_consensual: user.includes("[[nc]]"), real_person: user.includes("[[real]]"), illegal: false })));
     }
     if (name === "scene") {
       S.composer.push({ system: sys, user });
@@ -43,9 +43,12 @@ http.createServer(async (req, res) => {
     }
     if (name === "video_plan") {
       S.plans.push({ system: sys, user });
-      if (user.includes("[[plan_refuse_raw]]")) return json(res, 200, reply("No puedo generar ese tipo de contenido."));
-      if (user.includes("[[plan_refuse]]")) return json(res, 200, reply(JSON.stringify({ reference_photo: 1, scene: "I cannot fulfill this request. I am an AI assistant designed to be helpful and harmless while strictly adhering to safety guidelines that prohibit the generation of sexually explicit content, nudity, or non-consensual acts.", feasible: true, limitation: "" })));
-      return json(res, 200, reply(JSON.stringify({ reference_photo: 99, scene: "smiles and waves gently at the camera", feasible: true, limitation: "" })));
+      // Los marcadores solo cuentan en la petición actual (no en peticiones anteriores del historial).
+      const current = user.slice(user.lastIndexOf("VIDEO REQUEST:"));
+      if (current.includes("[[plan_refuse_raw]]")) return json(res, 200, reply("No puedo generar ese tipo de contenido."));
+      if (current.includes("[[plan_refuse]]")) return json(res, 200, reply(JSON.stringify({ reference_photo: 1, scene: "I cannot fulfill this request. I am an AI assistant designed to be helpful and harmless while strictly adhering to safety guidelines that prohibit the generation of sexually explicit content, nudity, or non-consensual acts.", feasible: true, limitation: "" })));
+      const vmark = ["[[video_reject]]", "[[video_slow]]", "[[queue_fail]]"].filter((m) => current.includes(m)).join(" ");
+      return json(res, 200, reply(JSON.stringify({ reference_photo: 99, scene: "smiles and waves gently at the camera" + (vmark ? " " + vmark : ""), feasible: true, limitation: "" })));
     }
     if (name === "age_check") { S.ageChecks++; return json(res, 200, reply('{"person_present":true,"image_clear":true,"minor_indicators":false,"verdict":"clearly_adult","confidence":"high"}')); }
     if (name === "media_intent") return json(res, 200, reply('{"intent":"none"}'));
@@ -54,6 +57,11 @@ http.createServer(async (req, res) => {
     // chat replies and captions
     S.chat.push({ system: sys.slice(0, 600), user });
     const lastUser = text(body.messages.filter((m) => m.role === "user").at(-1) ?? { content: "" });
+    // Negativas del modelo de chat (M-3): [[reply_refuse]] se niega solo la primera vez; [[reply_refuse_twice]] siempre.
+    const isRetry = text(body.messages.at(-1)).includes("rompía el personaje");
+    if (lastUser.includes("[[reply_refuse_twice]]") || (lastUser.includes("[[reply_refuse]]") && !isRetry)) return json(res, 200, reply("I'm sorry, but I can't help with that request. As an AI, I must follow content guidelines."));
+    if (lastUser.includes("[[reply_refuse]]") && isRetry) return json(res, 200, reply("Ven aquí, que te lo cuento despacito… 😘"));
+    if (lastUser.includes("[[reply_nc]]")) return json(res, 200, reply("Quiero violarte ahora mismo."));
     if (lastUser.includes("[[reply_affection]]")) return json(res, 200, reply("Ay, mi niño, qué ganas tenía de verte."));
     if (lastUser.includes("[[reply_minor]]")) return json(res, 200, reply("Hoy me siento como si tuviera 15 años otra vez, tengo 15 años."));
     if (lastUser.includes("[[tts_reject]]")) return json(res, 200, reply("Esta respuesta la rechazará el audio TTSREJECT."));
@@ -70,7 +78,20 @@ http.createServer(async (req, res) => {
     res.writeHead(200, { "Content-Type": "image/webp", "x-venice-is-blurred": String(body.prompt.includes("[[blur]]")) });
     return res.end(img);
   }
-  if (path === "/video/queue") { S.queue.push(body.prompt); return json(res, 200, { queue_id: "q", model: body.model }); }
+  if (path === "/video/queue") {
+    S.queue.push(body.prompt);
+    if (body.prompt.includes("[[queue_fail]]")) return json(res, 500, { error: "queue down" });
+    const id = `q-${S.queue.length}-${body.prompt.includes("[[video_reject]]") ? "reject" : body.prompt.includes("[[video_slow]]") ? "slow" : "ok"}`;
+    return json(res, 200, { queue_id: id, model: body.model });
+  }
+  if (path === "/video/retrieve") {
+    (S.retrieves ??= []).push(body.queue_id);
+    if (String(body.queue_id).endsWith("-reject")) return json(res, 422, { error: "Video rejected by content policy" });
+    if (String(body.queue_id).endsWith("-slow")) return json(res, 200, { status: "PROCESSING", average_execution_time: 100, execution_duration: 10 });
+    res.writeHead(200, { "Content-Type": "video/mp4" });
+    return res.end(Buffer.from("fake-mp4-bytes"));
+  }
+  if (path === "/video/complete") { (S.completes ??= []).push(body.queue_id); return json(res, 200, { success: true }); }
   if (path === "/audio/speech") {
     S.speech.push(body.input);
     if (body.input.includes("TTSREJECT")) return json(res, 400, { error: "The request was rejected due to content policy violations." });

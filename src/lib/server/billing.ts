@@ -17,7 +17,21 @@ async function rpc<T>(session: Session, fn: string, args: Record<string, unknown
 const first = <T>(rows: T[] | T | null): T | null => (Array.isArray(rows) ? (rows[0] ?? null) : rows);
 
 export type Reservation = {
-  outcome: "reserved" | "existing" | "confirmation_required" | "insufficient_credits" | "limit_reached" | "unavailable";
+  /**
+   * Solo "reserved" autoriza a generar. Una clave ya usada (migración 0015) nunca autoriza otra generación:
+   * in_progress (se está generando), completed (ya entregada y cobrada: se recupera de la conversación),
+   * released (falló y se devolvió: hay que pedirla con otra clave), key_conflict (clave de otro contenido).
+   */
+  outcome:
+    | "reserved"
+    | "in_progress"
+    | "completed"
+    | "released"
+    | "key_conflict"
+    | "confirmation_required"
+    | "insufficient_credits"
+    | "limit_reached"
+    | "unavailable";
   hold_id: string | null;
   source: "trial_visible" | "trial_blurred" | "plan" | "credits" | null;
   credits: number;
@@ -30,8 +44,29 @@ export async function reserve(session: Session, kind: ContentKind, idempotencyKe
   if (!r) throw new StoreError("No se pudo reservar la generación.", 503);
   return r;
 }
-export const capture = (session: Session, holdId: string, mediaId?: string) =>
-  rpc<string>(session, "billing_capture", { p_hold: holdId, p_media: mediaId ?? null });
+/** Confirma el cobro (una sola vez) y guarda el mensaje entregado, para recuperarlo si se repite la clave. */
+export const capture = (session: Session, holdId: string, opts: { mediaId?: string; messageId?: string } = {}) =>
+  rpc<string>(session, "billing_capture", { p_hold: holdId, p_media: opts.mediaId ?? null, p_message: opts.messageId ?? null });
+
+/** Mensaje entregado con una reserva ya cobrada (solo del propio usuario). */
+export async function deliveredMessageId(session: Session, holdId: string): Promise<string | null> {
+  const { data } = await session.db.from("generation_holds").select("message_id").eq("id", holdId).eq("user_id", session.userId).maybeSingle();
+  return (data?.message_id as string | null) ?? null;
+}
+
+/** Aviso cuando se repite una clave ya usada (nunca se genera otra vez con ella). */
+export function reusedKeyMessage(outcome: "in_progress" | "completed" | "released" | "key_conflict", what: "la foto" | "el vídeo") {
+  switch (outcome) {
+    case "in_progress":
+      return what === "la foto" ? "Esta foto ya se está generando. Aparecerá en la conversación en cuanto esté lista." : "Este vídeo ya se está generando. Aparecerá en la conversación en cuanto esté listo.";
+    case "completed":
+      return `${what === "la foto" ? "Esta foto ya se generó" : "Este vídeo ya se generó"} y está en la conversación. No se ha vuelto a cobrar.`;
+    case "released":
+      return `Esa petición terminó con un error y no se cobró. Vuelve a pedir ${what}.`;
+    default:
+      return "Esta petición no es válida. Vuelve a intentarlo.";
+  }
+}
 export const release = (session: Session, holdId: string) => rpc<string>(session, "billing_release", { p_hold: holdId });
 
 export async function unlock(session: Session, mediaId: string, confirmCredits: boolean) {

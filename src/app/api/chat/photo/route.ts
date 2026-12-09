@@ -8,8 +8,8 @@ import { captionMessages, faceRefinePrompt, isWideShot, photoPrompt } from "@/li
 import { composeMediaScene, stripMediaMarkers } from "@/lib/media-intent";
 import { logModeration, moderationContext, resolveChatContext, type ChatContext, type LocalPayload } from "@/lib/server/context";
 import { badRequest, photoContext, readJson, signImage, toDataUrl } from "@/lib/server/http";
-import { insertMessages, saveLockedPhoto, saveMediaForCharacter } from "@/lib/server/store";
-import { capture, paymentMessage, release, reserve, type Reservation } from "@/lib/server/billing";
+import { getMessage, insertMessages, saveLockedPhoto, saveMediaForCharacter } from "@/lib/server/store";
+import { capture, deliveredMessageId, paymentMessage, release, reserve, reusedKeyMessage, type Reservation } from "@/lib/server/billing";
 import { makeLockedPreview } from "@/lib/media/locked-preview";
 import { logMedia, mediaFailure, MediaStageError, PROVIDER_REJECTED } from "@/lib/server/media-failure";
 import type { ChatMessage, MediaStage } from "@/lib/types";
@@ -75,7 +75,21 @@ export async function POST(request: Request) {
     if (ctx.mode === "supabase" && ctx.session) {
       const key = typeof body?.idempotencyKey === "string" && /^[\w-]{8,80}$/.test(body.idempotencyKey) ? body.idempotencyKey : crypto.randomUUID();
       const r = await reserve(ctx.session, "photo", key, body?.confirmCredits === true);
-      if (r.outcome !== "reserved" && r.outcome !== "existing") {
+      // Clave ya usada: nunca se genera otra vez con ella (ni gratis ni cobrando de nuevo).
+      if (r.outcome === "completed" || r.outcome === "in_progress" || r.outcome === "released" || r.outcome === "key_conflict") {
+        logMedia({ ref, kind: "image", outcome: "reused_key", reason: r.outcome });
+        if (r.outcome === "completed" && ctx.conversation) {
+          // Ya se entregó y se cobró: se recupera de la conversación (p. ej. si se perdió la respuesta).
+          const id = await deliveredMessageId(ctx.session, r.hold_id!);
+          const delivered = id ? await getMessage(ctx.session, ctx.conversation.id, id) : null;
+          if (delivered) return NextResponse.json({ messages: [delivered], replay: true, ref });
+        }
+        return NextResponse.json(
+          { error: reusedKeyMessage(r.outcome, "la foto"), code: r.outcome === "completed" ? "already_completed" : r.outcome, ref },
+          { status: 409 },
+        );
+      }
+      if (r.outcome !== "reserved") {
         logMedia({ ref, kind: "image", outcome: "payment_required", reason: r.outcome, credits: r.credits });
         return NextResponse.json(
           { error: paymentMessage(r), code: r.outcome === "confirmation_required" ? "confirm_credits" : "payment_required", reason: r.outcome, credits: r.credits, idempotencyKey: key, ref },
@@ -168,11 +182,11 @@ export async function POST(request: Request) {
         const preview = await makeLockedPreview(bytes);
         const mediaItemId = await saveLockedPhoto(ctx.session, { original: { bytes, mime: image.mime }, preview });
         messages = await insertMessages(ctx.session, ctx.conversation.id, [...(userMsg ? [userMsg] : []), { ...photoMsg, mediaItemId }]);
-        await capture(ctx.session, hold.hold_id!, mediaItemId);
+        await capture(ctx.session, hold.hold_id!, { mediaId: mediaItemId, messageId: photoMsg.id });
       } else {
         const mediaPath = await saveMediaForCharacter(ctx.session, ctx.character.id, bytes, image.mime);
         messages = await insertMessages(ctx.session, ctx.conversation.id, [...(userMsg ? [userMsg] : []), { ...photoMsg, mediaPath }]);
-        if (hold?.hold_id) await capture(ctx.session, hold.hold_id);
+        if (hold?.hold_id) await capture(ctx.session, hold.hold_id, { messageId: photoMsg.id });
       }
     } else {
       photoMsg.mediaUrl = toDataUrl(image.mime, image.base64);

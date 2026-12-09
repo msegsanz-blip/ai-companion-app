@@ -3,6 +3,7 @@ import { chatCompletion, transcribeAudio, type ChatMessageInput } from "@/lib/ve
 import { VeniceError, veniceModels, voiceProvider } from "@/lib/venice/config";
 import { AgeCheckError, assertImageShowsAdult, moderateContent } from "@/lib/safety/ai-moderation";
 import { looksLikeModelRefusal } from "@/lib/safety/refusal";
+import { categoryDecline, refusalRetryInstruction, softDecline } from "@/lib/safety/chat-refusal";
 import {
   buildSystemPrompt,
   MEMORY_EVERY,
@@ -32,7 +33,6 @@ import type { ChatMessage, ModerationResult } from "@/lib/types";
 
 export const maxDuration = 60;
 
-const FALLBACK_REFUSAL = "Prefiero no seguir por ahí. ¿Hablamos de otra cosa? 💬";
 
 export async function POST(request: Request) {
   const body = await readJson<LocalPayload & { message?: { id?: string; content?: string; image?: string; audio?: string } }>(request);
@@ -198,6 +198,20 @@ export async function POST(request: Request) {
       if (simulatesMediaSend(raw)) raw = stripSimulatedSends(raw) || "😊";
     }
 
+    // Negativa genérica del modelo («I cannot fulfill…»): un solo reintento como el personaje (M-3). Si insiste,
+    // respuesta breve en personaje. Nunca se reintenta más de una vez.
+    let refusal: "none" | "retried" | "replaced" = "none";
+    if (looksLikeModelRefusal(raw)) {
+      refusal = "retried";
+      const retry = await chatCompletion({ messages: [...modelMessages, { role: "system", content: refusalRetryInstruction(ctx.character.name) }] }).catch(() => "");
+      const clean = simulatesMediaSend(retry) ? stripSimulatedSends(retry) : retry;
+      if (clean.trim() && !looksLikeModelRefusal(clean)) raw = clean;
+      else {
+        refusal = "replaced";
+        raw = softDecline(ref);
+      }
+    }
+
     // La respuesta pasa las mismas reglas: un término afectuoso («mi niño») se comprueba con contexto
     // en lugar de sustituir la respuesta; si se confirma un problema o falla la comprobación, se sustituye.
     const out = await moderateContent({
@@ -210,17 +224,16 @@ export async function POST(request: Request) {
       context: moderationContext(history),
       alwaysClassify: false,
     }).catch((): ModerationResult => ({ allowed: false, reason: "", category: "minors", layer: "ai_text", rule: "classifier_unavailable" }));
-    // Negativa del modelo de chat («I cannot fulfill…»): no llega a ningún generador, pero se registra como
-    // tal para no confundirla con un bloqueo por el contenido del usuario.
-    const refusal = looksLikeModelRefusal(raw);
-    if (refusal) console.info(JSON.stringify({ event: "chat", ref, outcome: "model_refusal", moderation: out.allowed ? "passed" : out.rule }));
-    if (!out.allowed) await logModeration(ctx, out.category, "model_output", `${refusal ? "[negativa del modelo] " : ""}${raw}`);
+    // Registro: la negativa del modelo no es un bloqueo por el contenido del usuario.
+    if (refusal !== "none") console.info(JSON.stringify({ event: "chat", ref, outcome: "model_refusal", handled: refusal, moderation: out.allowed ? "passed" : out.rule }));
+    if (!out.allowed) await logModeration(ctx, out.category, "model_output", raw);
 
     const reply: ChatMessage = {
       id: crypto.randomUUID(),
       role: "assistant",
       kind: "text",
-      content: out.allowed ? raw : FALLBACK_REFUSAL,
+      // Respuesta bloqueada por la moderación: frase breve en personaje según el motivo (sin sermones).
+      content: out.allowed ? raw : categoryDecline(out.category, ref, out.rule),
       createdAt: new Date(now + 1).toISOString(),
     };
 

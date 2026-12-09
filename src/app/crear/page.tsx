@@ -71,7 +71,7 @@ export default function CreatePartnerPage() {
 
   async function generate() {
     setError(null);
-    const mod = moderateText(`${name} ${appearance}`);
+    const mod = moderateText(`${name} ${appearance}`, { media: true });
     if (!mod.allowed) return setError(mod.reason);
     setLoading(true);
     try {

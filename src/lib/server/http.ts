@@ -81,7 +81,8 @@ export const portraitContext = (name: string, appearance: string, age?: number) 
 
 /* --------------------------------------------------------- Trabajos de vídeo */
 
-export type VideoJob = { queueId: string; model: string; downloadUrl: string | null; messageId: string; issuedAt: number };
+/** holdId: reserva de cobro del vídeo (Supabase); se confirma al terminar y se libera si falla. */
+export type VideoJob = { queueId: string; model: string; downloadUrl: string | null; messageId: string; issuedAt: number; holdId?: string };
 
 export async function signJob(job: VideoJob) {
   const payload = Buffer.from(JSON.stringify(job)).toString("base64url");
@@ -89,14 +90,22 @@ export async function signJob(job: VideoJob) {
 }
 
 export async function verifyJob(token: unknown): Promise<VideoJob | null> {
+  const r = await readJob(token);
+  return r && !r.expired ? r.job : null;
+}
+
+/**
+ * Trabajo firmado por el servidor, aunque haya caducado (para liberar su reserva de cobro). Solo se acepta
+ * con una firma válida: nunca un trabajo inventado o modificado por el navegador.
+ */
+export async function readJob(token: unknown): Promise<{ job: VideoJob; expired: boolean } | null> {
   if (typeof token !== "string") return null;
   const [payload, sig] = token.split(".");
   if (!payload || !sig || (await hmac(`job:${payload}`)) !== sig) return null;
   try {
     const job = JSON.parse(Buffer.from(payload, "base64url").toString()) as VideoJob;
     // Venice conserva los vídeos un tiempo limitado; los enlaces de descarga duran 24 h.
-    if (Date.now() - job.issuedAt > 24 * 60 * 60 * 1000) return null;
-    return job;
+    return { job, expired: Date.now() - job.issuedAt > 24 * 60 * 60 * 1000 };
   } catch {
     return null;
   }

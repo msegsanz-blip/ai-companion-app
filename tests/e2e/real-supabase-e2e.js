@@ -182,6 +182,75 @@ const accessToken = async (api) => {
     const capturesAfter = (await (await admin(`/rest/v1/wallet_ledger?user_id=eq.${meA.id}&entry_type=eq.capture&select=balance_delta`)).json());
     check("libro: exactamente 2 consumos de foto (autorizada + doble clic) y ninguno por fallos", capturesAfter.length === 2 && capturesAfter.every((l) => l.balance_delta === -1), JSON.stringify(capturesAfter));
 
+    // 5c. Claves de un solo uso (M-4): una clave usada nunca genera otra foto; la entregada se recupera de la conversación.
+    const FAKE = "http://127.0.0.1:3903/api/v1";
+    const fakeState = async () => (await fetch(`${FAKE}/__state`)).json();
+    let edits0 = (await fakeState()).edits.length;
+    const replayed = await paidPhoto("una foto en la cocina", okKey);
+    const wAgain = await walletA();
+    check("clave ya cobrada: se recupera la MISMA foto de la conversación, sin generar ni cobrar", replayed.status === 200 && replayed.data.replay === true && replayed.data.messages?.[0]?.id && ok1.data.messages.some((m) => m.id === replayed.data.messages[0].id) && (await fakeState()).edits.length === edits0 && wAgain.balance === wDbl.balance, `${replayed.status} replay=${replayed.data.replay} saldo ${wAgain.balance}`);
+    const relKey = await paidPhoto("una foto en el sofá", rejKey);
+    check("clave de una petición fallida (liberada): 409, sin generar ni cobrar", relKey.status === 409 && relKey.data.code === "released" && (await fakeState()).edits.length === edits0 && (await walletA()).balance === wDbl.balance, `${relKey.status} ${relKey.data.code}`);
+    const fresh = await paidPhoto("una foto en el sofá", "e2e-new-" + crypto.randomUUID());
+    check("con una clave nueva se puede volver a pedir (y se cobra 1)", fresh.status === 200 && (await walletA()).balance === wDbl.balance - 1);
+    edits0 = (await fakeState()).edits.length;
+    const dbl2 = "e2e-dbl2-" + crypto.randomUUID();
+    const [e1, e2] = await Promise.all([paidPhoto("una foto en el jardín", dbl2), paidPhoto("una foto en el jardín", dbl2)]);
+    const gens = (await fakeState()).edits.length - edits0;
+    check("doble clic simultáneo: UNA sola generación (la otra petición recibe 409 o la foto ya entregada)", gens === 1 && [e1, e2].filter((x) => x.status === 200).length >= 1 && [e1, e2].every((x) => x.status === 200 || (x.status === 409 && x.data.code === "in_progress")), `${e1.status}/${e2.status} generaciones ${gens}`);
+
+    // 5d. Vídeos con cobro (M-5): 5 créditos con confirmación; Premium usa primero sus vídeos incluidos; devolución si falla.
+    const video = async (request, key, confirm = true) => { const r = await A.api.post("/api/chat/video", { data: { request, fromChat: false, idempotencyKey: key, confirmCredits: confirm } }); return { status: r.status(), data: await r.json().catch(() => ({})) }; };
+    const poll = async (job) => { const r = await A.api.post("/api/chat/video/status", { data: { job } }); return { status: r.status(), data: await r.json().catch(() => ({})) }; };
+    const vBase = await walletA();
+    let q0 = (await fakeState()).queue.length;
+    const vk1 = "e2e-video-" + crypto.randomUUID();
+    const ask5 = await video("sonríe y saluda", vk1, false);
+    check("vídeo con créditos: pide confirmar 5 créditos antes de generar nada", ask5.status === 402 && ask5.data.code === "confirm_credits" && ask5.data.credits === 5 && (await fakeState()).queue.length === q0, `${ask5.status} ${ask5.data.code} ${ask5.data.credits}`);
+    const v1 = await video("sonríe y saluda", vk1);
+    const vMsg = v1.data.messages?.find((m) => m.kind === "video");
+    const wV1 = await walletA();
+    check("confirmado: vídeo en cola y 5 créditos reservados (aún no cobrados)", v1.status === 200 && !!vMsg?.job && wV1.balance === vBase.balance && wV1.reserved === 5 && (await holdOf(vk1))[0]?.status === "reserved", `${v1.status} saldo ${wV1.balance}/${wV1.reserved}`);
+    const v1b = await video("sonríe y saluda", vk1);
+    check("misma clave mientras se genera: 409 y ningún vídeo nuevo en cola", v1b.status === 409 && v1b.data.code === "in_progress" && (await fakeState()).queue.length === q0 + 1, `${v1b.status} ${v1b.data.code}`);
+    const st1 = await poll(vMsg.job);
+    const wV2 = await walletA();
+    check("vídeo listo: se cobran exactamente 5 créditos", st1.status === 200 && st1.data.status === "completed" && wV2.balance === vBase.balance - 5 && wV2.reserved === 0 && (await holdOf(vk1))[0]?.status === "captured", `${st1.data.status} saldo ${wV2.balance}/${wV2.reserved}`);
+    const st1b = await poll(vMsg.job);
+    check("consultar otra vez el vídeo terminado no vuelve a cobrar", (await walletA()).balance === wV2.balance, String(st1b.status));
+    const v1c = await video("sonríe y saluda", vk1);
+    check("misma clave con el vídeo ya entregado: se recupera de la conversación, sin generar ni cobrar", v1c.status === 200 && v1c.data.replay === true && v1c.data.messages?.[0]?.id === vMsg.id && (await fakeState()).queue.length === q0 + 1 && (await walletA()).balance === wV2.balance, `${v1c.status} replay=${v1c.data.replay}`);
+    const vk2 = "e2e-video-rej-" + crypto.randomUUID();
+    const v2 = await video("sonríe y saluda [[video_reject]]", vk2);
+    const st2 = await poll(v2.data.messages?.find((m) => m.kind === "video")?.job);
+    const wV3 = await walletA();
+    check("Venice rechaza el vídeo: reserva liberada, 0 créditos cobrados, aviso sin cobro", st2.data.status === "failed" && /No se han descontado créditos/.test(st2.data.error) && wV3.balance === wV2.balance && wV3.reserved === 0 && (await holdOf(vk2))[0]?.status === "released", `${st2.data.status} saldo ${wV3.balance}/${wV3.reserved}`);
+    const v2b = await video("sonríe y saluda [[video_reject]]", vk2);
+    check("clave del vídeo fallido: 409, no genera otro gratis", v2b.status === 409 && v2b.data.code === "released");
+    const vk3 = "e2e-video-qf-" + crypto.randomUUID();
+    const v3 = await video("sonríe y saluda [[queue_fail]]", vk3);
+    const wV4 = await walletA();
+    check("Venice no acepta la cola: reserva liberada, sin cobro", v3.status >= 500 && wV4.balance === wV2.balance && wV4.reserved === 0 && (await holdOf(vk3))[0]?.status === "released", `${v3.status} saldo ${wV4.balance}/${wV4.reserved}`);
+    const vk4 = "e2e-video-mod-" + crypto.randomUUID();
+    q0 = (await fakeState()).queue.length;
+    const v4 = await video("muévete sin su consentimiento", vk4);
+    check("vídeo bloqueado por moderación: sin reserva, sin cobro y nada en cola", v4.status === 422 && (await holdOf(vk4)).length === 0 && (await fakeState()).queue.length === q0 && (await walletA()).reserved === 0, `${v4.status} ${v4.data.rule}`);
+    const vk5 = "e2e-video-plan-" + crypto.randomUUID();
+    const v5 = await video("sonríe y saluda [[plan_refuse]]", vk5);
+    check("negativa del planificador de vídeo: sin reserva ni cobro", v5.status === 422 && v5.data.stage === "composition" && (await holdOf(vk5)).length === 0);
+    // Premium: primero los vídeos incluidos, sin tocar los créditos.
+    await admin("/rest/v1/subscriptions", { method: "POST", body: JSON.stringify({ user_id: meA.id, plan_id: "premium", status: "active", current_period_start: new Date(Date.now() - 86400000).toISOString(), current_period_end: new Date(Date.now() + 29 * 86400000).toISOString() }) });
+    const wP0 = await walletA();
+    const vk6 = "e2e-video-prem-" + crypto.randomUUID();
+    const v6 = await video("sonríe y saluda", vk6, false);
+    const h6 = (await holdOf(vk6))[0];
+    check("Premium: el vídeo usa un vídeo incluido del mes (sin pedir créditos ni tocarlos)", v6.status === 200 && h6?.source === "plan" && h6?.credits === 0 && (await walletA()).balance === wP0.balance, `${v6.status} ${JSON.stringify(h6)}`);
+    const st6 = await poll(v6.data.messages?.find((m) => m.kind === "video")?.job);
+    const counters = await (await admin(`/rest/v1/usage_counters?user_id=eq.${meA.id}&kind=eq.video&select=used,period_start`)).json();
+    const used = counters.reduce((n, c) => n + c.used, 0);
+    check("Premium: el vídeo entregado cuenta 1 de los 5 incluidos y los créditos quedan intactos", used === 1 && (await holdOf(vk6))[0]?.status === "captured" && (await walletA()).balance === wP0.balance, `usados ${used} ${JSON.stringify(counters)} poll ${st6.status}/${st6.data.status} hold ${(await holdOf(vk6))[0]?.status}`);
+    await admin(`/rest/v1/subscriptions?user_id=eq.${meA.id}`, { method: "DELETE" });
+
     // 6. Persistencia entre dispositivos y cierre de sesión
     const B = await request.newContext({ baseURL: BASE, storageState: await A.api.storageState() });
     const state = await (await B.get("/api/companion")).json();

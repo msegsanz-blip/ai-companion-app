@@ -9,7 +9,8 @@ import { composeVideoPlan, explicitPhotoOrdinal, type ReferencePhoto, type Video
 import { logModeration, moderationContext, resolveChatContext, type ChatContext, type LocalPayload } from "@/lib/server/context";
 import { badRequest, decodeImageDataUrl, photoContext, readJson, signJob, verifyImageSignature, type DecodedImage } from "@/lib/server/http";
 import { logMedia, mediaFailure, MediaStageError } from "@/lib/server/media-failure";
-import { downloadMedia, insertMessages } from "@/lib/server/store";
+import { downloadMedia, getMessage, insertMessages } from "@/lib/server/store";
+import { deliveredMessageId, paymentMessage, release, reserve, reusedKeyMessage, type Reservation } from "@/lib/server/billing";
 import type { ChatMessage, MediaStage } from "@/lib/types";
 
 export const maxDuration = 60;
@@ -29,7 +30,7 @@ type Candidate = ReferencePhoto & { id: string; load: () => Promise<DecodedImage
  * Venice lo procesa en cola; el navegador consulta el estado en /api/chat/video/status.
  */
 export async function POST(request: Request) {
-  const body = await readJson<LocalPayload & { request?: string; fromChat?: boolean; photos?: LocalPhoto[] }>(request);
+  const body = await readJson<LocalPayload & { request?: string; fromChat?: boolean; photos?: LocalPhoto[]; idempotencyKey?: string; confirmCredits?: boolean }>(request);
   const detail = body?.request?.trim() ?? "";
   const fromChat = body?.fromChat === true;
   if (detail.length > MAX_MESSAGE_LENGTH) return badRequest("Petición demasiado larga.");
@@ -39,6 +40,7 @@ export async function POST(request: Request) {
   let stage: MediaStage = "context";
   let ctx: ChatContext | undefined;
   let scene: string | undefined;
+  let hold: Reservation | null = null;
   try {
     ctx = await resolveChatContext(body);
     const candidates = await referenceCandidates(ctx, body?.photos, ref);
@@ -89,6 +91,31 @@ export async function POST(request: Request) {
       throw new MediaStageError("moderation", mod.reason, 422, mod.category, mod.layer, mod.rule);
     }
 
+    // Cuentas (después de la moderación: un bloqueo nunca cobra). Premium consume primero sus vídeos incluidos;
+    // después, créditos con confirmación explícita (5 por vídeo de 5 s). La reserva se confirma cuando el vídeo
+    // está listo (/api/chat/video/status) y se libera si falla. Una clave ya usada nunca genera otro vídeo.
+    if (ctx.mode === "supabase" && ctx.session) {
+      const key = typeof body?.idempotencyKey === "string" && /^[\w-]{8,80}$/.test(body.idempotencyKey) ? body.idempotencyKey : crypto.randomUUID();
+      const r = await reserve(ctx.session, "video_5s", key, body?.confirmCredits === true);
+      if (r.outcome === "completed" || r.outcome === "in_progress" || r.outcome === "released" || r.outcome === "key_conflict") {
+        logMedia({ ref, kind: "video", outcome: "reused_key", reason: r.outcome });
+        if (r.outcome === "completed" && ctx.conversation) {
+          const id = await deliveredMessageId(ctx.session, r.hold_id!);
+          const delivered = id ? await getMessage(ctx.session, ctx.conversation.id, id) : null;
+          if (delivered) return NextResponse.json({ messages: [delivered], replay: true, ref });
+        }
+        return NextResponse.json({ error: reusedKeyMessage(r.outcome, "el vídeo"), code: r.outcome === "completed" ? "already_completed" : r.outcome, ref }, { status: 409 });
+      }
+      if (r.outcome !== "reserved") {
+        logMedia({ ref, kind: "video", outcome: "payment_required", reason: r.outcome, credits: r.credits });
+        return NextResponse.json(
+          { error: paymentMessage(r, "este vídeo"), code: r.outcome === "confirmation_required" ? "confirm_credits" : "payment_required", reason: r.outcome, credits: r.credits, idempotencyKey: key, ref },
+          { status: 402 },
+        );
+      }
+      hold = r;
+    }
+
     // 3. Primer fotograma: la foto elegida o, si no hay ninguna válida, el retrato.
     stage = "context";
     const image = chosen ? await chosen.load() : await ctx.loadPortrait();
@@ -137,7 +164,7 @@ export async function POST(request: Request) {
       content: caption.replace(/^["“]|["”]$/g, ""),
       status: "pending",
       scene,
-      job: await signJob({ ...job, messageId: videoMsgId, issuedAt: now }),
+      job: await signJob({ ...job, messageId: videoMsgId, issuedAt: now, ...(hold?.hold_id ? { holdId: hold.hold_id } : {}) }),
       createdAt: new Date(now + 1).toISOString(),
     };
 
@@ -147,6 +174,8 @@ export async function POST(request: Request) {
     }
     return NextResponse.json({ messages, ref });
   } catch (error) {
+    // Nada en marcha: se libera la reserva (créditos o vídeo incluido del plan). Sin reintentos automáticos.
+    if (hold?.hold_id && ctx?.session) await release(ctx.session, hold.hold_id).catch(() => {});
     return mediaFailure({ error, stage, kind: "video", ref, started, fromChat, ctx, request: detail, scene });
   }
 }

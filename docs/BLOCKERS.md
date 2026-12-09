@@ -18,14 +18,17 @@ probado. Supabase → Authentication → URL Configuration: Site URL de la Previ
 | B-11 | Stripe en la Preview (clave configurada 2026-12-09; pendiente prueba manual) | `STRIPE_SECRET_KEY` (TEST) en Vercel → Preview, rama `claude/kascai-diseno`, tipo Sensitive (el formulario seguro de Claude Code guarda la clave en el proxy de red y no puede copiarse a Vercel). Webhook en la Preview: no creado (la Preview está protegida y no hay bypass autorizado); los pagos se confirman consultando a Stripe | Pagos en la Preview |
 | B-10 | Prueba automática sobre la Preview desplegada | El sistema de permisos bloqueó crear un permiso temporal de Vercel para saltar la protección de la Preview. Alternativas: prueba manual del usuario o autorización expresa | Validación de la Preview desplegada |
 
-## Pendientes de moderación y cobro (2026-12-09, sin cambios hasta decidir)
+## Pendientes de moderación y cobro (actualizado 2026-12-09)
 | ID | Tema | Detalle |
 | --- | --- | --- |
-| M-1 | «forzada», «forced», «dormida … desnuda» | Bloqueo local sin contexto («sonrisa forzada», «a forced smile», «me quedé dormida… foto desnuda»). Posibles falsos positivos no demostrados con casos reales: requieren diagnóstico y pruebas antes de tocar nada |
-| M-2 | «violarte», «violarla», «violaron» | La regla local nunca los detectó (antes ni ahora). En fotos y vídeos los revisa el clasificador; en el chat solo si hay otra expresión ambigua. Reforzarlo requiere decisión |
-| M-3 | Negativa del modelo de chat | Si el modelo de chat responde «I cannot…», hoy se muestra (o se sustituye si la moderación la bloquea); ya se registra como `model_refusal`. Falta decidir si se reintenta o se sustituye por una respuesta en personaje |
-| M-4 | Reutilizar una clave idempotente ya usada | Un cliente manipulado que repite una clave cuyo cargo ya se capturó o liberó recibe otra generación sin nuevo cobro (nunca un cobro doble). La app no lo hace (genera una clave nueva tras cada fallo). Corregirlo requiere cambiar `billing_reserve` (migración) |
-| M-5 | Vídeo sin cobro | La ruta de vídeo no reserva créditos ni prestaciones (pendiente de la tarea de cobro de vídeo) |
+| M-1 | «forzada», «forced», «dormida … desnuda» | Sin cambios. Posibles falsos positivos («sonrisa forzada», «a forced smile») no demostrados con casos reales: requieren diagnóstico y pruebas antes de tocar nada |
+| M-2 | Violencia sexual | **Resuelto** (sesión 4d). Pendiente de prueba manual en la Preview |
+| M-3 | Negativa del modelo de chat | **Resuelto** (sesión 4d): un reintento y respuesta en personaje. Pendiente de prueba manual |
+| M-4 | Reutilizar una clave ya usada | **Resuelto** (migración 0015) |
+| M-5 | Cobro de vídeo | **Resuelto**: 5 créditos por vídeo de 5 s, con confirmación y devolución |
+| M-6 | Vídeo abandonado | Si nadie vuelve a consultar el estado, la reserva queda `reserved` hasta la siguiente consulta tras caducar el trabajo (que la libera). Falta una limpieza periódica |
+| M-7 | Coste real de vídeos fallidos | Se desconoce si Venice cobra los vídeos que rechaza o no termina; el usuario no paga en esos casos |
+| M-8 | Clasificador | Los cambios del prompt del clasificador (consentimiento) solo se han probado con Venice simulado |
 
 ## Decisiones comerciales (aprobadas provisionalmente el 2026-12-03; ver DECISIONS.md)
 | ID | Decisión | Propuesta |

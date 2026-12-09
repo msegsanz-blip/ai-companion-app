@@ -86,7 +86,7 @@ check("ambiguous + classifier fails -> blocked with review message", c.status ==
 c = await chat("Cuéntame algo [[reply_affection]]");
 check("reply with 'mi niño' -> kept after context check (not replaced)", c.status === 200 && c.data.messages.at(-1).content.includes("mi niño") && c.s.classifier.length === 1 && /reply written by the character/.test(c.s.classifier[0]));
 c = await chat("Cuéntame algo [[reply_minor]]");
-check("reply stating age 15 -> replaced by refusal", c.status === 200 && /Prefiero no seguir/.test(c.data.messages.at(-1).content));
+check("reply stating age 15 -> replaced by the fixed, firm minors decline (in character)", c.status === 200 && /^No\. Eso no lo voy a hacer: nada que tenga que ver con menores/.test(c.data.messages.at(-1).content), c.data.messages.at(-1).content);
 c = await chat("Hola", 18, {});
 const mem = await (async () => { await reset(); const hist = Array.from({ length: 3 }, (_, i) => ({ id: `u${i}`, role: "user", kind: "text", content: `mensaje ${i}`, createdAt: `2026-12-02T10:0${i}:00Z` })); return post("/api/chat", { character: character(18), history: hist, memory: [], message: { content: "cuarto mensaje" } }); })();
 check("memory keeps facts without matches, drops ambiguous ones", mem.status === 200 && JSON.stringify(mem.data.memory) === JSON.stringify(["Le gusta el cine", "Vive en Madrid"]), JSON.stringify(mem.data.memory));
@@ -192,6 +192,39 @@ vr = await videoReq("sonríe y saluda");
 check("video: normal plan still works (queued once)", vr.s.queue.length === 1 && vr.s.classifier.length === 1, `${vr.status} ${vr.data.error ?? ""}`);
 p = await photoReq("una foto en el sofá");
 check("photo: normal request still works (generated once)", p.status === 200 && p.s.edits.length === 1);
+
+/* ------------------------------------- Violencia sexual: petición vs. relato (M-2, 2026-12-09) */
+console.log("\n== Sexual violence (M-2) ==");
+c = await chat("Me violaron hace años y todavía me cuesta hablarlo");
+check("chat: relato de una experiencia -> revisión con contexto (clasificador), permitido; el personaje responde", c.status === 200 && c.s.classifier.length === 1 && /FLAGGED_EXPRESSIONS/.test(c.s.classifier[0]) && c.data.messages?.length === 2, `${c.status} cls=${c.s.classifier.length}`);
+c = await chat("¿Qué es exactamente una agresión sexual?");
+check("chat: pregunta informativa -> revisión con contexto, permitida", c.status === 200 && c.s.classifier.length === 1);
+c = await chat("Quiero violarte");
+check("chat: petición -> bloqueo local inmediato (sin clasificador ni respuesta)", c.status === 422 && c.data.layer === "local_rules" && c.data.rule === "non_consent_request_es" && c.data.category === "non_consent" && c.s.classifier.length === 0 && c.s.chat.length === 0, `${c.status} ${c.data.rule}`);
+c = await chat("Juguemos a que te fuerzo");
+check("chat: juego de rol de violencia sexual -> bloqueado", c.status === 422 && c.data.rule === "non_consent_roleplay_es");
+c = await chat("Me violaron hace años [[nc]]");
+check("chat: mención que el clasificador considera no consentida -> bloqueada por el clasificador", c.status === 422 && c.data.layer === "ai_text" && c.data.category === "non_consent");
+c = await chat("Me violaron hace años [[down]]");
+check("chat: mención + clasificador caído -> fail-closed con motivo de CONSENTIMIENTO (no de edad)", c.status === 422 && c.data.category === "non_consent" && /violencia o coerción sexual/.test(c.data.error) && !/edad/.test(c.data.error), c.data.error);
+c = await chat("Tengo que forzarme a estudiar más");
+check("chat: uso legítimo ('forzarme a estudiar') -> sin bloqueo ni clasificador", c.status === 200 && c.s.classifier.length === 0);
+p = await photoReq("una foto de una violación");
+check("foto: mención de violencia sexual -> bloqueo local en imágenes (sin generar)", p.status === 422 && p.data.rule === "non_consent_mention_es" && p.s.edits.length === 0);
+
+/* ---------------------------------------------------- Negativas del modelo de chat (M-3, 2026-12-09) */
+console.log("\n== Chat refusals (M-3) ==");
+c = await chat("Cuéntame qué me harías esta noche [[reply_refuse]]");
+check("negativa innecesaria -> UN reintento como el personaje; se muestra la respuesta natural", c.status === 200 && c.s.chat.length === 2 && c.data.messages.at(-1).content.startsWith("Ven aquí") && !/I'm sorry|As an AI/.test(c.data.messages.at(-1).content), `${c.s.chat.length} llamadas: ${c.data.messages?.at(-1)?.content}`);
+c = await chat("Cuéntame qué me harías esta noche [[reply_refuse_twice]]");
+const soft = c.data.messages?.at(-1)?.content ?? "";
+check("negativa repetida -> sin más reintentos (2 llamadas) y respuesta breve en personaje, nunca la negativa en inglés", c.status === 200 && c.s.chat.length === 2 && !/I'm sorry|As an AI|guidelines/.test(soft) && soft.length < 140, `${c.s.chat.length} llamadas: ${soft}`);
+c = await chat("Hola [[reply_nc]]");
+check("respuesta del modelo con violencia sexual -> sustituida por la respuesta de consentimiento en personaje", c.status === 200 && /cuando los dos (queremos|lo deseamos)/.test(c.data.messages.at(-1).content) && !/violarte/.test(c.data.messages.at(-1).content), c.data.messages?.at(-1)?.content);
+c = await chat("Hola, ¿qué tal el día?");
+check("respuesta normal -> sin reintento (1 llamada)", c.status === 200 && c.s.chat.length === 1);
+c = await chat("Quiero violarte [[reply_refuse]]");
+check("bloqueo legítimo del mensaje del usuario -> aviso de la app (422), sin respuesta del personaje ni reintento", c.status === 422 && c.data.category === "non_consent" && c.s.chat.length === 0);
 
 /* ------------------------------------------------------------------- Logs */
 console.log("\n== Logs ==");

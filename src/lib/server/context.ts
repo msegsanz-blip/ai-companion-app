@@ -68,7 +68,7 @@ export async function resolveChatContext(body: LocalPayload | null): Promise<Cha
   // Nombre y descripción ya pasaron la moderación completa (reglas + clasificador) al crear la pareja.
   // Aquí, sin coste, se rechaza cualquier coincidencia inequívoca; las fotos y vídeos vuelven a
   // enviar la descripción al clasificador.
-  const charCheck = moderateText(`${name} ${appearance}`);
+  const charCheck = moderateText(`${name} ${appearance}`, { media: true });
   if (!charCheck.allowed) throw new StoreError(charCheck.reason, 422);
   // Edad: si llega, debe ser válida (18-80); si no llega, es una pareja creada antes de existir el campo.
   const age = ch?.age;

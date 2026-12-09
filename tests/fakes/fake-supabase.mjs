@@ -92,7 +92,11 @@ async function extended(req, res, url, p, raw, body, u, admin) {
     const fn = rpc[1];
     if (fn === "billing_reserve") {
       const prev = b.holds.get(body.p_idempotency_key);
-      if (prev) return json(res, 200, [{ outcome: "existing", hold_id: prev.id, source: prev.source, credits: prev.credits, locked: prev.source === "trial_blurred" }]);
+      // Como la migración 0015: una clave usada nunca autoriza otra generación.
+      if (prev) {
+        const outcome = prev.status === "reserved" ? "in_progress" : prev.status === "captured" ? "completed" : "released";
+        return json(res, 200, [{ outcome, hold_id: prev.id, source: prev.source, credits: prev.credits, locked: prev.source === "trial_blurred" }]);
+      }
       const mk = (source, credits) => { const h = { id: crypto.randomUUID(), key: body.p_idempotency_key, source, credits, status: "reserved" }; b.holds.set(h.key, h); return h; };
       let h;
       if (b.visible < 1) { b.visible++; h = mk("trial_visible", 0); }
@@ -104,7 +108,7 @@ async function extended(req, res, url, p, raw, body, u, admin) {
       return json(res, 200, [{ outcome: "reserved", hold_id: h.id, source: h.source, credits: h.credits, locked: h.source === "trial_blurred" }]);
     }
     const hold = [...b.holds.values()].find((h) => h.id === body.p_hold);
-    if (fn === "billing_capture") { if (hold?.status === "reserved") { hold.status = "captured"; if (hold.credits) { b.balance -= hold.credits; b.reserved -= hold.credits; } } return json(res, 200, hold?.status ?? "captured"); }
+    if (fn === "billing_capture") { if (hold?.status === "reserved") { hold.status = "captured"; hold.message_id = body.p_message ?? null; if (hold.credits) { b.balance -= hold.credits; b.reserved -= hold.credits; } } return json(res, 200, hold?.status ?? "captured"); }
     if (fn === "billing_release") {
       if (hold?.status === "reserved") { hold.status = "released"; if (hold.credits) b.reserved -= hold.credits; if (hold.source === "trial_visible") b.visible--; if (hold.source === "trial_blurred") b.blurred--; }
       return json(res, 200, hold?.status ?? "released");

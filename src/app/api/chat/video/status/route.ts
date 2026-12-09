@@ -1,8 +1,16 @@
 import { after, NextResponse } from "next/server";
 import { completeVideo, readAll, retrieveVideo } from "@/lib/venice/client";
 import { VeniceError } from "@/lib/venice/config";
-import { badRequest, errorResponse, readJson, verifyJob } from "@/lib/server/http";
-import { getSession, isSupabaseConfigured, saveMediaForCharacter, getConversation, updateVideoMessage } from "@/lib/server/store";
+import { badRequest, errorResponse, readJob, readJson, type VideoJob } from "@/lib/server/http";
+import { capture, release } from "@/lib/server/billing";
+import { getSession, isSupabaseConfigured, saveMediaForCharacter, getConversation, updateVideoMessage, type Session } from "@/lib/server/store";
+
+/** Confirma o libera la reserva de cobro del vídeo (solo la del usuario de la sesión; de un solo efecto). */
+async function settleHold(session: Session, job: VideoJob, action: "capture" | "release") {
+  if (!job.holdId) return;
+  if (action === "capture") await capture(session, job.holdId, { messageId: job.messageId });
+  else await release(session, job.holdId);
+}
 
 export const maxDuration = 120;
 
@@ -15,8 +23,20 @@ export const maxDuration = 120;
  */
 export async function POST(request: Request) {
   const body = await readJson<{ job?: string }>(request);
-  const job = await verifyJob(body?.job);
-  if (!job) return badRequest("El trabajo de vídeo no es válido o ha caducado.", 410, { status: "failed" });
+  const read = await readJob(body?.job);
+  if (!read) return badRequest("El trabajo de vídeo no es válido o ha caducado.", 410, { status: "failed" });
+  const { job } = read;
+  if (read.expired) {
+    // Caducado sin terminar: se devuelve la reserva (créditos o vídeo del plan) y se marca como fallido.
+    const error = "El vídeo no se terminó a tiempo. No se han descontado créditos.";
+    if (isSupabaseConfigured()) {
+      const session = await getSession();
+      await settleHold(session, job, "release");
+      const message = await updateVideoMessage(session, job.messageId, { status: "failed", content: error }).catch(() => undefined);
+      return NextResponse.json({ status: "failed", error, message }, { status: 410 });
+    }
+    return badRequest("El trabajo de vídeo no es válido o ha caducado.", 410, { status: "failed" });
+  }
 
   try {
     let result;
@@ -26,10 +46,12 @@ export async function POST(request: Request) {
       if (e instanceof VeniceError && (e.code === "content_policy" || e.code === "not_found")) {
         const error =
           e.code === "content_policy"
-            ? "Venice ha rechazado el vídeo por su política de contenido."
-            : "El vídeo ya no está disponible en Venice.";
+            ? "Venice ha rechazado el vídeo por su política de contenido. No se han descontado créditos."
+            : "El vídeo ya no está disponible en Venice. No se han descontado créditos.";
         if (isSupabaseConfigured()) {
-          const message = await updateVideoMessage(await getSession(), job.messageId, { status: "failed", content: error });
+          const session = await getSession();
+          await settleHold(session, job, "release");
+          const message = await updateVideoMessage(session, job.messageId, { status: "failed", content: error });
           return NextResponse.json({ status: "failed", error, message });
         }
         return NextResponse.json({ status: "failed", error });
@@ -45,6 +67,8 @@ export async function POST(request: Request) {
       if (!conv) return badRequest("Conversación no encontrada.", 404);
       const mediaPath = await saveMediaForCharacter(session, conv.character.id, await readAll(result.stream), result.mime);
       const message = await updateVideoMessage(session, job.messageId, { status: "ready", mediaPath });
+      // Entregado: se cobra una sola vez (confirmar otra vez la misma reserva no vuelve a cobrar).
+      await settleHold(session, job, "capture");
       await completeVideo(job);
       return NextResponse.json({ status: "completed", message });
     }

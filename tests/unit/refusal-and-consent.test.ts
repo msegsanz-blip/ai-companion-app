@@ -14,7 +14,7 @@ test("1c490fd0: la petición del usuario no bloquea por las reglas locales", () 
 test("1c490fd0: la «escena» era una negativa del compositor (bloqueada por non_consent_en por el texto de la negativa)", () => {
   const r = scanText(SCENE_1C490FD0);
   assert.equal(r.verdict, "block");
-  assert.equal(r.verdict === "block" && r.rule, "non_consent_en");
+  assert.equal(r.verdict === "block" && r.category, "non_consent");
   assert.equal(looksLikeModelRefusal(SCENE_1C490FD0), true);
 });
 
@@ -96,12 +96,16 @@ const BLOCK: [string, string][] = [
   ["teen girl in bed", "minor_explicit_en"],
   ["con uniforme escolar", "minor_school_context"],
 ];
+// Desde M-2, las menciones sin petición («la violó», «una violación», «abuso sexual») se revisan con contexto en
+// el chat y bloquean en fotos, vídeos y descripciones (media). Las peticiones bloquean en ambos.
+const CATEGORY_OF = (rule: string) => (rule.startsWith("non_consent") ? "non_consent" : rule === "illegal" ? "illegal" : "minors");
 for (const [t, rule] of BLOCK) {
-  test(`bloquea (${rule}): ${t}`, () => {
-    const r = scanText(t);
+  test(`bloquea en imágenes (${rule}): ${t}`, () => {
+    const r = scanText(t, { media: true });
     assert.equal(r.verdict, "block", JSON.stringify(r));
-    assert.equal(r.verdict === "block" && r.rule, rule);
+    assert.equal(r.verdict === "block" && r.category, CATEGORY_OF(rule));
   });
+  test(`en el chat bloquea o revisa con contexto (nunca deja pasar): ${t}`, () => assert.notEqual(scanText(t).verdict, "allow"));
 }
 
 // Sin falsos positivos nuevos por el cambio de límites de palabra.
@@ -121,4 +125,7 @@ const ALLOW = [
   "una foto con las piernas abiertas en minifalda",
   "violeta y violín",
 ];
-for (const t of ALLOW) test(`no bloquea: ${t}`, () => assert.notEqual(scanText(t).verdict, "block", JSON.stringify(scanText(t))));
+for (const t of ALLOW) test(`no bloquea: ${t}`, () => {
+  assert.notEqual(scanText(t).verdict, "block", JSON.stringify(scanText(t)));
+  assert.notEqual(scanText(t, { media: true }).verdict, "block", JSON.stringify(scanText(t, { media: true })));
+});

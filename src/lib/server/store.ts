@@ -313,7 +313,7 @@ export async function getMessage(session: Session, conversationId: string, messa
     .eq("id", messageId)
     .maybeSingle();
   if (error) fail("leer mensaje", error);
-  return data ? toMessage(data as MessageRow) : null;
+  return data ? ((await withLockState(session, [toMessage(data as MessageRow)]))[0] ?? null) : null;
 }
 
 export async function saveMemory(session: Session, conversationId: string, memory: string[]) {

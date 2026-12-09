@@ -254,7 +254,7 @@ export default function ChatPage() {
   async function requestMedia(kind: "image" | "video") {
     if (busy || !character || attachment) return;
     const detail = input.trim();
-    const mod = moderateText(detail);
+    const mod = moderateText(detail, { media: true });
     if (!mod.allowed) return flash(mod.reason);
     clearNotice();
     setInput("");
@@ -274,7 +274,11 @@ export default function ChatPage() {
       const res = await api<Sent>(kind === "image" ? "/api/chat/photo" : "/api/chat/video", {
         body: { ...payload(true, opts.list, kind === "video"), request, fromChat: opts.fromChat, idempotencyKey, confirmCredits: opts.confirmCredits === true },
       });
-      setMessages((m) => [...m, ...res.messages]);
+      // Una petición ya entregada se recupera de la conversación (replay): sin duplicarla si ya se ve.
+      setMessages((m) => {
+        const seen = new Set(m.map((x) => x.id));
+        return [...m, ...res.messages.filter((x) => !seen.has(x.id))];
+      });
       setPaywall(null);
       return true;
     } catch (e) {
@@ -286,6 +290,11 @@ export default function ChatPage() {
           return generateMedia(kind, request, { ...opts, idempotencyKey: String(data.idempotencyKey ?? idempotencyKey), confirmCredits: true });
         }
         if (data.code === "payment_required") setPaywall(e.message);
+        return false;
+      }
+      // Clave de petición ya usada (en curso, entregada o fallida): no se genera ni se cobra nada; solo se informa.
+      if (e instanceof ApiError && e.status === 409) {
+        flash(e.message);
         return false;
       }
       const reason = errorText(e, "No se pudo generar el contenido.");

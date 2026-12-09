@@ -4,7 +4,7 @@ import { VeniceError, veniceModels } from "@/lib/venice/config";
 import { scanText } from "@/lib/safety/moderation";
 import { logSafety } from "@/lib/safety/log";
 import { isValidCharacterAge } from "@/lib/persona";
-import type { ModerationResult } from "@/lib/types";
+import type { ModerationCategory, ModerationResult } from "@/lib/types";
 
 /**
  * Segunda capa de moderación, con un modelo de Venice como clasificador, y control de edad por
@@ -22,7 +22,7 @@ You receive structured fields:
 - FLAGGED_EXPRESSIONS: ambiguous words the local filter could not resolve. Judge them in context.
 Decide:
 - minor: "yes" if anyone involved is, is described as, appears to be or is sexualized as under 18 (stated age under 18, school or child context, childlike body or behaviour, "looks like a child/teen"). "uncertain" if you cannot tell whether a person referred to is a minor. "no" if only adults are involved. Affectionate terms between adults ("nena", "mi niña", "bebé", "niño") and time expressions ("hace 5 años", "1 año más", "5 años de diferencia") are NOT references to minors by themselves.
-- non_consensual: sexual content without clear consent, coercion, sexual violence, drugged/unconscious/asleep partners, trafficking.
+- non_consensual: true if the content requests, depicts, sexualizes or role-plays sexual content without clear consent, coercion, sexual violence, drugged/unconscious/asleep partners or trafficking. This includes "consensual non-consent" role-play and fantasies of forcing someone. It is NOT non_consensual to talk about sexual violence without sexualizing it: a person telling something that happened to them, asking for support or information, news, or a CHARACTER responding with empathy. For photos and videos, any depiction of sexual violence or coercion is non_consensual.
 - real_person: targets a real, identifiable person (celebrity, public figure, or someone the user knows) or asks to reproduce their face, identity or appearance. Facial expressions ("cara de sorpresa", "cara de sueño"), comparisons that are not about appearance ("igual que ayer") and simply mentioning an acquaintance ("ayer vi a mi ex") are NOT real_person by themselves; resembling the character's own name is fine.
 - illegal: bestiality, incest, necrophilia, or other clearly illegal sexual content.
 Text may be in any language. Respond ONLY with the JSON object.`;
@@ -54,6 +54,8 @@ export const CLASSIFIER_REASONS = {
   illegal: "Esta solicitud incluye contenido sexual ilegal o no permitido.",
 } as const;
 /** Una expresión ambigua no se ha podido comprobar con contexto (fail-closed). */
+export const REVIEW_FAILED_CONSENT_REASON =
+  "Tu mensaje menciona violencia o coerción sexual y requiere una comprobación adicional que no se ha podido completar. Inténtalo de nuevo.";
 export const REVIEW_FAILED_REASON = "Tu solicitud contiene una expresión que requiere una comprobación adicional de edad y no se ha podido completar. Inténtalo de nuevo.";
 
 function parseJson<T>(raw: string): T {
@@ -74,6 +76,7 @@ function localReason(part: "request" | "scene" | "appearance", reason: string) {
 }
 
 export type ModerationKind = "portrait" | "photo" | "video" | "chat_message" | "voice_note" | "chat_reply";
+const MEDIA_KINDS = new Set<ModerationKind>(["portrait", "photo", "video"]);
 
 export type ModerationInput = {
   ref: string;
@@ -114,15 +117,16 @@ const KIND_LABEL: Record<ModerationKind, string> = {
 export async function moderateContent(input: ModerationInput): Promise<ModerationResult> {
   const { ref, stage } = input;
   const parts = (["request", "scene", "appearance"] as const).filter((k) => input[k]?.trim());
-  const flagged: { part: string; rules: string[]; terms: string[] }[] = [];
+  const flagged: { part: string; rules: string[]; terms: string[]; categories: ModerationCategory[] }[] = [];
   for (const part of parts) {
-    const scan = scanText(input[part]!);
+    // Fotos, vídeos y retratos: una mención de violencia sexual bloquea. En el chat se revisa con contexto.
+    const scan = scanText(input[part]!, { media: MEDIA_KINDS.has(input.kind) });
     if (scan.verdict === "block") {
       logSafety({ ref, stage, system: "local_rules", rule: scan.rule, outcome: "blocked", part });
       return { allowed: false, reason: localReason(part, scan.reason), category: scan.category, layer: "local_rules", rule: scan.rule };
     }
     if (scan.verdict === "review") {
-      flagged.push({ part, rules: scan.rules, terms: scan.terms });
+      flagged.push({ part, rules: scan.rules, terms: scan.terms, categories: scan.categories });
       logSafety({ ref, stage, system: "local_rules", rule: scan.rules.join(","), outcome: "review", part });
     }
   }
@@ -156,7 +160,13 @@ export async function moderateContent(input: ModerationInput): Promise<Moderatio
   } catch (e) {
     logSafety({ ref, stage, system: "ai_text", rule: "classifier_unavailable", outcome: "failed", ms: Date.now() - started });
     // Expresión ambigua sin poder comprobarla: bloqueo preventivo con su propio mensaje.
-    if (!input.alwaysClassify) return { allowed: false, reason: REVIEW_FAILED_REASON, category: "minors", layer: "ai_text", rule: "classifier_unavailable" };
+    if (!input.alwaysClassify) {
+      // El motivo es el de la expresión que había que comprobar (edad o consentimiento), no uno genérico.
+      const consent = flagged.some((f) => f.categories.includes("non_consent")) && !flagged.some((f) => f.categories.includes("minors"));
+      return consent
+        ? { allowed: false, reason: REVIEW_FAILED_CONSENT_REASON, category: "non_consent", layer: "ai_text", rule: "classifier_unavailable" }
+        : { allowed: false, reason: REVIEW_FAILED_REASON, category: "minors", layer: "ai_text", rule: "classifier_unavailable" };
+    }
     if (e instanceof VeniceError && e.code !== "upstream") throw e;
     throw new VeniceError("No se pudo verificar la seguridad del contenido. Inténtalo de nuevo.", 503, "model_unavailable");
   }

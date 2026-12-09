@@ -30,7 +30,7 @@ export async function POST(request: Request) {
   if (!name || name.length > 40 || appearance.length < 10 || appearance.length > MAX_APPEARANCE_LENGTH) {
     return badRequest("Datos del personaje no válidos.");
   }
-  const mod = moderateText(`${name} ${appearance}`);
+  const mod = moderateText(`${name} ${appearance}`, { media: true });
   if (!mod.allowed) return badRequest(mod.reason, 422);
 
   const portrait = decodeImageDataUrl(body?.portrait);

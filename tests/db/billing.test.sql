@@ -63,7 +63,7 @@ select public.billing_capture('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', (select ho
 insert into r select 'A2', * from public.billing_reserve('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'photo', 'a-photo-0002');
 select pg_temp.ok((select outcome = 'reserved' and source = 'trial_blurred' and locked from r where step = 'A2'), 'segunda foto: generada difuminada (bloqueada)');
 insert into r select 'A2b', * from public.billing_reserve('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'photo', 'a-photo-0002');
-select pg_temp.ok((select r2.outcome = 'existing' and r2.hold = r1.hold from r r1, r r2 where r1.step = 'A2' and r2.step = 'A2b'), 'reintento con la misma clave: misma reserva, sin consumir otra');
+select pg_temp.ok((select r2.outcome = 'in_progress' and r2.hold = r1.hold from r r1, r r2 where r1.step = 'A2' and r2.step = 'A2b'), 'reintento con la misma clave en curso: misma reserva, sin consumir otra ni autorizar otra generación');
 insert into r select 'A3', * from public.billing_reserve('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'photo', 'a-photo-0003');
 insert into r select 'A4', * from public.billing_reserve('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'photo', 'a-photo-0004');
 insert into r select 'A5', * from public.billing_reserve('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'photo', 'a-photo-0005');

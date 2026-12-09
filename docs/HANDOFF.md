@@ -2,6 +2,24 @@
 
 **Última sesión:** 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
 
+## Sesión 4d (2026-12-09): M-2, M-3, M-4 y M-5
+- **M-2:** reglas nuevas en `moderation.ts` para peticiones de violencia sexual, coerción o falta de consentimiento
+  (deseo, subjuntivo, imperativo, rol; ES/EN) → bloqueo. Las simples menciones (`non_consent_mention_*`, efecto `context`)
+  van a revisión con el clasificador en el chat y se bloquean en fotos/vídeos/retratos (`scanText(t, {media:true})`).
+  Relatos, información y noticias no se bloquean. Prompt del clasificador y de la persona actualizados.
+  Sin cambios en «forzada», «forced» ni «dormida» (M-1).
+- **M-3:** `src/lib/safety/chat-refusal.ts`. Si el modelo de chat se niega, un único reintento con instrucción de
+  mantenerse en personaje; si vuelve a negarse, respuesta breve en personaje (sin sermones). Los bloqueos de moderación
+  se sustituyen por una negativa en personaje según la categoría (menores: negativa fija). Nada se elude.
+- **M-4:** migración `0015_single_use_keys.sql` (**aplicada en el Supabase de Kascai**): `billing_reserve` devuelve
+  `in_progress` / `completed` / `released` / `key_conflict` para claves ya usadas; solo `reserved` autoriza generar.
+  `generation_holds.message_id`; una clave completada devuelve el mensaje ya entregado (`replay`).
+- **M-5:** vídeo de 5 s = 5 créditos (aprobado). Reserva `video_5s` tras moderar; el trabajo firmado lleva `holdId`;
+  `/api/chat/video/status` captura al completar y libera si Venice rechaza, no encuentra el trabajo o caduca.
+  Premium consume primero los vídeos mensuales. Confirmación previa (402 `confirm_credits`). 10 s/15 s desactivados.
+  Precio de Venice consultado (una vez, autorizado): 0,28 $ por vídeo.
+- Solo en `claude/kascai-diseno`.
+
 ## Sesión 4c (2026-12-09): moderación, negativa del compositor (ref. 1c490fd0)
 - Diagnóstico: el primer bloqueo de foto no fue por la petición sino por la NEGATIVA del compositor de escenas
   («I cannot fulfill… non-consensual»), moderada como si fuera la escena (regla `non_consent_en`). Aleatorio (temp. 0,3).

@@ -1,5 +1,18 @@
 # Resultados de pruebas
 
+## 2026-12-09 · M-2 (violencia sexual), M-3 (negativas del chat), M-4 (claves de un solo uso), M-5 (cobro de vídeo)
+| Suite | Resultado | Tipo |
+| --- | --- | --- |
+| `npm test` (+139: `sexual-violence.test.ts` peticiones bloqueadas en chat y multimedia, menciones a revisión en chat y bloqueadas en multimedia, usos legítimos —relatos, información, noticias, «forzarme a estudiar», «violar la ley»— sin bloqueo; `chat-refusal.test.ts`; protecciones existentes intactas) | **229/229** | Local |
+| Comparación reglas antiguas vs nuevas (496 frases de las baterías existentes) | 0 diferencias | Local |
+| `npm run test:db` (+20 `single-use-keys.test.sql`: clave en curso / completada / liberada / de otro tipo, captura idempotente con `message_id`, vídeo Premium primero del plan, 5 créditos con confirmación, devolución al fallar, 10 s/15 s no disponibles, el navegador no puede capturar) | **126/126** | PostgreSQL 16 local |
+| `tests/e2e/mod-e2e.mjs` (+13: M-2 y M-3, reintento único ante negativa del modelo, respuesta en personaje, bloqueos legítimos sin eludir) | **89/89** | Venice simulado |
+| `tests/e2e/real-supabase-e2e.js` (+17: clave reutilizada → se recupera la foto entregada sin nueva generación ni cobro; liberada → 409; doble clic = una generación; vídeo: confirmación de 5 créditos, reserva, en curso → 409, captura al completar, sin recobro al volver a consultar, rechazo y fallo de cola → devolución, moderación y negativa del planificador sin reserva, Premium consume primero el vídeo mensual) | **74/74** | **Supabase real** (migración 0015 aplicada) + Venice simulado |
+| `tests/e2e/stripe-e2e.js` (regresión) | 62/62 | Supabase real + Stripe TEST |
+| `tests/e2e/locked-photo-e2e.js` (regresión con el Supabase simulado actualizado) | 14/14 | Simulado |
+| `tsc`, `eslint`, `build` | Correctos | — |
+| Precio de vídeo de Venice (una consulta autorizada, sin generar) | 0,28 $ por vídeo de 5 s 720p (`wan-2.6-flash-image-to-video`) | **Venice real** (solo consulta de precio) |
+
 ## 2026-12-09 · Moderación: negativa del compositor (ref. 1c490fd0) y tildes
 Causa: el compositor de escenas (modelo de Venice) devolvió «I cannot fulfill this request… non-consensual…» en lugar de
 la escena; la regla local `non_consent_en` bloqueó ese texto y el usuario vio un motivo falso. La petición era válida.
