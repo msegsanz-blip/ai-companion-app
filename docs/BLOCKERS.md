@@ -15,7 +15,7 @@
 Al resolver B-1, añade también en Vercel (Preview): `AUTH_GOOGLE_ENABLED=true` solo cuando Google esté configurado y
 probado. Supabase → Authentication → URL Configuration: Site URL de la Preview y Redirect URL `<preview>/auth/callback`.
 
-| B-11 | Stripe en la Preview | (1) `STRIPE_SECRET_KEY` (TEST) en Vercel → Preview, rama `claude/kascai-diseno`, tipo Sensitive; (2) «Protection Bypass for Automation» en Vercel para que Stripe pueda llamar al webhook de la Preview protegida | Pagos y webhook en la Preview |
+| B-11 | Stripe en la Preview | `STRIPE_SECRET_KEY` (TEST) en Vercel → Preview, rama `claude/kascai-diseno`, tipo Sensitive (el formulario seguro de Claude Code guarda la clave en el proxy de red y no puede copiarse a Vercel). Webhook en la Preview: no creado (la Preview está protegida y no hay bypass autorizado); los pagos se confirman consultando a Stripe | Pagos en la Preview |
 | B-10 | Prueba automática sobre la Preview desplegada | El sistema de permisos bloqueó crear un permiso temporal de Vercel para saltar la protección de la Preview. Alternativas: prueba manual del usuario o autorización expresa | Validación de la Preview desplegada |
 
 ## Decisiones comerciales (aprobadas provisionalmente el 2026-12-03; ver DECISIONS.md)

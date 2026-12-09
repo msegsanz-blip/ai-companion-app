@@ -2,6 +2,11 @@
 
 **Última sesión:** 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
 
+## Sesión 4b (2026-12-09): pagos en la Preview sin webhook
+- Vercel: sin variables de Stripe ni bypass (comprobado). La Preview protegida no puede recibir webhooks; se añadió
+  `/api/billing/confirm` y `/api/billing/sync` (consultan a Stripe; mismas funciones idempotentes). E2E 62/62.
+- Falta: `STRIPE_SECRET_KEY` en Vercel (lo introduce el usuario; ver B-11). Después, redesplegar y verificar.
+
 ## Sesión 4 (2026-12-09): Stripe en modo TEST
 - Ver `docs/PAYMENTS.md`. Migración 0014 aplicada al proyecto real; planes y packs activados (precios de la especificación).
 - Stripe TEST: 5 productos/precios y portal creados con `NODE_USE_ENV_PROXY=1 node scripts/stripe-setup.mjs qqgsakmfmgzttwwoweog --return-url <preview>/planes`

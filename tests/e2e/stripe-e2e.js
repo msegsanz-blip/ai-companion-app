@@ -169,6 +169,15 @@ const customers = [];
     const unpaid = await deliver({ ...completed, id: `evt_e2e_${crypto.randomBytes(8).toString("hex")}`, data: { object: { ...cs, status: "complete", payment_status: "unpaid" } } });
     check("Checkout completado sin pago confirmado: no abona", unpaid.body.detail === "payment_unpaid" && (await summary(A.api)).wallet.balance === 50);
 
+    // Confirmación al volver de Checkout (sin webhook): el servidor consulta la sesión a Stripe
+    const cBad = await A.api.post("/api/billing/confirm", { data: { sessionId: "no-es-una-sesion" } });
+    const cMissing = await A.api.post("/api/billing/confirm", { data: { sessionId: `cs_test_${crypto.randomBytes(16).toString("hex")}` } });
+    const cOther = await B.api.post("/api/billing/confirm", { data: { sessionId: csId } });
+    check("confirmar: identificador inválido (400), inexistente o de otro usuario (404)", cBad.status() === 400 && cMissing.status() === 404 && cOther.status() === 404 && (await summary(B.api)).wallet.balance === 0, `${cBad.status()}/${cMissing.status()}/${cOther.status()}`);
+    const cOpen = await A.api.post("/api/billing/confirm", { data: { sessionId: csId } });
+    const cOpenJ = await cOpen.json();
+    check("confirmar una sesión real aún sin pagar: no abona (Stripe dice que no está pagada)", cOpen.status() === 200 && cOpenJ.outcome === "ignored" && cOpenJ.detail === "payment_unpaid" && (await summary(A.api)).wallet.balance === 50, JSON.stringify(cOpenJ));
+
     // Pago rechazado (tarjeta de prueba rechazada; evento real de Stripe)
     const declined = (await stripe("POST", "payment_intents", { amount: 1000, currency: "eur", customer: customerA.customer_ref, payment_method: "pm_card_chargeDeclined", automatic_payment_methods: { enabled: true, allow_redirects: "never" }, confirm: true, metadata: { user_id: A.id, kind: "credit_pack", pack_id: "pack_10" } })).body;
     check("tarjeta rechazada por Stripe (TEST)", declined.error?.code === "card_declined", declined.error?.code);
@@ -290,6 +299,34 @@ const customers = [];
     check("otro usuario: su propio saldo (0) y sin plan", sB.wallet.balance === 0 && sB.activePlan === null && sB.ledger.length === 0);
     check("otro usuario no ve pagos, movimientos, suscripciones ni clientes ajenos", Object.values(leak).every((v) => v === 0 || String(v).startsWith("HTTP 4")), JSON.stringify(leak));
     check("otro usuario no puede abrir el portal ajeno ni desbloquear fotos ajenas", (await B.api.post("/api/billing/portal")).status() === 404 && (await B.api.post("/api/media/unlock", { data: { mediaItemId: locked2.mediaItemId, confirm: true } })).status() === 404);
+
+    // 10b. Suscripción SIN webhook (Preview protegida): /api/billing/sync consulta a Stripe (eventos reales no entregados)
+    const C = await account("c");
+    users.push(C.id);
+    await C.api.post("/api/billing/checkout", { data: { type: "plan", id: "basic" } });
+    const customerC = (await (await admin(`/rest/v1/payment_customers?user_id=eq.${C.id}&select=customer_ref`)).json())[0]?.customer_ref;
+    if (customerC) customers.push(customerC);
+    check("sin suscripción en Stripe: sincronizar no cambia nada", (await (await C.api.post("/api/billing/sync")).json()).outcome === "ignored" && (await summary(C.api)).activePlan === null);
+    const pmC = (await stripe("POST", "payment_methods/pm_card_visa/attach", { customer: customerC })).body;
+    const subC = (await stripe("POST", "subscriptions", { customer: customerC, items: [{ price: basicPrice.id }], default_payment_method: pmC.id, metadata: { user_id: C.id, plan_id: "basic" } })).body;
+    const sy1 = await (await C.api.post("/api/billing/sync")).json();
+    const sC1 = await summary(C.api);
+    const payC = await (await admin(`/rest/v1/payments?user_id=eq.${C.id}&select=kind,amount_cents,plan_id`)).json();
+    check("sin webhook: al abrir «Planes» se activa Basic y se registra su pago (consultado a Stripe)", subC.status === "active" && sy1.detail === "synced:basic:active" && sC1.activePlan?.id === "basic" && payC.length === 1 && payC[0].amount_cents === 999, `${sy1.detail} ${JSON.stringify(payC)}`);
+    const sy1b = await (await C.api.post("/api/billing/sync")).json();
+    check("sincronizar otra vez: sin pagos duplicados", sy1b.outcome === "processed" && (await (await admin(`/rest/v1/payments?user_id=eq.${C.id}&select=id`)).json()).length === 1);
+    await stripe("POST", `subscriptions/${subC.id}`, { items: [{ id: subC.items.data[0].id, price: premiumPrice.id }], proration_behavior: "create_prorations" });
+    await C.api.post("/api/billing/sync");
+    check("sin webhook: cambio a Premium en el portal reflejado al volver", (await summary(C.api)).activePlan?.id === "premium");
+    await stripe("POST", `subscriptions/${subC.id}`, { cancel_at_period_end: true });
+    await C.api.post("/api/billing/sync");
+    const sC3 = await summary(C.api);
+    check("sin webhook: cancelación al final del periodo reflejada (sigue activo)", sC3.activePlan?.id === "premium" && sC3.subscription.cancel_at_period_end === true);
+    await stripe("DELETE", `subscriptions/${subC.id}`);
+    await C.api.post("/api/billing/sync");
+    check("sin webhook: cancelación efectiva reflejada (sin plan)", (await summary(C.api)).activePlan === null && (await summary(C.api)).subscription.status === "canceled");
+    const sA = await summary(A.api);
+    check("la sincronización de un usuario no afecta a otro", sA.wallet.balance === 48 && sA.activePlan === null && (await summary(B.api)).activePlan === null);
 
     // 11. Interfaz (navegador): saldo y plan desde el servidor; los botones llevan a Stripe Checkout
     const browser = await chromium.launch();

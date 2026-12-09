@@ -61,7 +61,7 @@ export async function syncSubscription(db: SupabaseClient, subscriptionId: strin
   return { status: "processed", detail: `${result}:${plan}:${status}${sub.cancel_at_period_end ? ":cancel_at_period_end" : ""}`, userId };
 }
 
-async function grantPack(db: SupabaseClient, s: Stripe.Checkout.Session): Promise<Outcome> {
+export async function grantPack(db: SupabaseClient, s: Stripe.Checkout.Session): Promise<Outcome> {
   const userId = await userForCustomer(db, id(s.customer));
   if (!userId) return { status: "ignored", detail: "unknown_customer" };
   if (s.metadata?.user_id && s.metadata.user_id !== userId) return { status: "ignored", detail: "customer_user_mismatch", userId };
@@ -130,6 +130,54 @@ export async function handleEvent(db: SupabaseClient, event: Stripe.Event): Prom
     default:
       return { status: "ignored", detail: "unhandled_type" };
   }
+}
+
+/* ------------------------------------------------------ Confirmación sin webhook (consultando a Stripe) */
+
+/** Pagos de suscripción ya cobrados (alta, renovaciones, prorrateos): se registran una sola vez. */
+export async function recordPaidInvoices(db: SupabaseClient, subscriptionId: string, userId: string, plan: string) {
+  const { data } = await stripe().invoices.list({ subscription: subscriptionId, status: "paid", limit: 24 });
+  let recorded = 0;
+  for (const inv of data) {
+    if (inv.livemode || inv.amount_paid <= 0 || !inv.id) continue;
+    const r = await rpc(db, "billing_record_subscription_payment", {
+      p_user: userId, p_provider: PROVIDER, p_ref: inv.id, p_plan: plan, p_amount_cents: inv.amount_paid, p_currency: inv.currency,
+    });
+    if (r === "recorded") recorded++;
+  }
+  return recorded;
+}
+
+/**
+ * Confirma una sesión de Checkout al volver de Stripe consultándola a Stripe (no se fía del navegador): solo sesiones
+ * del cliente del propio usuario y en modo TEST. Misma lógica idempotente que el webhook: nunca abona dos veces.
+ */
+export async function confirmCheckout(db: SupabaseClient, userId: string, sessionId: string): Promise<Outcome & { found: boolean }> {
+  const s = await stripe().checkout.sessions.retrieve(sessionId).catch(() => null);
+  if (!s || s.livemode) return { status: "ignored", detail: "not_found", found: false };
+  const owner = await userForCustomer(db, id(s.customer));
+  if (owner !== userId) return { status: "ignored", detail: "not_found", found: false };
+  if (s.mode === "payment" && s.metadata?.kind === "credit_pack") return { ...(await grantPack(db, s)), found: true };
+  if (s.mode === "subscription" && id(s.subscription)) {
+    const synced = await syncSubscription(db, id(s.subscription)!);
+    if (synced.status === "processed") await recordPaidInvoices(db, id(s.subscription)!, userId, synced.detail.split(":")[1]);
+    return { ...synced, found: true };
+  }
+  return { status: "ignored", detail: `checkout_${s.status}`, found: true };
+}
+
+/**
+ * Sincroniza la suscripción del usuario con Stripe (al abrir «Planes y créditos» o volver del portal): recoge altas,
+ * cambios de plan, cancelaciones e impagos aunque el webhook no haya llegado. Prioriza la suscripción vigente.
+ */
+export async function syncCustomer(db: SupabaseClient, userId: string, customerRef: string): Promise<Outcome> {
+  const { data } = await stripe().subscriptions.list({ customer: customerRef, status: "all", limit: 20 });
+  const rank = (st: string) => (["active", "trialing", "past_due", "unpaid"].includes(st) ? 0 : st === "canceled" ? 1 : 2);
+  const sub = [...data].filter((x) => !x.livemode).sort((a, b) => rank(a.status) - rank(b.status) || b.created - a.created)[0];
+  if (!sub) return { status: "ignored", detail: "no_subscription", userId };
+  const synced = await syncSubscription(db, sub.id);
+  if (synced.status === "processed") await recordPaidInvoices(db, sub.id, userId, synced.detail.split(":")[1]);
+  return synced;
 }
 
 /** Tipos de evento que el endpoint del webhook debe recibir (scripts/stripe-setup.mjs). */

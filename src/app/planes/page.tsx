@@ -56,26 +56,40 @@ export default function PlansPage() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const result = params.get("pago");
+    const sessionId = params.get("session_id");
     if (result) window.history.replaceState(null, "", "/planes");
     let cancelled = false;
     (async () => {
       try {
-        const first = await load();
-        if (result === "cancelado") setNotice("Pago cancelado. No se ha realizado ningún cargo.");
-        if (result === "ok" && first) {
-          // El pago lo confirma Stripe por el webhook: se comprueba el estado real del servidor durante unos segundos.
+        // El servidor consulta a Stripe: confirma el pago al volver de Checkout y sincroniza la suscripción (cambios o
+        // cancelaciones hechos en el portal). Es idempotente y no depende de que el webhook haya llegado.
+        const post = async (url: string, body?: object) => {
+          const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined }).catch(() => null);
+          return ((await r?.json().catch(() => null)) ?? null) as { outcome?: string; detail?: string } | null;
+        };
+        // Pago confirmado y aplicado: abono de créditos (granted / duplicate si ya lo aplicó el webhook) o plan sincronizado.
+        const applied = (c: { outcome?: string; detail?: string } | null) => c?.outcome === "processed";
+        await post("/api/billing/sync");
+        if (result === "cancelado") {
+          await load();
+          setNotice("Pago cancelado. No se ha realizado ningún cargo.");
+          return;
+        }
+        if (result === "ok" && sessionId) {
           setNotice("Pago recibido. Lo estamos confirmando…");
-          const before = JSON.stringify([first.wallet.balance, first.subscription?.plan_id, first.subscription?.status, first.subscription?.cancel_at_period_end]);
           for (let i = 0; i < 10 && !cancelled; i++) {
-            await new Promise((r) => setTimeout(r, 2000));
-            const d = await load();
-            if (d && JSON.stringify([d.wallet.balance, d.subscription?.plan_id, d.subscription?.status, d.subscription?.cancel_at_period_end]) !== before) {
+            if (i > 0) await new Promise((r) => setTimeout(r, 2000));
+            if (applied(await post("/api/billing/confirm", { sessionId }))) {
+              await load();
               setNotice("Listo: tu compra ya está disponible.");
               return;
             }
           }
+          await load();
           if (!cancelled) setNotice("Pago recibido. Si tu saldo o tu plan no se actualizan en unos minutos, recarga esta página.");
+          return;
         }
+        await load();
       } catch (e) {
         if (!cancelled) setError(e instanceof Error ? e.message : "No se pudo cargar tu cuenta.");
       }

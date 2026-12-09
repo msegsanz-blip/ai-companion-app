@@ -1,5 +1,12 @@
 # Resultados de pruebas
 
+## 2026-12-09 · Pagos sin webhook (Preview protegida)
+| Suite | Resultado | Tipo |
+| --- | --- | --- |
+| `tests/e2e/stripe-e2e.js` (+9: confirmación al volver de Checkout consultando a Stripe; sesión inválida, inexistente, ajena o sin pagar; suscripción, cambio a Premium, cancelación al final del periodo y efectiva sincronizadas sin webhook; sin pagos duplicados; sin efecto en otros usuarios) | **62/62** | Supabase real + Stripe real (TEST) |
+| `tests/e2e/real-supabase-e2e.js` (regresión) | 47/47 | Supabase real |
+| `npm test`, `tsc`, `eslint`, `build` | Correctos | — |
+
 ## 2026-12-09 · Monetización con Stripe (modo TEST)
 | Suite | Resultado | Tipo |
 | --- | --- | --- |

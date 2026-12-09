@@ -31,7 +31,7 @@ export async function POST(request: Request) {
         metadata,
         payment_intent_data: { metadata, description: `Kascai: ${pack.credits} créditos` },
         locale: "es",
-        success_url: `${origin}/planes?pago=ok`,
+        success_url: `${origin}/planes?pago=ok&session_id={CHECKOUT_SESSION_ID}`,
         cancel_url: `${origin}/planes?pago=cancelado`,
       });
       console.info(JSON.stringify({ event: "payments", op: "checkout", kind: "credit_pack", item: pack.id }));
@@ -57,7 +57,7 @@ export async function POST(request: Request) {
         metadata,
         subscription_data: { metadata },
         locale: "es",
-        success_url: `${origin}/planes?pago=ok`,
+        success_url: `${origin}/planes?pago=ok&session_id={CHECKOUT_SESSION_ID}`,
         cancel_url: `${origin}/planes?pago=cancelado`,
       });
       console.info(JSON.stringify({ event: "payments", op: "checkout", kind: "subscription", item: plan.id }));

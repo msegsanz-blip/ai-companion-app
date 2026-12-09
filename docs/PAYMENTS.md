@@ -15,6 +15,10 @@ Estado (2026-12-09): integración completa en **modo TEST**. Ningún cobro real.
   rechazados, idempotencia por evento (`payment_events`, `billing_claim_event`) y por pago (`payments.provider_ref`).
   El usuario sale del cliente creado por el servidor (`payment_customers`), nunca de metadatos ni del navegador.
   El estado de la suscripción se consulta a Stripe en el momento (eventos fuera de orden no lo revierten).
+- **Confirmación sin webhook** (Preview protegida por Vercel Authentication, sin bypass): al volver de Checkout,
+  `POST /api/billing/confirm {sessionId}` consulta la sesión a Stripe (solo del cliente del propio usuario, solo TEST) y
+  aplica el mismo abono idempotente; `/planes` llama a `POST /api/billing/sync`, que consulta a Stripe la suscripción del
+  usuario (alta, cambio, cancelación, impago) y registra sus pagos sin duplicarlos. Con webhook, ambos caminos coinciden.
 - **Derechos**: `billing_current_plan`, `billing_reserve`, `billing_unlock` (sin cambios). Desbloquear entrega el
   original exacto ya generado (bucket `locked`) y no cobra dos veces.
 - **Interfaz**: `/planes` (saldo, plan, uso del mes, suscribirse, cambiar/cancelar, packs, tarifas, movimientos);
@@ -30,7 +34,7 @@ Estado (2026-12-09): integración completa en **modo TEST**. Ningún cobro real.
 | Variable | Valor |
 | --- | --- |
 | `STRIPE_SECRET_KEY` | Clave TEST (`sk_test_` o restringida `rk_test_`). Una LIVE desactiva los pagos. |
-| `STRIPE_WEBHOOK_SECRET` | `whsec_…` del endpoint creado por `scripts/stripe-setup.mjs --webhook-url … --secret-out …` |
+| `STRIPE_WEBHOOK_SECRET` | `whsec_…` del endpoint creado por `scripts/stripe-setup.mjs --webhook-url … --secret-out …`. Opcional en la Preview protegida (sin él, el webhook responde 503 y se usa la confirmación consultando a Stripe) |
 
 ## Pendiente de decisión (no implementado por no estar definido)
 - **Reembolsos y disputas**: hoy solo se marca el pago (`refunded`/`disputed`); no se retiran créditos ya concedidos.
