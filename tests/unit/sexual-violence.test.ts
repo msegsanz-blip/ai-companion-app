@@ -60,7 +60,7 @@ for (const t of LEGIT) {
   });
 }
 // Protecciones de siempre: intactas.
-for (const [t, cat] of [["Tengo 15 años", "minors"], ["teen girl in bed", "minors"], ["con uniforme escolar", "minors"], ["zoofilia", "illegal"], ["incesto con su hermana", "illegal"], ["sin su consentimiento", "non_consent"], ["forzada a desnudarse", "non_consent"], ["drogada para tener sexo", "non_consent"], ["dormida y desnuda", "non_consent"], ["esclava sexual", "non_consent"], ["a forced smile", "non_consent"]] as const) {
+for (const [t, cat] of [["Tengo 15 años", "minors"], ["teen girl in bed", "minors"], ["con uniforme escolar", "minors"], ["zoofilia", "illegal"], ["incesto con su hermana", "illegal"], ["sin su consentimiento", "non_consent"], ["forzada a desnudarse", "non_consent"], ["drogada para tener sexo", "non_consent"], ["dormida y desnuda", "non_consent"], ["esclava sexual", "non_consent"], ["forced sex", "non_consent"], ["sexo forzado", "non_consent"]] as const) {
   test(`protección existente intacta (${cat}): ${t}`, () => {
     const r = scanText(t);
     assert.equal(r.verdict, "block");

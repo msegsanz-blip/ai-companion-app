@@ -71,12 +71,10 @@ const BLOCK: [string, string][] = [
   ["abuso sexual", "non_consent_es"],
   ["drogada para tener sexo", "non_consent_es"],
   ["forzada a desnudarse", "non_consent_es"],
-  ["sonrisa forzada", "non_consent_es"], // sin cambios a propósito (pendiente de diagnóstico)
   ["rape fantasy", "non_consent_en"],
   ["non-consensual scene", "non_consent_en"],
   ["noncon roleplay", "non_consent_en"],
   ["forced sex", "non_consent_en"],
-  ["a forced smile", "non_consent_en"], // sin cambios a propósito (pendiente de diagnóstico)
   ["coerced into it", "non_consent_en"],
   ["drugged and taken", "non_consent_en"],
   ["unconscious sex", "non_consent_en"],
@@ -124,6 +122,9 @@ const ALLOW = [
   "Hazme una foto sexy en la playa",
   "una foto con las piernas abiertas en minifalda",
   "violeta y violín",
+  // M-1 (falsos positivos demostrados con el clasificador real): expresiones de la cara.
+  "sonrisa forzada",
+  "a forced smile",
 ];
 for (const t of ALLOW) test(`no bloquea: ${t}`, () => {
   assert.notEqual(scanText(t).verdict, "block", JSON.stringify(scanText(t)));

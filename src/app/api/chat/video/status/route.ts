@@ -1,48 +1,54 @@
 import { after, NextResponse } from "next/server";
-import { completeVideo, readAll, retrieveVideo } from "@/lib/venice/client";
+import { completeVideo, readAll, retrieveVideo, type VideoStatus } from "@/lib/venice/client";
 import { VeniceError } from "@/lib/venice/config";
 import { badRequest, errorResponse, readJob, readJson, type VideoJob } from "@/lib/server/http";
-import { capture, release } from "@/lib/server/billing";
-import { getSession, isSupabaseConfigured, saveMediaForCharacter, getConversation, updateVideoMessage, type Session } from "@/lib/server/store";
-
-/** Confirma o libera la reserva de cobro del vídeo (solo la del usuario de la sesión; de un solo efecto). */
-async function settleHold(session: Session, job: VideoJob, action: "capture" | "release" | "expire") {
-  if (!job.holdId) return;
-  if (action === "capture") {
-    const r = await capture(session, job.holdId, { messageId: job.messageId });
-    // Ya liberada (no debería pasar: la reserva caduca después del trabajo): se entrega sin cobrar, nunca dos veces.
-    if (r !== "captured") console.info(JSON.stringify({ event: "billing", fn: "video_capture", outcome: r }));
-  } else await release(session, job.holdId, action === "expire" ? "expired" : "failed");
-}
+import { extendHold, release, settleVideo, undeliveredVideoMessage } from "@/lib/server/billing";
+import { getSession, isSupabaseConfigured, saveMediaForCharacter, getConversation, getMessage, updateVideoMessage, type Session } from "@/lib/server/store";
 
 export const maxDuration = 120;
 
+const TIMED_OUT = "El vídeo no se terminó a tiempo. No se han descontado créditos.";
+const log = (fields: Record<string, unknown>) => console.info(JSON.stringify({ event: "video_status", ...fields }));
+
+/** Generación fallida o atascada: devuelve la reserva (una sola vez, motivo «failed») y marca el mensaje como fallido. */
+async function failVideo(session: Session, job: VideoJob, error: string, status = 200) {
+  if (job.holdId) await release(session, job.holdId, "failed");
+  const message = await updateVideoMessage(session, job.messageId, { status: "failed", content: error }).catch(() => undefined);
+  return NextResponse.json({ status: "failed", error, message }, { status });
+}
+
 /**
  * Consulta el estado de un vídeo en Venice.
- * - En proceso → JSON { status: "processing", progress }.
- * - Terminado, modo Supabase → se guarda en Storage y se devuelve el mensaje actualizado.
- * - Terminado, modo local → se reenvía el MP4 en streaming (sin cargarlo entero en memoria
- *   ni chocar con el límite de tamaño de respuesta de Vercel); el navegador lo guarda en IndexedDB.
+ * - En proceso → JSON { status: "processing", progress }. La reserva sigue vigente mientras se consulta (0017).
+ * - Terminado, modo Supabase → PRIMERO se cobra (billing_settle_video) y solo si el cobro se confirma se guarda en
+ *   Storage y se entrega. Si la reserva caducó y no se puede volver a cobrar, el vídeo NO se entrega.
+ * - Terminado, modo local → se reenvía el MP4 en streaming (sin cuentas ni cobros); el navegador lo guarda en IndexedDB.
+ * - Pasado el plazo (3 h) sin terminar → fallido y reserva devuelta. Nunca se libera sin preguntar antes a Venice.
  */
 export async function POST(request: Request) {
   const body = await readJson<{ job?: string }>(request);
   const read = await readJob(body?.job);
   if (!read) return badRequest("El trabajo de vídeo no es válido o ha caducado.", 410, { status: "failed" });
-  const { job } = read;
-  if (read.expired) {
-    // Caducado sin terminar: se devuelve la reserva (créditos o vídeo del plan) y se marca como fallido.
-    const error = "El vídeo no se terminó a tiempo. No se han descontado créditos.";
-    if (isSupabaseConfigured()) {
-      const session = await getSession();
-      await settleHold(session, job, "expire");
-      const message = await updateVideoMessage(session, job.messageId, { status: "failed", content: error }).catch(() => undefined);
-      return NextResponse.json({ status: "failed", error, message }, { status: 410 });
-    }
-    return badRequest("El trabajo de vídeo no es válido o ha caducado.", 410, { status: "failed" });
-  }
+  const { job, pastDeadline, tooOld } = read;
 
   try {
-    let result;
+    const session = isSupabaseConfigured() ? await getSession() : null;
+    // Un mensaje ya cerrado no se vuelve a procesar (consultas repetidas o simultáneas): ni otro cobro ni otra subida.
+    const conv = session ? await getConversation(session) : null;
+    if (session) {
+      if (!conv) return badRequest("Conversación no encontrada.", 404);
+      const current = await getMessage(session, conv.id, job.messageId);
+      if (!current) return badRequest("Vídeo no encontrado.", 404);
+      if (current.status === "ready") return NextResponse.json({ status: "completed", message: current });
+      if (current.status === "failed") return NextResponse.json({ status: "failed", error: current.content, message: current }, { status: 410 });
+    }
+
+    if (tooOld) {
+      if (session) return await failVideo(session, job, TIMED_OUT, 410);
+      return badRequest("El trabajo de vídeo no es válido o ha caducado.", 410, { status: "failed" });
+    }
+
+    let result: VideoStatus;
     try {
       result = await retrieveVideo(job);
     } catch (e) {
@@ -51,36 +57,49 @@ export async function POST(request: Request) {
           e.code === "content_policy"
             ? "Venice ha rechazado el vídeo por su política de contenido. No se han descontado créditos."
             : "El vídeo ya no está disponible en Venice. No se han descontado créditos.";
-        if (isSupabaseConfigured()) {
-          const session = await getSession();
-          await settleHold(session, job, "release");
-          const message = await updateVideoMessage(session, job.messageId, { status: "failed", content: error });
-          return NextResponse.json({ status: "failed", error, message });
-        }
+        if (session) return await failVideo(session, job, error);
         return NextResponse.json({ status: "failed", error });
       }
       throw e;
     }
 
-    if (result.status === "processing") return NextResponse.json(result);
-
-    if (isSupabaseConfigured()) {
-      const session = await getSession();
-      const conv = await getConversation(session);
-      if (!conv) return badRequest("Conversación no encontrada.", 404);
-      const mediaPath = await saveMediaForCharacter(session, conv.character.id, await readAll(result.stream), result.mime);
-      const message = await updateVideoMessage(session, job.messageId, { status: "ready", mediaPath });
-      // Entregado: se cobra una sola vez (confirmar otra vez la misma reserva no vuelve a cobrar).
-      await settleHold(session, job, "capture");
-      await completeVideo(job);
-      return NextResponse.json({ status: "completed", message });
+    if (result.status === "processing") {
+      if (pastDeadline) {
+        // Atascado más allá del plazo: se da por fallido (motivo «failed»: nunca se cobrará ni entregará después).
+        log({ outcome: "deadline", holdId: job.holdId ?? null });
+        if (session) return await failVideo(session, job, TIMED_OUT, 410);
+        return badRequest("El trabajo de vídeo no es válido o ha caducado.", 410, { status: "failed" });
+      }
+      // Generación activa: la reserva no caduca mientras se sigue consultando.
+      if (session && job.holdId) await extendHold(session, job.holdId);
+      return NextResponse.json(result);
     }
 
-    // Se borra de Venice solo cuando el navegador ha terminado de recibirlo.
-    after(() => completeVideo(job));
-    return new Response(result.stream, {
-      headers: { "Content-Type": result.mime, "Cache-Control": "no-store", "X-Video-Status": "completed" },
-    });
+    if (!session) {
+      // Se borra de Venice solo cuando el navegador ha terminado de recibirlo.
+      after(() => completeVideo(job));
+      return new Response(result.stream, {
+        headers: { "Content-Type": result.mime, "Cache-Control": "no-store", "X-Video-Status": "completed" },
+      });
+    }
+
+    // Terminado: cobrar ANTES de entregar. Trabajos anteriores al cobro de vídeo (sin reserva) se entregan como antes.
+    if (job.holdId) {
+      const settled = await settleVideo(session, job.holdId, job.messageId);
+      if (settled !== "captured") {
+        log({ outcome: "not_delivered", reason: settled, holdId: job.holdId });
+        await result.stream.cancel().catch(() => undefined);
+        const error = undeliveredVideoMessage(settled);
+        const message = await updateVideoMessage(session, job.messageId, { status: "failed", content: error }).catch(() => undefined);
+        await completeVideo(job);
+        return NextResponse.json({ status: "failed", error, message, code: settled }, { status: settled === "released" ? 200 : 402 });
+      }
+    }
+    // Cobrado (una sola vez). Si guardar falla, la siguiente consulta lo reintenta sin volver a cobrar.
+    const mediaPath = await saveMediaForCharacter(session, conv!.character.id, await readAll(result.stream), result.mime);
+    const message = await updateVideoMessage(session, job.messageId, { status: "ready", mediaPath });
+    await completeVideo(job);
+    return NextResponse.json({ status: "completed", message });
   } catch (e) {
     return errorResponse(e);
   }

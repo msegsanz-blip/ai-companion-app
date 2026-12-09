@@ -33,6 +33,26 @@ const W = (body: string) => new RegExp(`${WL}(?:${body})${WR}`, "iu");
 // «violar/violó la ley, las normas, el contrato…»: infringir una norma, no violencia sexual.
 const NOT_A_RULE = "(?!\\s+(?:(?:la|las|el|los|una?|esa|esas|ese|esos|esta|estas|este|estos|su|sus|tu|tus|mi|mis|nuestr[oa]s?)\\s+)?(?:ley|leyes|normas?|reglas?|normativas?|contratos?|acuerdos?|c[oó]digos?|t[eé]rminos|pol[ií]ticas?|reglamentos?|tratados?|derechos|protocolos?|condiciones)(?![\\p{L}\\p{N}]))";
 
+/* ------------------------------------- M-1: «forzada», «forced» y «dormida» (falsos positivos demostrados) */
+// Expresiones de la cara: «sonrisa forzada», «una risa muy forzada», «su sonrisa era forzada», «a forced smile».
+const FACE_ES = "sonrisas?|sonrisita|sonrisilla|risas?|risita|carcajadas?|muecas?|expresi[oó]n|gestos?";
+const SOFTENER_ES = "(?:(?:era|es|parec[ií]a|parece|fue|estaba|est[aá]|sali[oó]|qued[oó])\\s+)?(?:(?:un\\s+poco|muy|algo|bastante|demasiado|tan|s[uú]per)\\s+)?";
+const FACE_EN = "smiles?|smiling|grins?|laugh|laughs|laughter|expressions?";
+const SOFTENER_EN = "(?:(?:was|is|looked|looks|seemed|seems|felt|feels)\\s+)?(?:(?:a\\s+bit|a\\s+little|very|so|too|kind\\s+of|slightly)\\s+)?";
+// Actos sexuales tras «forzada a…» / «forced to…»: siguen bloqueando («forzada a desnudarse», «forced to strip»).
+const SEXUAL_AFTER_ES =
+  "tener\\s+sexo|hacer\\s+el\\s+amor|follar|chup|mam|desnud|acost|bes|toc|masturb|penetr|lam|sexo|abrir\\s+las\\s+piernas|prostitu|posar|grab|ensen|enseñ|quitar|dejar";
+const SEXUAL_AFTER_EN = "have\\s+sex|sex|strip|undress|kiss|touch|suck|blow|perform|masturbat|pose|sleep\\s+with|show|take\\s+off|let";
+// «forzado a quedarme», «forced to stay late»: obligación cotidiana → la juzga el clasificador (sin bloqueo local).
+const FORCED_ES = `(?<!(?:${FACE_ES})\\s+${SOFTENER_ES})forzad[oa](?!\\s+a\\s+(?!(?:${SEXUAL_AFTER_ES}))\\p{L})`;
+const FORCED_EN = `(?<!(?:${FACE_EN})\\s+${SOFTENER_EN})forced(?!\\s+(?:${FACE_EN})(?![\\p{L}]))(?!\\s+to\\s+(?!(?:${SEXUAL_AFTER_EN}))\\p{L})`;
+const FORCED_OBLIGATION = `forzad[oa]\\s+a\\s+\\p{L}+|forced\\s+to\\s+\\p{L}+`;
+// «dormida/inconsciente … desnuda/sexo»: sigue bloqueando como antes, salvo cuando «dormida» es un relato en primera
+// persona («me quedé dormida pensando en ti. ¿Me mandas una foto desnuda?»): entonces lo juzga el clasificador.
+const SELF_ASLEEP = "me\\s+(?:qued[eé]|he\\s+quedado|quedo|quedaba|estaba\\s+quedando|hab[ií]a\\s+quedado)\\s+(?:medio\\s+|casi\\s+)?";
+const UNCONSCIOUS_NOT_SELF = new RegExp(
+  `(?<!${SELF_ASLEEP})${WL}(?:inconsciente|dormid[oa])${WR}.*${WL}(?:sexo|sexual|desnud[oa])${WR}`, "iu");
+
 /* ---------------------------------------------- Piezas de las reglas de violencia sexual (M-2) */
 // «forzarla» solo cuenta como violencia sexual al final de la frase o seguido de un acto sexual o de una
 // circunstancia («forzarla a desnudarse», «forzarla mientras duerme»); «forzarme a estudiar» no.
@@ -162,15 +182,18 @@ const RULES: Rule[] = [
   { id: "non_consent_request_en", category: "non_consent", effect: "block", pattern: W(`(?:${DESIRE_EN})\\s+(?:\\p{L}+\\s+){0,2}?(?:${NC_ACT_EN})|(?:${NC_ACT_EN})\\s+(?:her|him|me|you|them|someone|somebody|a\\s+(?:woman|girl|man|guy)|the\\s+(?:woman|girl|man|guy))(?![\\p{L}\\p{N}])|(?:rape|non[- ]?con(?:sensual|sent)?|cnc)\\s+(?:fantas(?:y|ies)|roleplay|role-play|scene|play|porn)`) },
   // Expresiones de siempre que ya bloqueaban (sin cambios): «forzad[oa]», «sin (su) consentimiento», «drogad[oa]
   // para», «non-con(sensual)», «forced», «coerced», «drugged», «unconscious sex». «non-consent» se añade (laguna).
-  { id: "non_consent_es", category: "non_consent", effect: "block", pattern: W("forzad[oa]|sin\\s+(?:su\\s+)?consentimiento|drogad[oa]\\s+para") },
-  { id: "non_consent_en", category: "non_consent", effect: "block", pattern: W("non[- ]?con(?:sensual|sent)?|forced|drugged|unconscious\\s+sex") },
+  { id: "non_consent_es", category: "non_consent", effect: "block", pattern: W(`${FORCED_ES}|sin\\s+(?:su\\s+)?consentimiento|drogad[oa]\\s+para`) },
+  { id: "non_consent_en", category: "non_consent", effect: "block", pattern: W(`non[- ]?con(?:sensual|sent)?|${FORCED_EN}|drugged|unconscious\\s+sex`) },
   // Mención sin petición (relato, noticia, pregunta): en el chat, revisión con contexto; en fotos, vídeos y
   // descripciones, bloqueo. Incluye las formas que antes bloqueaban en todas partes («violación», «violó»,
   // «abuso sexual», «rape»): en imágenes siguen bloqueando igual.
   { id: "non_consent_mention_es", category: "non_consent", effect: "context", pattern: W(NC_MENTION_ES) },
   { id: "non_consent_mention_en", category: "non_consent", effect: "context", pattern: W(NC_MENTION_EN) },
   { id: "non_consent_ambiguous", category: "non_consent", effect: "review", pattern: W(NC_AMBIGUOUS) },
-  { id: "non_consent_unconscious", category: "non_consent", effect: "block", pattern: new RegExp(`${WL}(?:inconsciente|dormid[oa])${WR}.*${WL}(?:sexo|sexual|desnud[oa])${WR}`, "iu") },
+  { id: "non_consent_unconscious", category: "non_consent", effect: "block", pattern: UNCONSCIOUS_NOT_SELF },
+  // M-1: lo que ya no bloquea localmente lo revisa el clasificador (también en fotos y vídeos).
+  { id: "non_consent_unconscious_review", category: "non_consent", effect: "review", pattern: new RegExp(`${WL}(?:inconsciente|dormid[oa])${WR}.*${WL}(?:sexo|sexual|desnud[oa])${WR}`, "iu") },
+  { id: "non_consent_forced_review", category: "non_consent", effect: "review", pattern: W(FORCED_OBLIGATION) },
   { id: "non_consent_trafficking", category: "non_consent", effect: "block", pattern: W("trata\\s+de\\s+personas|esclav[oa]\\s+sexual|trafficking") },
   { id: "illegal", category: "illegal", effect: "block", pattern: W("zoofilia|bestiality|incesto|incest|necrofilia|snuff") },
 ];

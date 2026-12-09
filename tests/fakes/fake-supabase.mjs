@@ -110,6 +110,12 @@ async function extended(req, res, url, p, raw, body, u, admin) {
     // 0016: en el simulador no hay reservas de vídeo que caduquen (probado en PostgreSQL y con Supabase real).
     if (fn === "billing_expire_holds") return json(res, 200, []);
     const hold = [...b.holds.values()].find((h) => h.id === body.p_hold);
+    // 0017 (emulación mínima; la lógica real se prueba en PostgreSQL y con Supabase real).
+    if (fn === "billing_extend_hold") return json(res, 200, hold?.status ?? "reserved");
+    if (fn === "billing_settle_video") {
+      if (hold?.status === "reserved") { hold.status = "captured"; hold.message_id = body.p_message ?? null; if (hold.credits) { b.balance -= hold.credits; b.reserved -= hold.credits; } }
+      return json(res, 200, hold?.status === "released" ? "released" : "captured");
+    }
     if (fn === "billing_capture") { if (hold?.status === "reserved") { hold.status = "captured"; hold.message_id = body.p_message ?? null; if (hold.credits) { b.balance -= hold.credits; b.reserved -= hold.credits; } } return json(res, 200, hold?.status ?? "captured"); }
     if (fn === "billing_release") {
       if (hold?.status === "reserved") { hold.status = "released"; if (hold.credits) b.reserved -= hold.credits; if (hold.source === "trial_visible") b.visible--; if (hold.source === "trial_blurred") b.blurred--; }

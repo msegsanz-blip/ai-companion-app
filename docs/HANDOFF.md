@@ -2,6 +2,16 @@
 
 **Última sesión:** 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
 
+## Sesión 4f (2026-12-09): vídeos tras caducar la reserva (0017) y M-1
+- Migración `0017_video_late_settlement.sql` (**aplicada en el Supabase de Kascai**; no había reservas abiertas).
+  `billing_settle_video` es el único paso que autoriza entregar un vídeo: cobra la reserva vigente, no recobra una
+  cobrada y, si caducó, vuelve a cobrar con la misma fuente (créditos confirmados o vídeo incluido del periodo actual);
+  si no puede, el vídeo no se entrega. `billing_extend_hold`: cada consulta de un vídeo en proceso prolonga su reserva
+  (+30 min, tope 3 h). `/api/chat/video/status` cobra ANTES de guardar y entregar, pregunta siempre a Venice antes de
+  liberar y da por fallido (motivo `failed`) un vídeo que sigue en proceso pasadas 3 h (`VIDEO_DEADLINE_MS`).
+- M-1: «sonrisa/risa/mueca… forzada», «forced smile/grin/laugh» ya no bloquean; «forzad[oa] a / forced to + verbo no
+  sexual» y «me quedé dormida… desnuda» los juzga el clasificador. El resto de «forzada», «forced» y «dormida» sigue igual.
+
 ## Sesión 4e (2026-12-09): M-6, M-8 y vídeo real
 - **M-6:** migración `0016_hold_expiry.sql` (**aplicada en el Supabase de Kascai**; no había reservas de vídeo abiertas).
   Reserva de vídeo con `expires_at` = creación + 75 min (`app_settings.video.hold_expiry_minutes`); el trabajo firmado

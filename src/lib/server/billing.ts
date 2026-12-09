@@ -73,6 +73,38 @@ export function reusedKeyMessage(outcome: "in_progress" | "completed" | "release
 export const release = (session: Session, holdId: string, reason: "failed" | "expired" = "failed") =>
   rpc<string>(session, "billing_release", { p_hold: holdId, p_reason: reason });
 
+/**
+ * Vídeo en proceso que se sigue consultando: su reserva no caduca (0017, tope 3 h). Devuelve el estado de la reserva.
+ * Nunca bloquea la consulta: si falla, se intentará en la siguiente.
+ */
+export async function extendHold(session: Session, holdId: string) {
+  try {
+    return await rpc<string>(session, "billing_extend_hold", { p_hold: holdId });
+  } catch {
+    return "error";
+  }
+}
+
+/**
+ * Único paso que autoriza entregar un vídeo terminado (0017): cobra la reserva vigente, no vuelve a cobrar una ya
+ * cobrada y, si caducó, intenta un nuevo cobro con la misma fuente (créditos confirmados o vídeo del plan).
+ * Solo "captured" permite entregarlo.
+ */
+export const settleVideo = (session: Session, holdId: string, messageId: string) =>
+  rpc<"captured" | "released" | "insufficient_credits" | "limit_reached">(session, "billing_settle_video", { p_hold: holdId, p_message: messageId });
+
+/** Aviso cuando un vídeo terminado no se entrega porque no se ha podido cobrar. */
+export function undeliveredVideoMessage(outcome: string) {
+  switch (outcome) {
+    case "insufficient_credits":
+      return "Tu vídeo terminó cuando su reserva ya había caducado y ahora no tienes los créditos que cuesta. No se ha entregado ni se ha cobrado.";
+    case "limit_reached":
+      return "Tu vídeo terminó cuando su reserva ya había caducado y ya no te quedan vídeos incluidos este mes. No se ha entregado ni se ha cobrado.";
+    default:
+      return "Este vídeo no se pudo completar. No se han descontado créditos.";
+  }
+}
+
 type ExpiredHold = { hold_id: string; user_id: string; outcome: string };
 function logExpired(rows: ExpiredHold[] | null, scope: "user" | "all") {
   const released = (rows ?? []).filter((r) => r.outcome === "released").length;

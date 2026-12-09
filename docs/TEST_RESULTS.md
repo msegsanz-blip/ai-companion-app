@@ -1,5 +1,16 @@
 # Resultados de pruebas
 
+## 2026-12-09 · Vídeos tras caducar la reserva (0017) y falsos positivos M-1
+| Suite | Resultado | Tipo |
+| --- | --- | --- |
+| `npm test` (+38 `m1-false-positives.test.ts`: expresiones de la cara sin bloqueo; obligación cotidiana y «me quedé dormida…» → clasificador; «forzada a desnudarse», «sexo forzado», «forced sex», «dormida y desnuda»… siguen bloqueando) | **278/278** | Local |
+| Comparación reglas antiguas vs nuevas (622 frases) | 8 diferencias, todas previstas («sonrisa forzada», «a forced smile», la foto de empresa → permitidas; «mi jefe me ha forzado a quedarme» → revisión) | Local |
+| `npm run test:db` (+24 `late-settlement.test.sql`: cobro único al entregar; prolongar una generación activa con tope de 3 h; caducada con créditos → nuevo cobro de los 5 confirmados (`delivered_late`); sin créditos → ni cobro ni entrega; liberada por fallo → nunca; Premium: vídeo incluido del periodo actual o no se entrega (nunca créditos sin confirmar); permisos. +3 de concurrencia: entrega y limpieza a la vez (20 rondas) = un único cobro; 10 entregas tardías simultáneas = un cobro; prolongar y limpiar a la vez = sin estados mixtos) | **177/177** | PostgreSQL 16 local |
+| `tests/e2e/real-supabase-e2e.js` (vídeo tardío cobrado antes de entregar, sin recobro ni regeneración; sin créditos → 402 y no se entrega; en proceso → reserva prolongada y la limpieza no la libera; pasadas 3 h → fallido y devuelto una vez) | **90/90** | **Supabase real** (0017 aplicada) + Venice simulado |
+| `tests/e2e/mod-e2e.mjs`, `tests/e2e/locked-photo-e2e.js` (regresión) | 89/89, 14/14 | Simulado |
+| `tsc`, `eslint`, `build` | Correctos | — |
+| Llamadas reales a Venice | Ninguna | — |
+
 ## 2026-12-09 · M-6 (reservas de vídeo abandonadas), M-8 (clasificador real) y vídeo real
 | Suite | Resultado | Tipo |
 | --- | --- | --- |

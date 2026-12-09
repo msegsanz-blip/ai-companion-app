@@ -85,33 +85,32 @@ export const portraitContext = (name: string, appearance: string, age?: number) 
 export type VideoJob = { queueId: string; model: string; downloadUrl: string | null; messageId: string; issuedAt: number; holdId?: string };
 
 /**
- * Validez del trabajo de vídeo firmado: pasado este tiempo ya no se consulta Venice ni se confirma el cobro, y su
- * reserva se libera. La reserva de la base de datos caduca después (0016: 75 min), así que la limpieza automática
- * nunca libera un vídeo que todavía se puede entregar.
+ * Plazo de una generación de vídeo: mientras no se cumple, un vídeo que Venice sigue procesando se considera activo y
+ * su reserva no se libera (cada consulta la prolonga, 0017). Pasado el plazo, si sigue sin terminar, se da por fallido.
+ * Coincide con `video.hold_max_minutes` (180) de la base de datos.
  */
-export const VIDEO_JOB_TTL_MS = 60 * 60 * 1000;
+export const VIDEO_DEADLINE_MS = 3 * 60 * 60 * 1000;
+/** Un trabajo más antiguo que esto ya no se consulta en Venice (no conserva los vídeos tanto tiempo). */
+export const VIDEO_JOB_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 export async function signJob(job: VideoJob) {
   const payload = Buffer.from(JSON.stringify(job)).toString("base64url");
   return `${payload}.${await hmac(`job:${payload}`)}`;
 }
 
-export async function verifyJob(token: unknown): Promise<VideoJob | null> {
-  const r = await readJob(token);
-  return r && !r.expired ? r.job : null;
-}
 
 /**
  * Trabajo firmado por el servidor, aunque haya caducado (para liberar su reserva de cobro). Solo se acepta
  * con una firma válida: nunca un trabajo inventado o modificado por el navegador.
  */
-export async function readJob(token: unknown): Promise<{ job: VideoJob; expired: boolean } | null> {
+export async function readJob(token: unknown): Promise<{ job: VideoJob; pastDeadline: boolean; tooOld: boolean } | null> {
   if (typeof token !== "string") return null;
   const [payload, sig] = token.split(".");
   if (!payload || !sig || (await hmac(`job:${payload}`)) !== sig) return null;
   try {
     const job = JSON.parse(Buffer.from(payload, "base64url").toString()) as VideoJob;
-    return { job, expired: Date.now() - job.issuedAt > VIDEO_JOB_TTL_MS };
+    const age = Date.now() - job.issuedAt;
+    return { job, pastDeadline: age > VIDEO_DEADLINE_MS, tooOld: age > VIDEO_JOB_MAX_AGE_MS };
   } catch {
     return null;
   }

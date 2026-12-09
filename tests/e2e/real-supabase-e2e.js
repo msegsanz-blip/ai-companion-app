@@ -266,7 +266,7 @@ const accessToken = async (api) => {
     const job7 = v7.data.messages?.find((m) => m.kind === "video")?.job;
     const h7 = await holdFull(vk7);
     const ttl = (new Date(h7.expires_at) - new Date(h7.created_at)) / 60000;
-    check("vídeo con créditos: la reserva caduca a los 75 min (después de los 60 min de validez del trabajo)", v7.status === 200 && Math.round(ttl) === 75 && h7.status === "reserved", `${v7.status} ttl ${ttl}`);
+    check("vídeo con créditos: la reserva caduca a los 75 min si nadie consulta el vídeo", v7.status === 200 && Math.round(ttl) === 75 && h7.status === "reserved", `${v7.status} ttl ${ttl}`);
     const s1 = await summary();
     check("reserva vigente: consultar el saldo NO la libera (5 créditos retenidos)", s1.status === 200 && s1.data.wallet?.reserved === 5 && (await holdFull(vk7)).status === "reserved", JSON.stringify(s1.data.wallet));
     await age(vk7);
@@ -277,11 +277,15 @@ const accessToken = async (api) => {
     check("libro de la cartera: un único movimiento «Reserva caducada: liberada»", led.length === 1 && led[0].reserved_delta === -5 && led[0].balance_delta === 0 && led[0].description === "Reserva caducada: liberada", JSON.stringify(led));
     await summary();
     check("consultar otra vez no devuelve dos veces", (await walletA()).reserved === 0 && (await (await admin(`/rest/v1/wallet_ledger?hold_id=eq.${h7.id}&entry_type=eq.release&select=id`)).json()).length === 1);
+    // 0017: el vídeo llega después de caducar la reserva → nuevo cobro de los 5 créditos confirmados ANTES de entregar.
     const late = await poll(job7);
     const wE1 = await walletA();
-    check("si el vídeo llega después (caso límite): se entrega pero no se cobra, sin doble efecto", late.data.status === "completed" && wE1.balance === wE0.balance && wE1.reserved === 0 && (await holdFull(vk7)).status === "released", `${late.data.status} saldo ${wE1.balance}/${wE1.reserved}`);
+    const h7c = await holdFull(vk7);
+    check("el vídeo llega después de caducar la reserva: se cobran los 5 créditos confirmados y solo entonces se entrega", late.data.status === "completed" && late.data.message?.status === "ready" && wE1.balance === wE0.balance - 5 && wE1.reserved === 0 && h7c.status === "captured" && h7c.settle_reason === "delivered_late", `${late.data.status} saldo ${wE1.balance}/${wE1.reserved} ${h7c.status}/${h7c.settle_reason}`);
+    const late2 = await poll(job7);
+    check("consultar otra vez el vídeo entregado tarde: no vuelve a cobrar", late2.data.status === "completed" && (await walletA()).balance === wE1.balance);
     const v7b = await video("sonríe y saluda", vk7);
-    check("la clave del vídeo caducado no genera otro gratis (409 released)", v7b.status === 409 && v7b.data.code === "released");
+    check("la misma petición recupera el vídeo ya pagado (sin generar ni cobrar)", v7b.status === 200 && v7b.data.replay === true && (await walletA()).balance === wE1.balance, `${v7b.status} ${v7b.data.code ?? ""}`);
     const vk8 = "e2e-video-abandon2-" + crypto.randomUUID();
     await video("sonríe y saluda", vk8);
     await age(vk8);
@@ -289,22 +293,43 @@ const accessToken = async (api) => {
     const afterReserve = await paidPhoto("una foto en el sofá", "e2e-after-expiry-" + crypto.randomUUID());
     const wE3 = await walletA();
     check("al pedir otro contenido se liberan antes las reservas caducadas (y se cobra solo lo nuevo)", wE2.reserved === 5 && afterReserve.status === 200 && wE3.reserved === 0 && wE3.balance === wE2.balance - 1 && (await holdFull(vk8)).settle_reason === "expired", `antes ${wE2.balance}/${wE2.reserved} después ${wE3.balance}/${wE3.reserved}`);
-    // Trabajo de vídeo caducado (60 min): se reconstruye con la clave local de pruebas del runner (AGE_GATE_SECRET).
+    // Caducada y sin créditos suficientes cuando el vídeo llega: NO se entrega ni se cobra.
+    const vk10 = "e2e-video-nocredit-" + crypto.randomUUID();
+    const v10 = await video("sonríe y saluda", vk10);
+    const job10 = v10.data.messages?.find((m) => m.kind === "video")?.job;
+    await age(vk10);
+    await summary();
+    const keepBalance = (await walletA()).balance;
+    await admin(`/rest/v1/wallets?user_id=eq.${meA.id}`, { method: "PATCH", body: JSON.stringify({ balance: 3 }) }); // solo el usuario de prueba
+    const nc = await poll(job10);
+    const h10 = await holdFull(vk10);
+    check("caducada y con solo 3 créditos cuando el vídeo llega: NO se entrega, no se cobra y se explica", nc.status === 402 && nc.data.status === "failed" && nc.data.code === "insufficient_credits" && nc.data.message?.status === "failed" && !nc.data.message?.mediaUrl && h10.status === "released" && (await walletA()).balance === 3, `${nc.status} ${nc.data.code} ${h10.status}`);
+    const nc2 = await poll(job10);
+    check("consultar otra vez el vídeo no entregado: sigue sin entregarse ni cobrarse", nc2.data.status === "failed" && (await walletA()).balance === 3 && (await holdFull(vk10)).status === "released", String(nc2.status));
+    await admin(`/rest/v1/wallets?user_id=eq.${meA.id}`, { method: "PATCH", body: JSON.stringify({ balance: keepBalance }) });
+    // Generación activa (sigue en proceso): cada consulta prolonga la reserva y la limpieza no la libera.
+    const vk11 = "e2e-video-slow-" + crypto.randomUUID();
+    const v11 = await video("sonríe y saluda [[video_slow]]", vk11);
+    const job11 = v11.data.messages?.find((m) => m.kind === "video")?.job;
+    const h11 = await holdFull(vk11);
+    await admin(`/rest/v1/generation_holds?id=eq.${h11.id}`, { method: "PATCH", body: JSON.stringify({ expires_at: new Date(Date.now() + 60000).toISOString() }) });
+    const p11 = await poll(job11);
+    await summary();
+    const h11b = await holdFull(vk11);
+    check("vídeo todavía en proceso y consultado: la reserva se prolonga (≥ 29 min) y la limpieza no la libera", p11.data.status === "processing" && h11b.status === "reserved" && new Date(h11b.expires_at) - Date.now() > 29 * 60000 && (await walletA()).reserved === 5, `${p11.data.status} ${h11b.status} ${h11b.expires_at}`);
+    // Plazo de la generación (3 h): se reconstruye el trabajo con la clave local de pruebas del runner (AGE_GATE_SECRET).
     const localSecret = process.env.E2E_LOCAL_SIGNING_SECRET;
     if (localSecret) {
       const sign = (payload) => crypto.createHmac("sha256", localSecret).update(`job:${payload}`).digest("base64url");
-      const vk9 = "e2e-video-expiredjob-" + crypto.randomUUID();
-      const v9 = await video("sonríe y saluda", vk9);
-      const msg9 = v9.data.messages?.find((m) => m.kind === "video");
-      const payload = JSON.parse(Buffer.from(msg9.job.split(".")[0], "base64url").toString());
-      const old = Buffer.from(JSON.stringify({ ...payload, issuedAt: Date.now() - 61 * 60000 })).toString("base64url");
-      const forgedBad = await poll(`${old}.${msg9.job.split(".")[1]}`);
-      check("trabajo con fecha alterada y firma antigua: rechazado (410) sin tocar la reserva", forgedBad.status === 410 && (await holdFull(vk9)).status === "reserved");
-      const exp9 = await poll(`${old}.${sign(old)}`);
-      const h9 = await holdFull(vk9);
-      check("trabajo caducado (más de 60 min): reserva devuelta (motivo «expired»), vídeo marcado como fallido y aviso sin cobro", exp9.status === 410 && exp9.data.message?.status === "failed" && /No se han descontado créditos/.test(exp9.data.error) && h9.status === "released" && h9.settle_reason === "expired" && (await walletA()).reserved === 0, `${exp9.status} ${h9.status}/${h9.settle_reason}`);
-      const exp9b = await poll(`${old}.${sign(old)}`);
-      check("consultar otra vez el trabajo caducado no devuelve dos veces", exp9b.status === 410 && (await (await admin(`/rest/v1/wallet_ledger?hold_id=eq.${h9.id}&entry_type=eq.release&select=id`)).json()).length === 1);
+      const payload = JSON.parse(Buffer.from(job11.split(".")[0], "base64url").toString());
+      const old = Buffer.from(JSON.stringify({ ...payload, issuedAt: Date.now() - 181 * 60000 })).toString("base64url");
+      const forgedBad = await poll(`${old}.${job11.split(".")[1]}`);
+      check("trabajo con fecha alterada y firma antigua: rechazado (410) sin tocar la reserva", forgedBad.status === 410 && (await holdFull(vk11)).status === "reserved");
+      const dl = await poll(`${old}.${sign(old)}`);
+      const h11c = await holdFull(vk11);
+      check("pasadas 3 h y Venice sigue procesando: fallido, reserva devuelta una vez (motivo «failed») y aviso sin cobro", dl.status === 410 && dl.data.message?.status === "failed" && /No se han descontado créditos/.test(dl.data.error) && h11c.status === "released" && h11c.settle_reason === "failed" && (await walletA()).reserved === 0, `${dl.status} ${h11c.status}/${h11c.settle_reason}`);
+      const dl2 = await poll(job11);
+      check("después, el vídeo fallido no se cobra ni se entrega aunque se vuelva a consultar", dl2.data.status === "failed" && (await (await admin(`/rest/v1/wallet_ledger?hold_id=eq.${h11c.id}&select=entry_type`)).json()).filter((x) => x.entry_type !== "reserve").length === 1);
     }
     const cronNo = await fetch(`${BASE}/api/billing/expire-holds`);
     const cronBad = await fetch(`${BASE}/api/billing/expire-holds`, { headers: { Authorization: "Bearer incorrecto" } });

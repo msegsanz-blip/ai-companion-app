@@ -21,13 +21,15 @@ probado. Supabase → Authentication → URL Configuration: Site URL de la Previ
 ## Pendientes de moderación y cobro (actualizado 2026-12-09)
 | ID | Tema | Detalle |
 | --- | --- | --- |
-| M-1 | «forzada», «forced», «dormida … desnuda» | Sin cambios. **Falsos positivos demostrados con el clasificador real (M-8, 2026-12-09):** «una foto con una sonrisa forzada, como en las fotos de empresa» y «Mi jefe me ha forzado a quedarme dos horas más» se bloquean localmente aunque el clasificador real los permite. Propuesta pendiente de aprobación: pasar «forzad[oa]» a revisión con contexto (como «coercion»), manteniendo el bloqueo en fotos/vídeos cuando haya contexto sexual |
+| M-1 | «forzada», «forced», «dormida … desnuda» | **Resuelto** (sesión 4f): solo los falsos positivos demostrados (expresiones de la cara → permitidas; obligación cotidiana y «me quedé dormida…» → clasificador). Pendiente de prueba manual en la Preview |
 | M-2 | Violencia sexual | **Resuelto** (sesión 4d). Pendiente de prueba manual en la Preview |
 | M-3 | Negativa del modelo de chat | **Resuelto** (sesión 4d): un reintento y respuesta en personaje. Pendiente de prueba manual |
 | M-4 | Reutilizar una clave ya usada | **Resuelto** (migración 0015) |
 | M-5 | Cobro de vídeo | **Resuelto**: 5 créditos por vídeo de 5 s, con confirmación y devolución |
-| M-6 | Vídeo abandonado | **Resuelto** (migración 0016): la reserva de vídeo caduca a los 75 min (el trabajo firmado, a los 60) y se libera al reservar o consultar el saldo. Ruta global `/api/billing/expire-holds` con `CRON_SECRET`, **sin tarea programada registrada** (Vercel Cron solo corre en Producción) |
+| M-6 | Vídeo abandonado | **Resuelto** (0016 + 0017): caduca a los 75 min si nadie consulta; mientras se consulta y sigue en proceso se prolonga (tope 3 h); si llega tarde se vuelve a cobrar antes de entregar o no se entrega. Ruta global `/api/billing/expire-holds` con `CRON_SECRET`, **sin tarea programada registrada** (Vercel Cron solo corre en Producción) |
 | M-7 | Coste real de vídeos fallidos | Se desconoce si Venice cobra los vídeos que rechaza o no termina; el usuario no paga en esos casos |
+| M-9 | Vídeo tardío no entregado | Si la reserva caducó y no hay créditos o cupo cuando el vídeo llega, no se entrega y se marca como fallido; el usuario no puede pagarlo después (habría que pedirlo de nuevo). Venice ya lo generó (coste para Kascai, como en M-7) |
+| M-10 | Dos consultas simultáneas del mismo vídeo terminado | Un solo cobro (probado), pero el archivo puede subirse dos veces a Storage (copia huérfana sin coste para el usuario) |
 | M-8 | Clasificador | **Resuelto**: batería real (33 llamadas, 0,0037 $). El clasificador acertó 28/28; se corrigieron 3 errores de las reglas locales (dos lagunas de coerción y «coercion» en un relato). Quedan los 2 casos de M-1 |
 
 ## Decisiones comerciales (aprobadas provisionalmente el 2026-12-03; ver DECISIONS.md)
