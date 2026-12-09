@@ -1,0 +1,262 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { KascaiLogo } from "@/components/kascai/brand";
+import { Icon } from "@/components/kascai/icons";
+import { AccountMenu } from "@/components/kascai/account-menu";
+import { btn } from "@/components/kascai/ui";
+
+type Plan = { id: "basic" | "premium"; name: string; price_cents: number; currency: string; monthly_photos: number; monthly_audio: number; monthly_videos: number };
+type Pack = { id: string; price_cents: number; currency: string; credits: number };
+type Summary = {
+  paymentsEnabled: boolean;
+  testMode: boolean;
+  plans: Plan[];
+  packs: Pack[];
+  contentPrices: { kind: string; credits: number }[];
+  wallet: { balance: number; reserved: number; available: number };
+  subscription: { plan_id: string; status: string; current_period_end: string; cancel_at_period_end: boolean } | null;
+  activePlan: { id: string; photos: number; audio: number; videos: number; usage: { kind: string; used: number }[] } | null;
+  ledger: { entry_type: string; balance_delta: number; balance_after: number; description: string; created_at: string }[];
+};
+
+const euros = (cents: number, currency = "EUR") => new Intl.NumberFormat("es-ES", { style: "currency", currency }).format(cents / 100);
+const date = (iso: string) => new Date(iso).toLocaleDateString("es-ES", { day: "numeric", month: "long", year: "numeric" });
+const KIND_LABEL: Record<string, string> = { photo: "Foto", audio: "Nota de voz", audio_long: "Nota de voz larga", video_5s: "Vídeo de 5 s" };
+/** Las descripciones del libro de movimientos usan el tipo técnico de contenido (photo, audio…): se muestran en español. */
+const ledgerText = (d: string) =>
+  d.replace(/\b(audio_long|video_5s|photo|audio|video)\b/g, (k) => ({ photo: "foto", audio: "nota de voz", audio_long: "nota de voz larga", video: "vídeo", video_5s: "vídeo de 5 s" })[k] ?? k);
+const credits = (n: number) => `${n} ${n === 1 ? "crédito" : "créditos"}`;
+
+function planFeatures(p: Plan) {
+  const f = [`${p.monthly_photos} fotos al mes`];
+  if (p.monthly_audio) f.push(`${p.monthly_audio} notas de voz al mes`);
+  if (p.monthly_videos) f.push(`${p.monthly_videos} vídeos de 5 s al mes`);
+  f.push("Chat con tu pareja");
+  return f;
+}
+
+/** Planes y créditos: el navegador solo elige; precios, saldo y derechos los decide y comprueba el servidor. */
+export default function PlansPage() {
+  const [data, setData] = useState<Summary | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    const res = await fetch("/api/billing/summary", { cache: "no-store" });
+    if (res.status === 401) return void window.location.replace("/acceder?next=/planes");
+    if (!res.ok) throw new Error("No se pudo cargar tu cuenta.");
+    const d = (await res.json()) as Summary;
+    setData(d);
+    return d;
+  }, []);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const result = params.get("pago");
+    if (result) window.history.replaceState(null, "", "/planes");
+    let cancelled = false;
+    (async () => {
+      try {
+        const first = await load();
+        if (result === "cancelado") setNotice("Pago cancelado. No se ha realizado ningún cargo.");
+        if (result === "ok" && first) {
+          // El pago lo confirma Stripe por el webhook: se comprueba el estado real del servidor durante unos segundos.
+          setNotice("Pago recibido. Lo estamos confirmando…");
+          const before = JSON.stringify([first.wallet.balance, first.subscription?.plan_id, first.subscription?.status, first.subscription?.cancel_at_period_end]);
+          for (let i = 0; i < 10 && !cancelled; i++) {
+            await new Promise((r) => setTimeout(r, 2000));
+            const d = await load();
+            if (d && JSON.stringify([d.wallet.balance, d.subscription?.plan_id, d.subscription?.status, d.subscription?.cancel_at_period_end]) !== before) {
+              setNotice("Listo: tu compra ya está disponible.");
+              return;
+            }
+          }
+          if (!cancelled) setNotice("Pago recibido. Si tu saldo o tu plan no se actualizan en unos minutos, recarga esta página.");
+        }
+      } catch (e) {
+        if (!cancelled) setError(e instanceof Error ? e.message : "No se pudo cargar tu cuenta.");
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [load]);
+
+  async function go(endpoint: string, body: object | null, key: string) {
+    setBusy(key);
+    setError(null);
+    try {
+      const res = await fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok || !d.url) throw new Error(d.error ?? "No se pudo continuar. Inténtalo de nuevo.");
+      window.location.assign(d.url);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "No se pudo continuar.");
+      setBusy(null);
+    }
+  }
+
+  const sub = data?.subscription;
+  const subActive = !!sub && ["active", "past_due"].includes(sub.status) && new Date(sub.current_period_end) > new Date();
+  const currentPlan = data?.plans.find((p) => p.id === sub?.plan_id);
+  const used = (kind: string) => data?.activePlan?.usage.find((u) => u.kind === kind)?.used ?? 0;
+
+  return (
+    <div className="min-h-dvh bg-cream text-ink">
+      <header className="border-b border-line/70 bg-cream/85 backdrop-blur-xl">
+        <div className="mx-auto flex h-16 max-w-5xl items-center justify-between px-5">
+          <KascaiLogo />
+          <div className="flex items-center gap-2">
+            <Link href="/chat" className={`${btn.base} ${btn.ghost} ${btn.size.md}`}>Ir al chat</Link>
+            <AccountMenu />
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-5xl px-5 pb-16 pt-8 md:pt-12">
+        <h1 className="font-display text-3xl font-bold tracking-tight md:text-4xl">Planes y créditos</h1>
+        {data?.testMode && (
+          <p className="mt-3 inline-flex items-center gap-2 rounded-full border border-line bg-paper px-3 py-1 text-[13px] font-medium text-ink-soft">
+            <Icon name="shield" className="h-4 w-4 text-brand" /> Modo de prueba: no se realiza ningún cobro real
+          </p>
+        )}
+
+        {notice && <p role="status" className="mt-5 rounded-2xl border border-line bg-cream-2 px-4 py-3 text-sm text-ink">{notice}</p>}
+        {error && <p role="alert" className="mt-5 rounded-2xl border border-brand/30 bg-brand-soft px-4 py-3 text-sm text-brand-deep">{error}</p>}
+        {!data && !error && <p className="py-20 text-center text-ink-soft">Cargando…</p>}
+
+        {data && (
+          <>
+            {/* Saldo y plan actual */}
+            <section className="mt-6 grid gap-4 md:grid-cols-2">
+              <div className="rounded-[1.75rem] border border-line bg-paper p-6 shadow-soft">
+                <p className="text-sm text-ink-soft">Tu saldo</p>
+                <p className="mt-1 font-display text-4xl font-bold" data-testid="balance">{credits(data.wallet.available)}</p>
+                {data.wallet.reserved > 0 && <p className="mt-1 text-xs text-ink-soft">{credits(data.wallet.reserved)} reservados para contenido en preparación.</p>}
+                <p className="mt-3 text-sm text-ink-soft">Los créditos no caducan y se usan cuando se acaba lo incluido en tu plan, siempre con confirmación previa.</p>
+              </div>
+              <div className="rounded-[1.75rem] border border-line bg-paper p-6 shadow-soft">
+                <p className="text-sm text-ink-soft">Tu plan</p>
+                {subActive && currentPlan ? (
+                  <>
+                    <p className="mt-1 font-display text-4xl font-bold" data-testid="current-plan">{currentPlan.name}</p>
+                    <p className="mt-1 text-sm text-ink-soft">
+                      {sub!.status === "past_due"
+                        ? "Hay un problema con el último pago. Actualiza tu método de pago para no perder el plan."
+                        : sub!.cancel_at_period_end
+                          ? `Cancelado: sigue activo hasta el ${date(sub!.current_period_end)}.`
+                          : `Se renueva el ${date(sub!.current_period_end)}.`}
+                    </p>
+                    {data.activePlan && (
+                      <ul className="mt-3 space-y-1 text-sm">
+                        <li>Fotos: {used("photo")} de {data.activePlan.photos} este mes</li>
+                        {data.activePlan.audio > 0 && <li>Notas de voz: {used("audio")} de {data.activePlan.audio}</li>}
+                        {data.activePlan.videos > 0 && <li>Vídeos: {used("video")} de {data.activePlan.videos}</li>}
+                      </ul>
+                    )}
+                    <button type="button" disabled={!!busy || !data.paymentsEnabled} onClick={() => void go("/api/billing/portal", null, "portal")} className={`${btn.base} ${btn.ghost} ${btn.size.md} mt-4`}>
+                      {busy === "portal" ? "Abriendo…" : "Cambiar de plan o cancelar"}
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <p className="mt-1 font-display text-4xl font-bold" data-testid="current-plan">Prueba gratuita</p>
+                    <p className="mt-1 text-sm text-ink-soft">Sin suscripción. Puedes comprar créditos sin suscribirte.</p>
+                  </>
+                )}
+              </div>
+            </section>
+
+            {!data.paymentsEnabled && (
+              <p className="mt-6 rounded-2xl border border-line bg-cream-2 px-4 py-3 text-sm">Los pagos no están disponibles en este momento.</p>
+            )}
+
+            {/* Planes */}
+            <section className="mt-10" aria-labelledby="planes-h">
+              <h2 id="planes-h" className="font-display text-2xl font-bold">Suscripciones</h2>
+              <div className="mt-4 grid gap-4 md:grid-cols-2">
+                {data.plans.map((p) => {
+                  const isCurrent = subActive && sub!.plan_id === p.id;
+                  return (
+                    <div key={p.id} className={`flex flex-col rounded-[1.75rem] border bg-paper p-6 ${isCurrent ? "border-brand shadow-lift" : "border-line shadow-soft"}`}>
+                      <div className="flex items-baseline justify-between gap-3">
+                        <h3 className="font-display text-xl font-bold">{p.name}</h3>
+                        {isCurrent && <span className="rounded-full bg-brand px-3 py-1 text-xs font-semibold text-paper">Tu plan</span>}
+                      </div>
+                      <p className="mt-2"><span className="font-display text-3xl font-bold">{euros(p.price_cents, p.currency)}</span> <span className="text-ink-soft">/ mes</span></p>
+                      <ul className="mt-4 flex-1 space-y-2 text-sm">
+                        {planFeatures(p).map((f) => (
+                          <li key={f} className="flex items-start gap-2"><Icon name="check" className="mt-0.5 h-4 w-4 shrink-0 text-brand" />{f}</li>
+                        ))}
+                      </ul>
+                      <button
+                        type="button"
+                        disabled={!!busy || !data.paymentsEnabled || isCurrent}
+                        onClick={() => void go(subActive ? "/api/billing/portal" : "/api/billing/checkout", subActive ? null : { type: "plan", id: p.id }, p.id)}
+                        className={`${btn.base} ${isCurrent ? btn.ghost : btn.brand} ${btn.size.md} mt-5 w-full`}
+                      >
+                        {busy === p.id ? "Abriendo…" : isCurrent ? "Plan actual" : subActive ? `Cambiar a ${p.name}` : `Suscribirme a ${p.name}`}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+              <p className="mt-3 text-xs text-ink-soft">Puedes cancelar cuando quieras: el plan sigue activo hasta el final del periodo pagado. Al cambiar de plan se prorratea la diferencia.</p>
+            </section>
+
+            {/* Créditos */}
+            <section className="mt-10" aria-labelledby="creditos-h">
+              <h2 id="creditos-h" className="font-display text-2xl font-bold">Comprar créditos</h2>
+              <p className="mt-1 text-sm text-ink-soft">Compra única, sin suscripción.</p>
+              <div className="mt-4 grid gap-3 sm:grid-cols-3">
+                {data.packs.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    disabled={!!busy || !data.paymentsEnabled}
+                    onClick={() => void go("/api/billing/checkout", { type: "pack", id: p.id }, p.id)}
+                    className="rounded-[1.5rem] border border-line bg-paper p-5 text-left shadow-soft transition hover:border-brand disabled:opacity-60"
+                    aria-label={`Comprar ${credits(p.credits)} por ${euros(p.price_cents, p.currency)}`}
+                  >
+                    <p className="font-display text-2xl font-bold">{credits(p.credits)}</p>
+                    <p className="mt-1 text-ink-soft">{busy === p.id ? "Abriendo…" : euros(p.price_cents, p.currency)}</p>
+                  </button>
+                ))}
+              </div>
+              {data.contentPrices.length > 0 && (
+                <p className="mt-3 text-xs text-ink-soft">
+                  Tarifas: {data.contentPrices.map((c) => `${KIND_LABEL[c.kind] ?? c.kind} ${credits(c.credits)}`).join(" · ")}. Desbloquear una foto cuesta lo mismo que una foto.
+                </p>
+              )}
+            </section>
+
+            {/* Movimientos */}
+            <section className="mt-10" aria-labelledby="mov-h">
+              <h2 id="mov-h" className="font-display text-2xl font-bold">Movimientos</h2>
+              {data.ledger.length === 0 ? (
+                <p className="mt-2 text-sm text-ink-soft">Aún no hay movimientos de créditos.</p>
+              ) : (
+                <ul className="mt-3 divide-y divide-line/70 rounded-[1.5rem] border border-line bg-paper text-sm">
+                  {data.ledger.map((l, i) => (
+                    <li key={i} className="flex items-center justify-between gap-4 px-5 py-3">
+                      <span>
+                        {ledgerText(l.description)}
+                        <span className="block text-xs text-ink-soft">{new Date(l.created_at).toLocaleString("es-ES")}</span>
+                      </span>
+                      <span className={`shrink-0 font-semibold ${l.balance_delta > 0 ? "text-emerald-700" : "text-ink"}`}>
+                        {l.balance_delta > 0 ? "+" : ""}{l.balance_delta}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          </>
+        )}
+      </main>
+    </div>
+  );
+}

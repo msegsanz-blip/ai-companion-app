@@ -21,7 +21,7 @@ export const LEGAL_VERSION = "2026-12-borrador";
 
 /** Rutas de la app que exigen sesión cuando hay cuentas. */
 export const isAccountRequiredPath = (pathname: string) =>
-  pathname === "/crear" || pathname === "/chat" || (pathname.startsWith("/api/") && !pathname.startsWith("/api/auth/") && pathname !== "/api/verificar-edad" && pathname !== "/api/status");
+  pathname === "/crear" || pathname === "/chat" || pathname === "/planes" || (pathname.startsWith("/api/") && !pathname.startsWith("/api/auth/") && pathname !== "/api/verificar-edad" && pathname !== "/api/status");
 
 /** Destino seguro tras iniciar sesión (solo rutas internas conocidas). */
 export const safeNext = (next: unknown): "/crear" | "/chat" | null => (next === "/crear" || next === "/chat" ? next : null);

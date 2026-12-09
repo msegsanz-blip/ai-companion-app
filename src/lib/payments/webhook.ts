@@ -1,0 +1,151 @@
+import "server-only";
+import type Stripe from "stripe";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { planFromLookupKey, PROVIDER, stripe, userForCustomer } from "@/lib/payments/stripe";
+
+/**
+ * Procesa un evento de Stripe ya verificado (firma) y reclamado (idempotencia). Nunca se confía en importes ni en
+ * usuarios enviados por el navegador:
+ * - el usuario sale del cliente de Stripe que creó el servidor (payment_customers), no de los metadatos;
+ * - los créditos y el importe se validan contra credit_packs en la base de datos (billing_grant_purchase);
+ * - el estado de la suscripción se consulta a Stripe en el momento (los eventos pueden llegar desordenados).
+ */
+export type Outcome = { status: "processed" | "ignored"; detail: string; userId?: string | null };
+
+const id = (v: string | { id: string } | null | undefined) => (typeof v === "string" ? v : (v?.id ?? null));
+
+async function rpc(db: SupabaseClient, fn: string, args: Record<string, unknown>) {
+  const { data, error } = await db.rpc(fn, args);
+  if (error) throw new Error(`${fn}: ${error.code ?? ""} ${error.message}`);
+  return data as string;
+}
+
+/** Estado de Kascai para un estado de Stripe. null: no cambia nada (p. ej. pago inicial aún incompleto o rechazado). */
+export function mapSubscriptionStatus(status: Stripe.Subscription.Status): "active" | "past_due" | "canceled" | "expired" | null {
+  switch (status) {
+    case "active":
+    case "trialing":
+      return "active";
+    case "past_due":
+    case "unpaid":
+      return "past_due";
+    case "canceled":
+      return "canceled";
+    case "incomplete_expired":
+    case "paused":
+      return "expired";
+    default:
+      return null; // incomplete
+  }
+}
+
+export async function syncSubscription(db: SupabaseClient, subscriptionId: string): Promise<Outcome> {
+  const sub = await stripe().subscriptions.retrieve(subscriptionId);
+  const userId = await userForCustomer(db, id(sub.customer));
+  if (!userId) return { status: "ignored", detail: "unknown_customer" };
+  const item = sub.items.data[0];
+  const plan = planFromLookupKey(item?.price.lookup_key);
+  if (!item || !plan) return { status: "ignored", detail: "unknown_price", userId };
+  const status = mapSubscriptionStatus(sub.status);
+  if (!status) return { status: "ignored", detail: `subscription_${sub.status}`, userId };
+  const result = await rpc(db, "billing_sync_subscription", {
+    p_user: userId,
+    p_provider: PROVIDER,
+    p_ref: sub.id,
+    p_plan: plan,
+    p_status: status,
+    p_start: new Date(item.current_period_start * 1000).toISOString(),
+    p_end: new Date(item.current_period_end * 1000).toISOString(),
+    p_cancel_at_period_end: sub.cancel_at_period_end || sub.cancel_at !== null,
+  });
+  return { status: "processed", detail: `${result}:${plan}:${status}${sub.cancel_at_period_end ? ":cancel_at_period_end" : ""}`, userId };
+}
+
+async function grantPack(db: SupabaseClient, s: Stripe.Checkout.Session): Promise<Outcome> {
+  const userId = await userForCustomer(db, id(s.customer));
+  if (!userId) return { status: "ignored", detail: "unknown_customer" };
+  if (s.metadata?.user_id && s.metadata.user_id !== userId) return { status: "ignored", detail: "customer_user_mismatch", userId };
+  if (s.payment_status !== "paid") return { status: "ignored", detail: `payment_${s.payment_status}`, userId };
+  const pack = s.metadata?.pack_id;
+  const ref = id(s.payment_intent);
+  if (!pack || !ref || s.amount_total == null || !s.currency) return { status: "ignored", detail: "incomplete_session", userId };
+  // billing_grant_purchase comprueba importe y moneda contra credit_packs y no abona dos veces el mismo pago.
+  const result = await rpc(db, "billing_grant_purchase", {
+    p_user: userId, p_provider: PROVIDER, p_ref: ref, p_pack: pack, p_amount_cents: s.amount_total, p_currency: s.currency,
+  });
+  return { status: "processed", detail: `${result}:${pack}`, userId };
+}
+
+export async function handleEvent(db: SupabaseClient, event: Stripe.Event): Promise<Outcome> {
+  switch (event.type) {
+    case "checkout.session.completed":
+    case "checkout.session.async_payment_succeeded": {
+      const s = event.data.object;
+      if (s.mode === "payment" && s.metadata?.kind === "credit_pack") return grantPack(db, s);
+      if (s.mode === "subscription" && id(s.subscription)) return syncSubscription(db, id(s.subscription)!);
+      return { status: "ignored", detail: `checkout_${s.mode}` };
+    }
+    case "checkout.session.async_payment_failed":
+    case "checkout.session.expired": {
+      const s = event.data.object;
+      return { status: "ignored", detail: event.type.split(".").pop()!, userId: await userForCustomer(db, id(s.customer)) };
+    }
+    case "payment_intent.payment_failed": {
+      const pi = event.data.object;
+      return { status: "ignored", detail: `payment_failed:${pi.last_payment_error?.decline_code ?? pi.last_payment_error?.code ?? "unknown"}`, userId: await userForCustomer(db, id(pi.customer)) };
+    }
+    case "customer.subscription.created":
+    case "customer.subscription.updated":
+    case "customer.subscription.deleted":
+    case "customer.subscription.paused":
+    case "customer.subscription.resumed":
+      return syncSubscription(db, event.data.object.id);
+    case "invoice.paid": {
+      const inv = event.data.object;
+      const subId = id(inv.parent?.subscription_details?.subscription);
+      if (!subId) return { status: "ignored", detail: "invoice_without_subscription" };
+      const synced = await syncSubscription(db, subId); // renovación: nuevo periodo
+      if (synced.status !== "processed" || !synced.userId || inv.amount_paid <= 0) return synced;
+      const plan = synced.detail.split(":")[1]; // plan de la suscripción recién sincronizada («synced:<plan>:<estado>»)
+      const result = await rpc(db, "billing_record_subscription_payment", {
+        p_user: synced.userId, p_provider: PROVIDER, p_ref: inv.id, p_plan: plan, p_amount_cents: inv.amount_paid, p_currency: inv.currency,
+      });
+      return { status: "processed", detail: `payment_${result};${synced.detail}`, userId: synced.userId };
+    }
+    case "invoice.payment_failed": {
+      const inv = event.data.object;
+      const subId = id(inv.parent?.subscription_details?.subscription);
+      if (!subId) return { status: "ignored", detail: "invoice_without_subscription" };
+      const synced = await syncSubscription(db, subId);
+      return { ...synced, detail: `invoice_payment_failed;${synced.detail}` };
+    }
+    case "charge.refunded": {
+      const ref = id(event.data.object.payment_intent);
+      return { status: "processed", detail: `refund:${ref ? await rpc(db, "billing_mark_payment", { p_provider: PROVIDER, p_ref: ref, p_status: "refunded" }) : "no_payment_intent"}` };
+    }
+    case "charge.dispute.created": {
+      const ref = id(event.data.object.payment_intent);
+      return { status: "processed", detail: `dispute:${ref ? await rpc(db, "billing_mark_payment", { p_provider: PROVIDER, p_ref: ref, p_status: "disputed" }) : "no_payment_intent"}` };
+    }
+    default:
+      return { status: "ignored", detail: "unhandled_type" };
+  }
+}
+
+/** Tipos de evento que el endpoint del webhook debe recibir (scripts/stripe-setup.mjs). */
+export const WEBHOOK_EVENTS = [
+  "checkout.session.completed",
+  "checkout.session.async_payment_succeeded",
+  "checkout.session.async_payment_failed",
+  "checkout.session.expired",
+  "payment_intent.payment_failed",
+  "customer.subscription.created",
+  "customer.subscription.updated",
+  "customer.subscription.deleted",
+  "customer.subscription.paused",
+  "customer.subscription.resumed",
+  "invoice.paid",
+  "invoice.payment_failed",
+  "charge.refunded",
+  "charge.dispute.created",
+] as const;

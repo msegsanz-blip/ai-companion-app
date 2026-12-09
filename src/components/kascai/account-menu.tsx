@@ -79,6 +79,10 @@ export function AccountMenu({ onBeforeLogout }: { onBeforeLogout?: () => void })
             )}
           </div>
           <div className="my-1 border-t border-line/70" />
+          <a role="menuitem" href="/planes" className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left font-semibold text-ink hover:bg-cream-2">
+            <Icon name="heart" className="h-4 w-4 text-brand-deep" />
+            Planes y créditos
+          </a>
           <button
             type="button"
             role="menuitem"

@@ -1,5 +1,14 @@
 # Resultados de pruebas
 
+## 2026-12-09 · Monetización con Stripe (modo TEST)
+| Suite | Resultado | Tipo |
+| --- | --- | --- |
+| `tests/e2e/stripe-e2e.js`: catálogo, Checkout de packs y planes, pago con tarjeta de prueba, webhook (firma, alteración, LIVE, duplicados, importe incorrecto, cliente ajeno, sin pago), tarjeta rechazada, desbloqueo del original exacto, consumo de créditos, Basic, Premium con prorrateo, cancelación al final del periodo y efectiva, evento fuera de orden, suscripción con pago rechazado, validación en servidor, persistencia tras cerrar sesión, aislamiento, interfaz `/planes` | **53/53** | **Supabase real + Stripe real (TEST)** + app local + Venice simulado. Eventos reales de Stripe entregados al webhook local con firma válida; el `checkout.session.completed` del pack se reconstruye con la sesión y el pago reales (la página alojada de Checkout no es accesible desde este entorno) |
+| `npm run test:db` | 106/106 (+34 pagos: eventos idempotentes, suscripciones, pagos, permisos) | PostgreSQL 16 local |
+| `tests/e2e/real-supabase-e2e.js` (regresión) | 47/47 | Supabase real |
+| `npm test`, `tsc`, `eslint`, `build` | Correctos | — |
+| Checkout alojado + webhook en la Preview | **Pendiente** (B-11) | — |
+
 ## 2026-12-07 · Cerrar sesión y verificación de Google
 | Suite | Resultado | Tipo |
 | --- | --- | --- |

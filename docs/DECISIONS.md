@@ -15,3 +15,8 @@
 | 2026-12-03 | Google se activa con `AUTH_GOOGLE_ENABLED=true` y Apple con `AUTH_APPLE_ENABLED=true` solo tras verificar su configuración | No mostrar como funcional un proveedor no verificado |
 | 2026-12-03 | Límite de intentos propio en memoria además de los de Supabase | Defensa adicional; los límites efectivos entre instancias son los de Supabase |
 | 2026-12-03 | Landing: «Prueba gratuita / Basic / Premium» + Kascai Credits, con «precios provisionales» | Coherencia con el modelo y sin publicidad engañosa |
+| 2026-12-09 | Stripe en modo TEST; claves y eventos LIVE rechazados en el código | Requisito del usuario: nunca pagos reales |
+| 2026-12-09 | Precios de Stripe generados desde la base de datos (lookup_key) y comprobados al vender | Una sola fuente de precios; no se inventan importes |
+| 2026-12-09 | Planes y packs activados en el proyecto Supabase de pruebas (precios sin cambios: los de la especificación) | Ya existe pasarela (TEST); siguen siendo provisionales |
+| 2026-12-09 | Cambio de plan con prorrateo estándar de Stripe; cancelación al final del periodo | Opción más segura sin regla comercial definida |
+| 2026-12-09 | Reembolsos: se marca el pago, no se retiran créditos | Regla no definida: pendiente de decisión del usuario |

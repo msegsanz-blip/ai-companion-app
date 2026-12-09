@@ -2,6 +2,14 @@
 
 **Última sesión:** 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
 
+## Sesión 4 (2026-12-09): Stripe en modo TEST
+- Ver `docs/PAYMENTS.md`. Migración 0014 aplicada al proyecto real; planes y packs activados (precios de la especificación).
+- Stripe TEST: 5 productos/precios y portal creados con `NODE_USE_ENV_PROXY=1 node scripts/stripe-setup.mjs qqgsakmfmgzttwwoweog --return-url <preview>/planes`
+  (idempotente). Clave TEST restringida inyectada por el proxy (nunca en el chat ni en el código).
+- E2E: `stripe-e2e.js` 53/53 (runner local con `STRIPE_SECRET_KEY=sk_test_proxy-injected` y un `STRIPE_WEBHOOK_SECRET` local aleatorio).
+- Pendiente B-11 (clave en Vercel + bypass de protección para el webhook) y luego crear el webhook de la Preview con
+  `--webhook-url <preview>/api/stripe/webhook?x-vercel-protection-bypass=… --secret-out <fichero>` y copiar el secreto a Vercel.
+
 ## Sesión 3c (2026-12-07): cerrar sesión
 - `AccountMenu` (`src/components/kascai/account-menu.tsx`) en las cabeceras de `/chat` y `/crear`; `GET /api/auth/me` (correo y proveedores).
 - `POST /api/auth/logout`: `signOut({ scope: "local" })` (solo este dispositivo) y borrado garantizado de las cookies `sb-*`

@@ -30,20 +30,20 @@ Una tarea solo es `done` si sus criterios de aceptación están comprobados por 
 | ID | Tarea | Criterios | Estado |
 | --- | --- | --- | --- |
 | WAL-1 | Monedero auditable: saldo/reservado, libro de movimientos, compras idempotentes, sin saldo negativo, concurrencia | Pruebas DB «Créditos», «Desbloqueos», concurrencia | **done** |
-| WAL-2 | Área privada: saldo, movimientos, compras | E2E | todo |
+| WAL-2 | Área privada: saldo, movimientos, compras | E2E | **done (real TEST)**: `/planes` (`stripe-e2e.js` 53/53) |
 | WAL-3 | Confirmación del coste antes de consumir créditos (foto/audio/vídeo) en el chat | E2E | doing: hecho y probado en fotos; falta audio (`audio`/`audio_long`) y vídeo |
 
 ## P4 · Suscripciones
 | ID | Tarea | Criterios | Estado |
 | --- | --- | --- | --- |
 | SUB-1 | Modelo de planes y prestaciones mensuales (Basic/Premium), consumo plan → créditos, sin acumulación | Pruebas DB «Planes» | **done** |
-| SUB-2 | Alta, cambio, cancelación, renovación, pagos fallidos, periodo de gracia | Sandbox de la pasarela | blocked (B-5) |
+| SUB-2 | Alta, cambio, cancelación, renovación, pagos fallidos, periodo de gracia | Sandbox de la pasarela | **done (Stripe TEST)**: alta, cambio con prorrateo, cancelación al final del periodo, cancelación efectiva, tarjeta rechazada (`stripe-e2e.js`); webhook en la Preview pendiente de B-11 |
 
 ## P5 · Pagos
 | ID | Tarea | Criterios | Estado |
 | --- | --- | --- | --- |
-| PAY-1 | Análisis de pasarelas compatibles con la actividad (fuentes citadas) | Informe en `docs/PAYMENTS.md` | todo |
-| PAY-2 | Capa de proveedor intercambiable + webhook verificado e idempotente → `billing_grant_purchase` | Pruebas con eventos simulados | todo |
+| PAY-1 | Análisis de pasarelas compatibles con la actividad (fuentes citadas) | Informe en `docs/PAYMENTS.md` | doing: Stripe en TEST; confirmar con Stripe la actividad antes de LIVE |
+| PAY-2 | Capa de proveedor intercambiable + webhook verificado e idempotente → `billing_grant_purchase` | Pruebas con eventos simulados | **done (Stripe TEST)**: `src/lib/payments/`, migración 0014, DB 106/106, E2E 53/53 |
 
 ## P6 · Panel de administración
 | ID | Tarea | Criterios | Estado |

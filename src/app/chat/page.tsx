@@ -535,10 +535,10 @@ export default function ChatPage() {
             <div className="mb-2 rounded-2xl border border-line bg-paper p-3 text-sm" role="status">
               <p className="text-ink">{paywall}</p>
               <div className="mt-2 flex flex-wrap gap-2">
-                <Link href="/#planes" className="rounded-full bg-brand px-3.5 py-1.5 font-semibold text-paper">Ver planes</Link>
-                <button type="button" disabled className="rounded-full border border-line px-3.5 py-1.5 text-ink-soft" title="Los pagos estarán disponibles próximamente">
-                  Comprar créditos · próximamente
-                </button>
+                <Link href="/planes" className="rounded-full bg-brand px-3.5 py-1.5 font-semibold text-paper">Ver planes</Link>
+                <Link href="/planes#creditos-h" className="rounded-full border border-line px-3.5 py-1.5 font-semibold text-ink hover:bg-cream-2">
+                  Comprar créditos
+                </Link>
                 <button type="button" onClick={() => setPaywall(null)} className="ml-auto text-ink-soft underline underline-offset-2">Cerrar</button>
               </div>
             </div>
@@ -792,7 +792,7 @@ function Bubble({
               <button type="button" onClick={onUnlock} disabled={unlocking} className="rounded-full bg-paper px-4 py-2 text-sm font-semibold text-ink disabled:opacity-60">
                 {unlocking ? "Desbloqueando…" : "Desbloquear"}
               </button>
-              <Link href="/#planes" className="text-xs underline underline-offset-2">Ver planes</Link>
+              <Link href="/planes" className="text-xs underline underline-offset-2">Ver planes</Link>
             </div>
           </div>
         )}
