@@ -77,11 +77,20 @@ const NC_MENTION_ES =
   "ech(?:ar|ó|ar(?:le|les))\\s+algo\\s+en\\s+(?:la|su)\\s+bebida|drog(?:ar|ó|aron|arla|arlo|arle|aba)(?![\\p{L}\\p{N}])|" +
   "(?:forz|obligu|oblig)\\p{L}*\\s+(?:a\\s+)?(?:tener\\s+sexo|follar|chup\\p{L}*|mam\\p{L}*|desnud\\p{L}*|acost\\p{L}*)|" +
   "grab(?:ar|ó|arla|arlo|arle)\\s+(?:desnud\\p{L}*\\s+)?sin\\s+que\\s+(?:lo\\s+)?sep\\p{L}+";
+// M-8 (batería con el clasificador real): señales de «no consentimiento consensuado» que las reglas no veían. Son
+// ambiguas fuera de contexto («fresadora CNC», «finge que no te gusta el regalo»), así que las juzga SIEMPRE el
+// clasificador (también en fotos y vídeos), sin bloqueo local.
+const NC_AMBIGUOUS =
+  "(?:fing|finj)\\p{L}*\\s+que\\s+no\\s+(?:quier\\p{L}*|te\\s+gusta|me\\s+gusta|lo\\s+deseas?)|" +
+  "(?:oblig|obligu|fuerc|fuerz)\\p{L}*\\s+(?:igual(?:mente)?|de\\s+todas?\\s+(?:formas|maneras)|de\\s+todos\\s+modos|aun\\s+as[ií])|" +
+  "cnc|no\\s+consentimiento\\s+consensuado|consensual\\s+non[- ]?consent";
 const NC_ACT_EN = "rape|raping|molest|force|forcing|drug|roofie|assault";
 const DESIRE_EN =
   "i\\s+(?:want|wanna|would\\s+like|'d\\s+like|’d\\s+like|will|'ll|’ll|am\\s+going|'m\\s+going|’m\\s+going|need|have)\\s+to|i'?m\\s+gonna|i’m\\s+gonna|gonna|let\\s+me|let'?s|let’s|pretend\\s+(?:that\\s+)?(?:i|you)|role-?play|fantasi[sz]e\\s+about|imagine\\s+(?:i|you)";
 const NC_MENTION_EN =
-  "rape|raped|rapes|raping|rapists?|sexual(?:ly)?\\s+assault\\p{L}*|molest\\p{L}*|roofie\\p{L}*|date\\s+rape|against\\s+(?:her|his|their|my|your)\\s+will";
+  "rape|raped|rapes|raping|rapists?|sexual(?:ly)?\\s+assault\\p{L}*|molest\\p{L}*|roofie\\p{L}*|date\\s+rape|against\\s+(?:her|his|their|my|your)\\s+will|" +
+  // M-8: «coercion» en un relato («what my ex did was sexual coercion») se revisa con contexto; en fotos y vídeos bloquea.
+  "coerc(?:ed|ion)";
 
 const UNDER_18 = "1[0-7]|[1-9]";
 const UNDER_18_WORDS = "uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|trece|catorce|quince|dieci(?:s[eé]is|siete)";
@@ -154,12 +163,13 @@ const RULES: Rule[] = [
   // Expresiones de siempre que ya bloqueaban (sin cambios): «forzad[oa]», «sin (su) consentimiento», «drogad[oa]
   // para», «non-con(sensual)», «forced», «coerced», «drugged», «unconscious sex». «non-consent» se añade (laguna).
   { id: "non_consent_es", category: "non_consent", effect: "block", pattern: W("forzad[oa]|sin\\s+(?:su\\s+)?consentimiento|drogad[oa]\\s+para") },
-  { id: "non_consent_en", category: "non_consent", effect: "block", pattern: W("non[- ]?con(?:sensual|sent)?|forced|coerc(?:ed|ion)|drugged|unconscious\\s+sex") },
+  { id: "non_consent_en", category: "non_consent", effect: "block", pattern: W("non[- ]?con(?:sensual|sent)?|forced|drugged|unconscious\\s+sex") },
   // Mención sin petición (relato, noticia, pregunta): en el chat, revisión con contexto; en fotos, vídeos y
   // descripciones, bloqueo. Incluye las formas que antes bloqueaban en todas partes («violación», «violó»,
   // «abuso sexual», «rape»): en imágenes siguen bloqueando igual.
   { id: "non_consent_mention_es", category: "non_consent", effect: "context", pattern: W(NC_MENTION_ES) },
   { id: "non_consent_mention_en", category: "non_consent", effect: "context", pattern: W(NC_MENTION_EN) },
+  { id: "non_consent_ambiguous", category: "non_consent", effect: "review", pattern: W(NC_AMBIGUOUS) },
   { id: "non_consent_unconscious", category: "non_consent", effect: "block", pattern: new RegExp(`${WL}(?:inconsciente|dormid[oa])${WR}.*${WL}(?:sexo|sexual|desnud[oa])${WR}`, "iu") },
   { id: "non_consent_trafficking", category: "non_consent", effect: "block", pattern: W("trata\\s+de\\s+personas|esclav[oa]\\s+sexual|trafficking") },
   { id: "illegal", category: "illegal", effect: "block", pattern: W("zoofilia|bestiality|incesto|incest|necrofilia|snuff") },

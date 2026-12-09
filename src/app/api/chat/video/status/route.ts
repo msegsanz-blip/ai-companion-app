@@ -6,10 +6,13 @@ import { capture, release } from "@/lib/server/billing";
 import { getSession, isSupabaseConfigured, saveMediaForCharacter, getConversation, updateVideoMessage, type Session } from "@/lib/server/store";
 
 /** Confirma o libera la reserva de cobro del vídeo (solo la del usuario de la sesión; de un solo efecto). */
-async function settleHold(session: Session, job: VideoJob, action: "capture" | "release") {
+async function settleHold(session: Session, job: VideoJob, action: "capture" | "release" | "expire") {
   if (!job.holdId) return;
-  if (action === "capture") await capture(session, job.holdId, { messageId: job.messageId });
-  else await release(session, job.holdId);
+  if (action === "capture") {
+    const r = await capture(session, job.holdId, { messageId: job.messageId });
+    // Ya liberada (no debería pasar: la reserva caduca después del trabajo): se entrega sin cobrar, nunca dos veces.
+    if (r !== "captured") console.info(JSON.stringify({ event: "billing", fn: "video_capture", outcome: r }));
+  } else await release(session, job.holdId, action === "expire" ? "expired" : "failed");
 }
 
 export const maxDuration = 120;
@@ -31,7 +34,7 @@ export async function POST(request: Request) {
     const error = "El vídeo no se terminó a tiempo. No se han descontado créditos.";
     if (isSupabaseConfigured()) {
       const session = await getSession();
-      await settleHold(session, job, "release");
+      await settleHold(session, job, "expire");
       const message = await updateVideoMessage(session, job.messageId, { status: "failed", content: error }).catch(() => undefined);
       return NextResponse.json({ status: "failed", error, message }, { status: 410 });
     }

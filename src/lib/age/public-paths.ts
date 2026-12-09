@@ -4,7 +4,8 @@
  * la cookie de edad firmada.
  */
 // /api/stripe/webhook: lo llama Stripe (sin cookies); se autentica con la firma del evento (STRIPE_WEBHOOK_SECRET).
-const PUBLIC_EXACT = new Set(["/", "/verificar-edad", "/bloqueado", "/api/verificar-edad", "/api/stripe/webhook"]);
+// /api/billing/expire-holds: tarea programada (sin cookies); se autentica con CRON_SECRET y no devuelve contenido.
+const PUBLIC_EXACT = new Set(["/", "/verificar-edad", "/bloqueado", "/api/verificar-edad", "/api/stripe/webhook", "/api/billing/expire-holds"]);
 const PUBLIC_PREFIXES = ["/legal/"];
 
 export function isPublicPath(pathname: string): boolean {

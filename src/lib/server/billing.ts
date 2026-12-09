@@ -1,4 +1,5 @@
 import "server-only";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Session } from "@/lib/server/store";
 import { StoreError } from "@/lib/server/store";
 
@@ -40,6 +41,8 @@ export type Reservation = {
 export type ContentKind = "photo" | "audio" | "audio_long" | "video_5s";
 
 export async function reserve(session: Session, kind: ContentKind, idempotencyKey: string, confirmCredits: boolean) {
+  // Antes de comprobar el saldo, se devuelven las reservas de vídeo abandonadas del usuario (M-6).
+  await expireHolds(session);
   const r = first(await rpc<Reservation[]>(session, "billing_reserve", { p_kind: kind, p_idempotency_key: idempotencyKey, p_confirm_credits: confirmCredits }));
   if (!r) throw new StoreError("No se pudo reservar la generación.", 503);
   return r;
@@ -67,7 +70,38 @@ export function reusedKeyMessage(outcome: "in_progress" | "completed" | "release
       return "Esta petición no es válida. Vuelve a intentarlo.";
   }
 }
-export const release = (session: Session, holdId: string) => rpc<string>(session, "billing_release", { p_hold: holdId });
+export const release = (session: Session, holdId: string, reason: "failed" | "expired" = "failed") =>
+  rpc<string>(session, "billing_release", { p_hold: holdId, p_reason: reason });
+
+type ExpiredHold = { hold_id: string; user_id: string; outcome: string };
+function logExpired(rows: ExpiredHold[] | null, scope: "user" | "all") {
+  const released = (rows ?? []).filter((r) => r.outcome === "released").length;
+  if (rows?.length) console.info(JSON.stringify({ event: "billing", fn: "billing_expire_holds", scope, checked: rows.length, released }));
+  return released;
+}
+
+/**
+ * Libera las reservas de vídeo caducadas del usuario de la sesión (migración 0016). Nunca bloquea la petición:
+ * si falla, la reserva sigue retenida y se volverá a intentar en la siguiente operación.
+ */
+export async function expireHolds(session: Session) {
+  try {
+    const { data, error } = await session.db.rpc("billing_expire_holds", { p_user: session.userId, p_limit: 20 });
+    if (error) throw error;
+    return logExpired(data as ExpiredHold[], "user");
+  } catch (e) {
+    console.info(JSON.stringify({ event: "billing", fn: "billing_expire_holds", outcome: "error", code: (e as { code?: string })?.code ?? null }));
+    return 0;
+  }
+}
+
+/** Limpieza global (todas las cuentas), para la tarea programada protegida por CRON_SECRET. */
+export async function expireAllHolds(db: SupabaseClient, limit = 200) {
+  const { data, error } = await db.rpc("billing_expire_holds", { p_user: null, p_limit: limit });
+  if (error) throw new StoreError("No se pudieron liberar las reservas caducadas.", 503);
+  const rows = (data ?? []) as ExpiredHold[];
+  return { checked: rows.length, released: logExpired(rows, "all") };
+}
 
 export async function unlock(session: Session, mediaId: string, confirmCredits: boolean) {
   return first(await rpc<{ outcome: string; credits: number }[]>(session, "billing_unlock", { p_media: mediaId, p_confirm_credits: confirmCredits })) ?? { outcome: "not_found", credits: 0 };

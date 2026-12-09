@@ -1,6 +1,7 @@
 import { connection, NextResponse } from "next/server";
 import { getSession, isSupabaseConfigured } from "@/lib/server/store";
 import { badRequest, errorResponse } from "@/lib/server/http";
+import { expireHolds } from "@/lib/server/billing";
 import { loadCatalog, paymentsConfig } from "@/lib/payments/stripe";
 
 /** Estado de la cuenta para «Planes y créditos»: catálogo (de la base de datos), plan, saldo y movimientos. */
@@ -10,6 +11,7 @@ export async function GET() {
   try {
     const session = await getSession();
     const db = session.db;
+    await expireHolds(session); // el saldo disponible no incluye reservas de vídeo abandonadas (M-6)
     const [catalog, wallet, sub, ledger, plan] = await Promise.all([
       loadCatalog(db),
       db.from("wallets").select("balance,reserved").eq("user_id", session.userId).maybeSingle(),

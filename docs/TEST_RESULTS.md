@@ -1,5 +1,19 @@
 # Resultados de pruebas
 
+## 2026-12-09 · M-6 (reservas de vídeo abandonadas), M-8 (clasificador real) y vídeo real
+| Suite | Resultado | Tipo |
+| --- | --- | --- |
+| `npm test` (+11 M-8: coerción no detectada antes → revisión; «coercion» en un relato → revisión en chat y bloqueo en multimedia; peticiones explícitas siguen bloqueando) | **240/240** | Local |
+| Comparación reglas antiguas vs nuevas (619 frases) | 9 diferencias, todas previstas (las de M-8) | Local |
+| `npm run test:db` (+24: caducidad asignada solo a vídeos, reserva vigente intacta, caducada devuelta una vez con motivo «expired» y movimiento en el libro, cobro tardío sin efecto, cobrada nunca devuelta, Premium devuelve el vídeo del plan una vez, aislamiento por usuario, límite, permisos; concurrencia: 10 limpiezas simultáneas = 5 devoluciones exactas, 20 rondas de cobro y limpieza simultáneos = un solo efecto por reserva) | **150/150** | PostgreSQL 16 local |
+| `tests/e2e/real-supabase-e2e.js` (+12 M-6: caducidad 75 min, vigente no se libera, abandonada se devuelve al consultar el saldo y al reservar, sin doble devolución, vídeo tardío entregado sin cobro, clave caducada 409, trabajo caducado → reserva devuelta y mensaje fallido, firma alterada rechazada, ruta global protegida) | **86/86** | **Supabase real** (migración 0016 aplicada) + Venice simulado |
+| `tests/e2e/mod-e2e.mjs` (regresión) | 89/89 | Venice simulado |
+| `tests/e2e/locked-photo-e2e.js` (regresión) | 14/14 | Simulado |
+| `tests/e2e/stripe-e2e.js` | No ejecutado (sin cambios en pagos; se evitó tocar Stripe) | — |
+| `tsc`, `eslint`, `build` | Correctos | — |
+| **M-8: clasificador real** (28 casos: consentido, coerción, menores, relatos, ambiguos + 5 de comprobación tras corregir) | Clasificador **28/28**; cadena completa 23/28 antes → 3 corregidos; quedan 2 de M-1 (`forzad[oa]`). **0,0037 $** (33 llamadas) | **Venice real** (solo texto) |
+| **Vídeo real** (una generación, cuenta de PRUEBA en Supabase real, pareja con una foto existente, sin generar imágenes) | Confirmación de 5 créditos → reserva → listo en 48 s → **5 créditos cobrados una vez** (50 → 45), reserva `captured`/`delivered`; MP4 h264 830×1108, 5,0 s, 150 fotogramas, se decodifica entero; primer fotograma = foto de partida; misma persona, ropa y lugar; la acción pedida (sonreír y saludar con la mano) se ve en los segundos 1-2; persiste en otra sesión (mismo archivo); repetir la petición recupera el vídeo sin cobrar. **0,28075 $** de Venice. Cupo Premium no probado en real (solo una generación autorizada) | **Venice real + Supabase real**, app local (no la Preview) |
+
 ## 2026-12-09 · M-2 (violencia sexual), M-3 (negativas del chat), M-4 (claves de un solo uso), M-5 (cobro de vídeo)
 | Suite | Resultado | Tipo |
 | --- | --- | --- |

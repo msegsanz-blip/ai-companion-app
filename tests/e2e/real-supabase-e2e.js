@@ -251,6 +251,65 @@ const accessToken = async (api) => {
     check("Premium: el vídeo entregado cuenta 1 de los 5 incluidos y los créditos quedan intactos", used === 1 && (await holdOf(vk6))[0]?.status === "captured" && (await walletA()).balance === wP0.balance, `usados ${used} ${JSON.stringify(counters)} poll ${st6.status}/${st6.data.status} hold ${(await holdOf(vk6))[0]?.status}`);
     await admin(`/rest/v1/subscriptions?user_id=eq.${meA.id}`, { method: "DELETE" });
 
+    // 5e. Reservas de vídeo abandonadas (M-6, migración 0016). Solo el usuario de prueba; la caducidad se simula
+    // retrasando las fechas de SU reserva (nunca se toca otra cuenta ni se llama a la limpieza global con secreto).
+    const holdFull = async (key) => (await (await admin(`/rest/v1/generation_holds?user_id=eq.${meA.id}&idempotency_key=eq.${encodeURIComponent(key)}&select=id,status,credits,created_at,expires_at,settle_reason,settled_at`)).json())[0];
+    const age = async (key) => {
+      const h = await holdFull(key);
+      const back = (iso) => new Date(new Date(iso).getTime() - 2 * 3600000).toISOString();
+      await admin(`/rest/v1/generation_holds?id=eq.${h.id}`, { method: "PATCH", body: JSON.stringify({ created_at: back(h.created_at), expires_at: back(h.expires_at) }) });
+    };
+    const summary = async () => { const r = await A.api.get("/api/billing/summary"); return { status: r.status(), data: await r.json().catch(() => ({})) }; };
+    const wE0 = await walletA();
+    const vk7 = "e2e-video-abandon-" + crypto.randomUUID();
+    const v7 = await video("sonríe y saluda", vk7);
+    const job7 = v7.data.messages?.find((m) => m.kind === "video")?.job;
+    const h7 = await holdFull(vk7);
+    const ttl = (new Date(h7.expires_at) - new Date(h7.created_at)) / 60000;
+    check("vídeo con créditos: la reserva caduca a los 75 min (después de los 60 min de validez del trabajo)", v7.status === 200 && Math.round(ttl) === 75 && h7.status === "reserved", `${v7.status} ttl ${ttl}`);
+    const s1 = await summary();
+    check("reserva vigente: consultar el saldo NO la libera (5 créditos retenidos)", s1.status === 200 && s1.data.wallet?.reserved === 5 && (await holdFull(vk7)).status === "reserved", JSON.stringify(s1.data.wallet));
+    await age(vk7);
+    const s2 = await summary();
+    const h7b = await holdFull(vk7);
+    check("vídeo abandonado y caducado: al consultar el saldo se devuelven los 5 créditos", s2.data.wallet?.reserved === 0 && s2.data.wallet?.balance === wE0.balance && h7b.status === "released" && h7b.settle_reason === "expired" && !!h7b.settled_at, `${JSON.stringify(s2.data.wallet)} ${h7b.status}/${h7b.settle_reason}`);
+    const led = await (await admin(`/rest/v1/wallet_ledger?hold_id=eq.${h7.id}&entry_type=eq.release&select=balance_delta,reserved_delta,description`)).json();
+    check("libro de la cartera: un único movimiento «Reserva caducada: liberada»", led.length === 1 && led[0].reserved_delta === -5 && led[0].balance_delta === 0 && led[0].description === "Reserva caducada: liberada", JSON.stringify(led));
+    await summary();
+    check("consultar otra vez no devuelve dos veces", (await walletA()).reserved === 0 && (await (await admin(`/rest/v1/wallet_ledger?hold_id=eq.${h7.id}&entry_type=eq.release&select=id`)).json()).length === 1);
+    const late = await poll(job7);
+    const wE1 = await walletA();
+    check("si el vídeo llega después (caso límite): se entrega pero no se cobra, sin doble efecto", late.data.status === "completed" && wE1.balance === wE0.balance && wE1.reserved === 0 && (await holdFull(vk7)).status === "released", `${late.data.status} saldo ${wE1.balance}/${wE1.reserved}`);
+    const v7b = await video("sonríe y saluda", vk7);
+    check("la clave del vídeo caducado no genera otro gratis (409 released)", v7b.status === 409 && v7b.data.code === "released");
+    const vk8 = "e2e-video-abandon2-" + crypto.randomUUID();
+    await video("sonríe y saluda", vk8);
+    await age(vk8);
+    const wE2 = await walletA();
+    const afterReserve = await paidPhoto("una foto en el sofá", "e2e-after-expiry-" + crypto.randomUUID());
+    const wE3 = await walletA();
+    check("al pedir otro contenido se liberan antes las reservas caducadas (y se cobra solo lo nuevo)", wE2.reserved === 5 && afterReserve.status === 200 && wE3.reserved === 0 && wE3.balance === wE2.balance - 1 && (await holdFull(vk8)).settle_reason === "expired", `antes ${wE2.balance}/${wE2.reserved} después ${wE3.balance}/${wE3.reserved}`);
+    // Trabajo de vídeo caducado (60 min): se reconstruye con la clave local de pruebas del runner (AGE_GATE_SECRET).
+    const localSecret = process.env.E2E_LOCAL_SIGNING_SECRET;
+    if (localSecret) {
+      const sign = (payload) => crypto.createHmac("sha256", localSecret).update(`job:${payload}`).digest("base64url");
+      const vk9 = "e2e-video-expiredjob-" + crypto.randomUUID();
+      const v9 = await video("sonríe y saluda", vk9);
+      const msg9 = v9.data.messages?.find((m) => m.kind === "video");
+      const payload = JSON.parse(Buffer.from(msg9.job.split(".")[0], "base64url").toString());
+      const old = Buffer.from(JSON.stringify({ ...payload, issuedAt: Date.now() - 61 * 60000 })).toString("base64url");
+      const forgedBad = await poll(`${old}.${msg9.job.split(".")[1]}`);
+      check("trabajo con fecha alterada y firma antigua: rechazado (410) sin tocar la reserva", forgedBad.status === 410 && (await holdFull(vk9)).status === "reserved");
+      const exp9 = await poll(`${old}.${sign(old)}`);
+      const h9 = await holdFull(vk9);
+      check("trabajo caducado (más de 60 min): reserva devuelta (motivo «expired»), vídeo marcado como fallido y aviso sin cobro", exp9.status === 410 && exp9.data.message?.status === "failed" && /No se han descontado créditos/.test(exp9.data.error) && h9.status === "released" && h9.settle_reason === "expired" && (await walletA()).reserved === 0, `${exp9.status} ${h9.status}/${h9.settle_reason}`);
+      const exp9b = await poll(`${old}.${sign(old)}`);
+      check("consultar otra vez el trabajo caducado no devuelve dos veces", exp9b.status === 410 && (await (await admin(`/rest/v1/wallet_ledger?hold_id=eq.${h9.id}&entry_type=eq.release&select=id`)).json()).length === 1);
+    }
+    const cronNo = await fetch(`${BASE}/api/billing/expire-holds`);
+    const cronBad = await fetch(`${BASE}/api/billing/expire-holds`, { headers: { Authorization: "Bearer incorrecto" } });
+    check("limpieza global: sin secreto o con secreto incorrecto se rechaza", [401, 404].includes(cronNo.status) && [401, 404].includes(cronBad.status), `${cronNo.status}/${cronBad.status}`);
+
     // 6. Persistencia entre dispositivos y cierre de sesión
     const B = await request.newContext({ baseURL: BASE, storageState: await A.api.storageState() });
     const state = await (await B.get("/api/companion")).json();

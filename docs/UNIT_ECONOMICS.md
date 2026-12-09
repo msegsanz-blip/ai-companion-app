@@ -10,7 +10,7 @@ Estado: **análisis inicial, pendiente de aprobación**. Ningún precio está ac
 | Foto del chat | `seedream-v5-5-edit` | 0,026 $ | Ídem |
 | Control de edad de cada imagen | `qwen3-6-35b-a3b` (visión) | ≈ 0,00018 $ | Medido (batería del 2-12-2026) |
 | Moderación de texto | `qwen3-6-35b-a3b` | ≈ 0,000085 $ por consulta | Medido (batería de 19 consultas: 0,00161 $) |
-| Vídeo 5 s 720p | `wan-2.6-flash-image-to-video` | 0,28 $ | `POST /video/quote` (2-12-2026) |
+| Vídeo 5 s 720p | `wan-2.6-flash-image-to-video` | 0,28 $ | `POST /video/quote` (2-12-2026 y 9-12-2026). **Medido 9-12-2026:** un vídeo real completo (plan, 2 moderaciones, texto del mensaje y vídeo) costó **0,28075 $** según el saldo de Venice |
 | Nota de voz de la pareja | `tts-gemini-3-1-flash` | 187,50 $ / millón de caracteres | `/models` de Venice; medido: 152 caracteres = 0,0285 $ |
 | Transcripción | `openai/whisper-large-v3` | 0,0001 $ / segundo | `/models` de Venice |
 | Respuesta de chat | `gemma-4-uncensored` | ≈ 0,0001 $ | Medición de las primeras pruebas (pendiente de re-medir con historial largo) |

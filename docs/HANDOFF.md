@@ -2,6 +2,18 @@
 
 **Última sesión:** 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
 
+## Sesión 4e (2026-12-09): M-6, M-8 y vídeo real
+- **M-6:** migración `0016_hold_expiry.sql` (**aplicada en el Supabase de Kascai**; no había reservas de vídeo abiertas).
+  Reserva de vídeo con `expires_at` = creación + 75 min (`app_settings.video.hold_expiry_minutes`); el trabajo firmado
+  de vídeo caduca a los 60 min (`VIDEO_JOB_TTL_MS`, antes 24 h). `billing_expire_holds` libera solo reservas caducadas,
+  con bloqueo y de un solo efecto; `billing_release(p_user, p_hold, p_reason)`; `settle_reason` delivered/failed/expired.
+  Se ejecuta por usuario al reservar y al consultar `/api/billing/summary`; ruta global `/api/billing/expire-holds`
+  (`CRON_SECRET`, sin tarea programada registrada).
+- **M-8:** batería real del clasificador (`qwen3-6-35b-a3b`): 33 llamadas, 0,0037 $. Clasificador 28/28. Corregidas
+  en reglas locales: «finge que no quieres… obliga igualmente» y «CNC» → `non_consent_ambiguous` (revisión siempre);
+  «coercion» → mención (revisión en chat, bloqueo en multimedia). M-1 con 2 falsos positivos demostrados, sin tocar.
+- **Vídeo real:** ver `TEST_RESULTS.md`.
+
 ## Sesión 4d (2026-12-09): M-2, M-3, M-4 y M-5
 - **M-2:** reglas nuevas en `moderation.ts` para peticiones de violencia sexual, coerción o falta de consentimiento
   (deseo, subjuntivo, imperativo, rol; ES/EN) → bloqueo. Las simples menciones (`non_consent_mention_*`, efecto `context`)
