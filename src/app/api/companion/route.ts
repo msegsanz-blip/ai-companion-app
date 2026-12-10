@@ -3,25 +3,37 @@ import { appFeatures } from "@/lib/venice/config";
 import { DEFAULT_VOICE_ID, voiceById } from "@/lib/voice/catalog";
 import { isValidCharacterAge } from "@/lib/persona";
 import { moderateText, MAX_APPEARANCE_LENGTH } from "@/lib/safety/moderation";
-import { badRequest, decodeImageDataUrl, errorResponse, portraitContext, readJson, verifyImageSignature } from "@/lib/server/http";
-import { createCharacter, deleteAll, getCompanion, getSession, isSupabaseConfigured } from "@/lib/server/store";
+import { badRequest, decodeImageDataUrl, errorResponse, portraitContext, readJson, sameOrigin, verifyImageSignature } from "@/lib/server/http";
+import { createCharacter, deletePartner, getCompanion, getSession, isSupabaseConfigured, isUuid, listPartners } from "@/lib/server/store";
 import type { StorageMode } from "@/lib/types";
 
 const mode = (): StorageMode => (isSupabaseConfigured() ? "supabase" : "local");
 
-/** Estado del compañero (personaje + historial + memoria). En modo local, el navegador es la fuente. */
-export async function GET() {
+/**
+ * Estado de UNA pareja (personaje + historial + memoria) y la lista de parejas del usuario.
+ * ?partner=<id> elige la pareja; sin él, la activa usada más recientemente (elegida de la lista de parejas del propio
+ * usuario, ya ajustada al plan; nunca «la última conversación»). Una pareja bloqueada no devuelve su conversación.
+ * En modo local (solo desarrollo, una pareja), el navegador es la fuente.
+ */
+export async function GET(request: Request) {
   await connection(); // depende de la sesión: nunca se prerenderiza
   if (!isSupabaseConfigured()) return NextResponse.json({ mode: "local", state: null, features: appFeatures() });
   try {
     const session = await getSession();
-    return NextResponse.json({ mode: mode(), state: await getCompanion(session), features: appFeatures() });
+    const partners = await listPartners(session);
+    const wanted = new URL(request.url).searchParams.get("partner");
+    const chosen = isUuid(wanted)
+      ? partners.partners.find((p) => p.id === wanted)
+      : partners.partners.find((p) => p.active);
+    if (wanted && !chosen) return badRequest("Pareja no encontrada.", 404, { code: "partner_not_found", partners });
+    const state = chosen?.active ? await getCompanion(session, chosen.id) : null;
+    return NextResponse.json({ mode: mode(), state, partners, partnerId: chosen?.id ?? null, blocked: chosen ? !chosen.active : false, features: appFeatures() });
   } catch (e) {
     return errorResponse(e);
   }
 }
 
-/** Guarda el personaje con la imagen elegida como imagen principal. */
+/** Crea una pareja con la imagen elegida como imagen principal (si el plan y el máximo por cuenta lo permiten). */
 export async function POST(request: Request) {
   const body = await readJson<{ name?: string; appearance?: string; age?: number; portrait?: string; token?: string; voiceId?: string }>(request);
   const name = body?.name?.trim() ?? "";
@@ -49,19 +61,22 @@ export async function POST(request: Request) {
   }
   try {
     const session = await getSession();
-    // createCharacter sustituye la pareja anterior: una única pareja por usuario.
+    // Límites atómicos en la base de datos (partner_create): plan y máximo por cuenta, también con peticiones simultáneas.
     const state = await createCharacter(session, { name, appearance, age, voiceId, portrait: { bytes: portrait.bytes, mime: portrait.mime } });
-    return NextResponse.json({ mode: "supabase", state });
+    return NextResponse.json({ mode: "supabase", state, partnerId: state.character.id });
   } catch (e) {
     return errorResponse(e);
   }
 }
 
-/** Borra el personaje actual con su conversación y archivos. */
-export async function DELETE() {
+/** Borra UNA pareja (?partner=<id>) con su conversación y archivos. Las demás parejas no se tocan. */
+export async function DELETE(request: Request) {
   if (!isSupabaseConfigured()) return NextResponse.json({ ok: true });
+  if (!sameOrigin(request)) return badRequest("Origen no permitido.", 403);
+  const id = new URL(request.url).searchParams.get("partner");
+  if (!isUuid(id)) return badRequest("Indica qué pareja quieres eliminar.", 400, { code: "partner_required" });
   try {
-    await deleteAll(await getSession());
+    await deletePartner(await getSession(), id);
     return NextResponse.json({ ok: true });
   } catch (e) {
     return errorResponse(e);

@@ -14,6 +14,7 @@ const admin = (path, init = {}) => fetch(SB + path, { ...init, headers: { apikey
 const asUser = (token, path, init = {}) => fetch(SB + path, { ...init, headers: { apikey: ANON, Authorization: `Bearer ${token}`, "Content-Type": "application/json", ...(init.headers ?? {}) } });
 const sha = (b) => crypto.createHash("sha256").update(b).digest("hex");
 let pass = 0, fail = 0;
+let PID; // pareja con la que se habla (desde 0019 se indica siempre)
 const check = (label, ok, detail = "") => { ok ? pass++ : fail++; console.log(`${ok ? "PASS" : "FAIL"} ${label}${detail ? `  [${detail}]` : ""}`); };
 const created = [];
 
@@ -86,30 +87,31 @@ const accessToken = async (api) => {
     const pj = await portrait.json();
     check("retrato generado (Venice simulado) y contado en el límite real de la cuenta", portrait.status() === 200 && !!pj.token);
     const save = await A.api.post("/api/companion", { data: { name: "Lucy", appearance: "Mujer morena de pelo ondulado y ojos verdes, sonrisa cálida", age: 30, portrait: pj.image, token: pj.token, voiceId: pj.voice?.id } });
-    check("pareja guardada en Supabase (tabla + retrato en Storage privado)", save.status() === 200, String(save.status()));
-    const again = await A.api.post("/api/companion", { data: { name: "Otra", appearance: "Mujer rubia de ojos azules y pelo corto", age: 31, portrait: pj.image, token: pj.token } });
-    check("una sola pareja por usuario: la segunda se rechaza", again.status() >= 400, String(again.status()));
+    PID = (await save.json()).partnerId;
+    check("pareja guardada en Supabase (tabla + retrato en Storage privado)", save.status() === 200 && !!PID, String(save.status()));
+    const again = await A.api.post("/api/companion/portrait", { data: { name: "Otra", appearance: "Mujer rubia de ojos azules y pelo corto", age: 31 } });
+    check("prueba gratuita: 1 pareja; la segunda se rechaza antes de generar el retrato (sin coste)", again.status() === 409 && (await again.json()).code === "plan_limit", String(again.status()));
     const cont = await A.api.get("/auth/continue", { maxRedirects: 0 });
     check("con pareja: el servidor lleva a /chat", cont.headers().location?.endsWith("/chat"));
 
     // 3. Conversación persistente
-    const m1 = await A.api.post("/api/chat", { data: { message: { id: crypto.randomUUID(), content: "Hola Lucy, ¿qué tal el día?" } } });
+    const m1 = await A.api.post("/api/chat", { data: { partnerId: PID, message: { id: crypto.randomUUID(), content: "Hola Lucy, ¿qué tal el día?" } } });
     check("mensaje y respuesta guardados en Supabase", m1.status() === 200 && (await m1.json()).messages?.length === 2);
     const trial = await (await admin(`/rest/v1/trial_state?user_id=eq.${meA.id}&select=chat_messages_used,portrait_generations`)).json();
-    check("prueba gratuita real: 1 mensaje y 1 retrato contados", trial[0]?.chat_messages_used === 1 && trial[0]?.portrait_generations === 1, JSON.stringify(trial[0]));
+    check("prueba gratuita real: 1 mensaje contado; retratos a 0 tras crear la pareja (5 por pareja nueva)", trial[0]?.chat_messages_used === 1 && trial[0]?.portrait_generations === 0, JSON.stringify(trial[0]));
     const dupId = crypto.randomUUID();
-    const d1 = await A.api.post("/api/chat", { data: { message: { id: dupId, content: "Mensaje con reintento" } } });
-    const d2 = await A.api.post("/api/chat", { data: { message: { id: dupId, content: "Mensaje con reintento" } } });
+    const d1 = await A.api.post("/api/chat", { data: { partnerId: PID, message: { id: dupId, content: "Mensaje con reintento" } } });
+    const d2 = await A.api.post("/api/chat", { data: { partnerId: PID, message: { id: dupId, content: "Mensaje con reintento" } } });
     const dupRows = await (await admin(`/rest/v1/messages?id=eq.${dupId}&select=id`)).json();
     const d2j = await d2.json();
     const trial2 = (await (await admin(`/rest/v1/trial_state?user_id=eq.${meA.id}&select=chat_messages_used`)).json())[0];
     check("reintento del mismo mensaje: sin duplicados, misma respuesta y sin contarlo dos veces", d1.status() === 200 && d2.status() === 200 && d2j.replay === true && dupRows.length === 1 && trial2.chat_messages_used === 2, `${d1.status()}/${d2.status()} usados=${trial2.chat_messages_used}`);
 
     // 4. Fotos: 1.ª gratis visible, 2.ª bloqueada (original en `locked`)
-    const ph1 = await A.api.post("/api/chat/photo", { data: { request: "una foto en el sofá", fromChat: false, idempotencyKey: crypto.randomUUID() } });
+    const ph1 = await A.api.post("/api/chat/photo", { data: { partnerId: PID, request: "una foto en el sofá", fromChat: false, idempotencyKey: crypto.randomUUID() } });
     const ph1j = await ph1.json();
     check("1.ª foto gratuita y visible (reserva real → captura)", ph1.status() === 200 && !ph1j.messages.at(-1).locked);
-    const ph2 = await A.api.post("/api/chat/photo", { data: { request: "otra foto en el balcón", fromChat: false, idempotencyKey: crypto.randomUUID() } });
+    const ph2 = await A.api.post("/api/chat/photo", { data: { partnerId: PID, request: "otra foto en el balcón", fromChat: false, idempotencyKey: crypto.randomUUID() } });
     const ph2j = await ph2.json();
     const locked = ph2j.messages?.at(-1);
     check("2.ª foto bloqueada con vista difuminada", ph2.status() === 200 && locked?.locked === true && !!locked.mediaItemId, String(ph2.status()));
@@ -139,7 +141,7 @@ const accessToken = async (api) => {
     const un2 = await A.api.post("/api/media/unlock", { data: { mediaItemId: locked.mediaItemId, confirm: true } });
     const wallet2 = (await (await admin(`/rest/v1/wallets?user_id=eq.${meA.id}&select=balance`)).json())[0];
     check("desbloquear otra vez no vuelve a cobrar", un2.status() === 200 && wallet2.balance === 49);
-    const askPaid = await A.api.post("/api/chat/photo", { data: { request: "una foto en la cocina", fromChat: false, idempotencyKey: "e2e-key-" + crypto.randomUUID() } });
+    const askPaid = await A.api.post("/api/chat/photo", { data: { partnerId: PID, request: "una foto en la cocina", fromChat: false, idempotencyKey: "e2e-key-" + crypto.randomUUID() } });
     check("con créditos, la siguiente foto pide confirmación antes de cobrar", askPaid.status() === 402 && (await askPaid.json()).code === "confirm_credits");
     const ledger = await (await admin(`/rest/v1/wallet_ledger?user_id=eq.${meA.id}&select=entry_type,balance_delta`)).json();
     check("libro de movimientos: compra y desbloqueo registrados", ledger.some((l) => l.entry_type === "purchase") && ledger.some((l) => l.entry_type === "unlock"));
@@ -147,7 +149,7 @@ const accessToken = async (api) => {
     // 5b. Créditos y fallos (ref. 1c490fd0): ningún fallo de composición o moderación cobra; los reintentos no cobran dos veces.
     const walletA = async () => (await (await admin(`/rest/v1/wallets?user_id=eq.${meA.id}&select=balance,reserved`)).json())[0];
     const holdOf = async (key) => (await (await admin(`/rest/v1/generation_holds?user_id=eq.${meA.id}&idempotency_key=eq.${encodeURIComponent(key)}&select=id,status,source,credits`)).json());
-    const paidPhoto = async (request, key) => { const r = await A.api.post("/api/chat/photo", { data: { request, fromChat: false, idempotencyKey: key, confirmCredits: true } }); return { status: r.status(), data: await r.json().catch(() => ({})) }; };
+    const paidPhoto = async (request, key) => { const r = await A.api.post("/api/chat/photo", { data: { partnerId: PID, request, fromChat: false, idempotencyKey: key, confirmCredits: true } }); return { status: r.status(), data: await r.json().catch(() => ({})) }; };
     const base = await walletA();
     const failures = [
       ["negativa del compositor", "una foto en la cama [[composer_refuse]]", (r) => r.data.stage === "composition" && r.data.rule === "composer_refusal_scene"],
@@ -200,7 +202,7 @@ const accessToken = async (api) => {
     check("doble clic simultáneo: UNA sola generación (la otra petición recibe 409 o la foto ya entregada)", gens === 1 && [e1, e2].filter((x) => x.status === 200).length >= 1 && [e1, e2].every((x) => x.status === 200 || (x.status === 409 && x.data.code === "in_progress")), `${e1.status}/${e2.status} generaciones ${gens}`);
 
     // 5d. Vídeos con cobro (M-5): 5 créditos con confirmación; Premium usa primero sus vídeos incluidos; devolución si falla.
-    const video = async (request, key, confirm = true) => { const r = await A.api.post("/api/chat/video", { data: { request, fromChat: false, idempotencyKey: key, confirmCredits: confirm } }); return { status: r.status(), data: await r.json().catch(() => ({})) }; };
+    const video = async (request, key, confirm = true) => { const r = await A.api.post("/api/chat/video", { data: { partnerId: PID, request, fromChat: false, idempotencyKey: key, confirmCredits: confirm } }); return { status: r.status(), data: await r.json().catch(() => ({})) }; };
     const poll = async (job) => { const r = await A.api.post("/api/chat/video/status", { data: { job } }); return { status: r.status(), data: await r.json().catch(() => ({})) }; };
     const vBase = await walletA();
     let q0 = (await fakeState()).queue.length;

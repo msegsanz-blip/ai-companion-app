@@ -1,5 +1,19 @@
 # Resultados de pruebas
 
+## 2026-12-10 · Varias parejas por cuenta (0019)
+- Unitarias: 296/296. `npx tsc --noEmit`, `npx eslint src`, `npm run build`: OK.
+- `npm run test:db` (PostgreSQL local): 249 PASS. Nuevas: `multi-partner.test.sql` (límites 1/2/3, máximo 3 por cuenta,
+  conversaciones y memoria separadas, bajada/cancelación/subida sin borrar, elegir activas, borrar una sola pareja,
+  retratos por pareja, RLS y funciones solo-servidor, borrado de cuenta con todas sus parejas),
+  `partners-concurrency.test.sh` (12 creaciones simultáneas: exactamente 2 con Basic y 3 con Premium) y
+  `multi-partner-migration.test.sh` (0019 sobre datos existentes: pareja activa, mensajes y memoria intactos).
+- `multi-partner-e2e.js` (**Supabase real + Venice simulado**, cambios de plan con `billing_sync_subscription`): 31/31,
+  incluida la interfaz en navegador («Mis parejas», selector del chat, aviso de bloqueada), 4 creaciones simultáneas
+  vía API (2 creadas, sin retratos huérfanos) y pareja bloqueada sin ninguna llamada a Venice ni consumo.
+- `stripe-e2e.js` (Stripe TEST real): 65/65 (3 nuevas: Basic 2, Premium 3, cancelación → 3 conservadas y 1 activa).
+- Regresión: real-supabase 90/90 · account-deletion 31/31 · voice-supabase 11/11 · mod-e2e 96/96 · voice-e2e2 10/10.
+- Ninguna llamada real a Venice. **No probado a mano en la Preview.**
+
 ## 2026-12-10 · Notas de voz (presentación, fallos del TTS, transcripción)
 - Unitarias: 295/295 (8 nuevas en `voice-text.test.ts`: «Gracias. Gracias.» inventado, «gracias» real conservado,
   créditos de subtítulos, bucles, texto hablado sin acotaciones/emojis, corte al final de frase, aviso de fallo, intención).

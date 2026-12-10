@@ -12,6 +12,7 @@ if (!SB || !SERVICE) throw new Error("faltan variables");
 const admin = (path, init = {}) => fetch(SB + path, { ...init, headers: { apikey: SERVICE, Authorization: `Bearer ${SERVICE}`, "Content-Type": "application/json", ...(init.headers ?? {}) } });
 const fake = async (p) => (await fetch(`${FAKE}${p}`)).json();
 let pass = 0, fail = 0;
+let PID; // pareja con la que se habla (desde 0019 se indica siempre)
 const check = (label, ok, detail = "") => { ok ? pass++ : fail++; console.log(`${ok ? "PASS" : "FAIL"} ${label}${detail ? `  [${detail}]` : ""}`); };
 
 let userId = null;
@@ -26,10 +27,11 @@ let userId = null;
     const appearance = "Mujer morena de pelo ondulado y ojos verdes, sonrisa cálida";
     const pr = await (await api.post("/api/companion/portrait", { data: { name: "Lucy", appearance, age: 30 } })).json();
     const saved = await api.post("/api/companion", { data: { name: "Lucy", appearance, age: 30, portrait: pr.image, token: pr.token, voiceId: pr.voice?.id } });
+    PID = (await saved.json()).partnerId;
     check("cuenta de prueba y pareja creadas", saved.status() === 200 && !!userId, String(saved.status()));
     const used = async () => (await (await admin(`/rest/v1/trial_state?user_id=eq.${userId}&select=chat_messages_used`)).json())[0]?.chat_messages_used ?? 0;
     const rows = async (ids) => (await (await admin(`/rest/v1/messages?id=in.(${ids.join(",")})&select=id,role,kind,status,content,notice`)).json());
-    const send = (content, id = crypto.randomUUID()) => api.post("/api/chat", { data: { message: { id, content } } });
+    const send = (content, id = crypto.randomUUID()) => api.post("/api/chat", { data: { partnerId: PID, message: { id, content } } });
 
     // 1. Conversación normal: solo texto
     await fake("/__reset");

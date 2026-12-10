@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getSession, isSupabaseConfigured } from "@/lib/server/store";
+import { assertPartnerActive, getSession, isSupabaseConfigured } from "@/lib/server/store";
 import { paymentMessage, unlock } from "@/lib/server/billing";
 import { badRequest, errorResponse, readJson } from "@/lib/server/http";
 
@@ -14,6 +14,10 @@ export async function POST(request: Request) {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return badRequest("Foto no válida.");
   try {
     const session = await getSession();
+    // Una pareja bloqueada no genera costes: su contenido no se desbloquea hasta que vuelva a estar activa.
+    const { data: item } = await session.supabase.from("media_items").select("character_id").eq("id", id).maybeSingle();
+    if (!item) return badRequest("Foto no encontrada.", 404);
+    if (item.character_id) await assertPartnerActive(session, item.character_id);
     const r = await unlock(session, id, body?.confirm === true);
     console.info(JSON.stringify({ event: "billing", op: "unlock", outcome: r.outcome, credits: r.credits }));
     if (r.outcome === "unlocked" || r.outcome === "already_unlocked") {

@@ -3,7 +3,7 @@ import { completeVideo, readAll, retrieveVideo, type VideoStatus } from "@/lib/v
 import { VeniceError } from "@/lib/venice/config";
 import { badRequest, errorResponse, readJob, readJson, type VideoJob } from "@/lib/server/http";
 import { extendHold, release, settleVideo, undeliveredVideoMessage } from "@/lib/server/billing";
-import { getSession, isSupabaseConfigured, saveMediaForCharacter, getConversation, getMessage, updateVideoMessage, type Session } from "@/lib/server/store";
+import { getSession, isSupabaseConfigured, saveMediaForCharacter, conversationForMessage, getMessage, updateVideoMessage, type Session } from "@/lib/server/store";
 
 export const maxDuration = 120;
 
@@ -34,7 +34,10 @@ export async function POST(request: Request) {
   try {
     const session = isSupabaseConfigured() ? await getSession() : null;
     // Un mensaje ya cerrado no se vuelve a procesar (consultas repetidas o simultáneas): ni otro cobro ni otra subida.
-    const conv = session ? await getConversation(session) : null;
+    // La pareja se deduce del propio mensaje del vídeo (nunca de «la conversación más reciente»): así el vídeo se
+    // guarda en la pareja que lo generó aunque el usuario haya cambiado de pareja mientras tanto. Terminar un vídeo ya
+    // reservado no genera ningún coste nuevo, por eso se completa aunque la pareja se haya bloqueado después.
+    const conv = session ? await conversationForMessage(session, job.messageId) : null;
     if (session) {
       if (!conv) return badRequest("Conversación no encontrada.", 404);
       const current = await getMessage(session, conv.id, job.messageId);

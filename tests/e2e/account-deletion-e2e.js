@@ -23,6 +23,7 @@ if (!/^(sk|rk)_test_/.test(SKEY)) throw new Error("solo claves TEST");
 const admin = (path, init = {}) => fetch(SB + path, { ...init, headers: { apikey: SERVICE, Authorization: `Bearer ${SERVICE}`, "Content-Type": "application/json", ...(init.headers ?? {}) } });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let pass = 0, fail = 0;
+let PID; // pareja con la que se habla (desde 0019 se indica siempre)
 const check = (label, ok, detail = "") => { ok ? pass++ : fail++; console.log(`${ok ? "PASS" : "FAIL"} ${label}${detail ? `  [${detail}]` : ""}`); };
 
 function form(obj, prefix = "", out = new URLSearchParams()) {
@@ -99,10 +100,11 @@ const payRefs = new Set();
     const appearance = "Mujer morena de pelo ondulado y ojos verdes, sonrisa cálida";
     const pr = await (await A.post("/api/companion/portrait", { data: { name: "Lucy", appearance, age: 30 } })).json();
     const save = await A.post("/api/companion", { data: { name: "Lucy", appearance, age: 30, portrait: pr.image, token: pr.token, voiceId: pr.voice?.id } });
+    PID = (await save.json()).partnerId;
     check("pareja creada", save.status() === 200, String(save.status()));
-    const chat = await A.post("/api/chat", { data: { message: { id: crypto.randomUUID(), content: "Hola Lucy, ¿qué tal el día?" } } });
+    const chat = await A.post("/api/chat", { data: { partnerId: PID, message: { id: crypto.randomUUID(), content: "Hola Lucy, ¿qué tal el día?" } } });
     check("chat: mensaje y respuesta guardados", chat.status() === 200 && (await chat.json()).messages?.length === 2);
-    const photo = await A.post("/api/chat/photo", { data: { request: "una foto en el jardín", fromChat: false, idempotencyKey: crypto.randomUUID() } });
+    const photo = await A.post("/api/chat/photo", { data: { partnerId: PID, request: "una foto en el jardín", fromChat: false, idempotencyKey: crypto.randomUUID() } });
     check("foto generada y guardada", photo.status() === 200, String(photo.status()));
     const before = await residue(idA);
     const has = (s) => before.some((r) => r.source === s);

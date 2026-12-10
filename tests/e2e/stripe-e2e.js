@@ -25,6 +25,7 @@ const asUser = (token, path, init = {}) => fetch(SB + path, { ...init, headers: 
 const sha = (b) => crypto.createHash("sha256").update(b).digest("hex");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let pass = 0, fail = 0;
+let PID; // pareja con la que se habla (desde 0019 se indica siempre)
 const check = (label, ok, detail = "") => { ok ? pass++ : fail++; console.log(`${ok ? "PASS" : "FAIL"} ${label}${detail ? `  [${detail}]` : ""}`); };
 
 function form(obj, prefix = "", out = new URLSearchParams()) {
@@ -108,8 +109,8 @@ const customers = [];
 
     // 1. Pareja y fotos bloqueadas de la prueba gratuita (Venice simulado)
     const pr = await (await A.api.post("/api/companion/portrait", { data: { name: "Nora", appearance: "Mujer pelirroja de ojos grises y pecas, sonrisa tranquila", age: 32 } })).json();
-    await A.api.post("/api/companion", { data: { name: "Nora", appearance: "Mujer pelirroja de ojos grises y pecas, sonrisa tranquila", age: 32, portrait: pr.image, token: pr.token, voiceId: pr.voice?.id } });
-    const photo = async () => (await (await A.api.post("/api/chat/photo", { data: { request: "una foto en el jardín", fromChat: false, idempotencyKey: crypto.randomUUID() } })).json()).messages?.at(-1);
+    PID = await A.api.post("/api/companion", { data: { name: "Nora", appearance: "Mujer pelirroja de ojos grises y pecas, sonrisa tranquila", age: 32, portrait: pr.image, token: pr.token, voiceId: pr.voice?.id } }).then((r) => r.json()).then((d) => d.partnerId);
+    const photo = async () => (await (await A.api.post("/api/chat/photo", { data: { partnerId: PID, request: "una foto en el jardín", fromChat: false, idempotencyKey: crypto.randomUUID() } })).json()).messages?.at(-1);
     const visible = await photo();
     const locked1 = await photo();
     const locked2 = await photo();
@@ -199,9 +200,9 @@ const customers = [];
     check("desbloqueo: cuesta 1 crédito (50 → 49)", unj.charged === 1 && (await summary(A.api)).wallet.balance === 49);
     const un2 = await A.api.post("/api/media/unlock", { data: { mediaItemId: locked1.mediaItemId, confirm: true } });
     check("desbloquear otra vez no vuelve a cobrar", un2.status() === 200 && (await un2.json()).charged === 0 && (await summary(A.api)).wallet.balance === 49);
-    const askPhoto = await A.api.post("/api/chat/photo", { data: { request: "una foto en la playa", fromChat: false, idempotencyKey: crypto.randomUUID() } });
+    const askPhoto = await A.api.post("/api/chat/photo", { data: { partnerId: PID, request: "una foto en la playa", fromChat: false, idempotencyKey: crypto.randomUUID() } });
     check("nueva foto con créditos: pide confirmación antes de cobrar", askPhoto.status() === 402 && (await askPhoto.json()).code === "confirm_credits");
-    const paidPhoto = await A.api.post("/api/chat/photo", { data: { request: "una foto en la playa", fromChat: false, idempotencyKey: crypto.randomUUID(), confirmCredits: true } });
+    const paidPhoto = await A.api.post("/api/chat/photo", { data: { partnerId: PID, request: "una foto en la playa", fromChat: false, idempotencyKey: crypto.randomUUID(), confirmCredits: true } });
     const pp = (await paidPhoto.json()).messages?.at(-1);
     const s3 = await summary(A.api);
     check("foto pagada con créditos: visible y descuenta 1 crédito (49 → 48)", paidPhoto.status() === 200 && pp && !pp.locked && s3.wallet.balance === 48 && s3.wallet.reserved === 0, `${paidPhoto.status()} saldo=${s3.wallet.balance}`);
@@ -222,13 +223,26 @@ const customers = [];
     const w2 = await deliver(invPaid);
     const s4 = await summary(A.api);
     check("tras el webhook: Basic activo con 30 fotos al mes", w1.status === 200 && w2.status === 200 && s4.activePlan?.id === "basic" && s4.activePlan.photos === 30 && s4.subscription.status === "active", `${w1.body.detail} | ${w2.body.detail}`);
+    // Varias parejas (0019) con el plan real de Stripe TEST: Basic permite 2 activas.
+    const newPartner = async (name, appearance) => {
+      const prr = await A.api.post("/api/companion/portrait", { data: { name, appearance, age: 29 } });
+      const pr = await prr.json();
+      if (prr.status() !== 200) return { status: prr.status(), code: pr.code };
+      const r = await A.api.post("/api/companion", { data: { name, appearance, age: 29, portrait: pr.image, token: pr.token, voiceId: pr.voice?.id } });
+      return { status: r.status(), id: (await r.json()).partnerId };
+    };
+    const partnersOf = async () => (await A.api.get("/api/partners")).json();
+    const second = await newPartner("Vera", "Mujer de pelo negro corto y ojos marrones, sonrisa amplia");
+    const third = await newPartner("Inés", "Mujer rubia de pelo largo y ojos azules, mirada tranquila");
+    const pb = await partnersOf();
+    check("con Basic (Stripe TEST): 2 parejas activas; la 3.ª se rechaza", second.status === 200 && third.status === 409 && third.code === "plan_limit" && pb.planLimit === 2 && pb.partners.length === 2, `${second.status}/${third.status}/${pb.planLimit}`);
     const subPay = await (await admin(`/rest/v1/payments?user_id=eq.${A.id}&kind=eq.subscription&select=amount_cents,plan_id,credits`)).json();
     check("pago de la suscripción registrado (9,99 €) sin abonar créditos", subPay.length === 1 && subPay[0].amount_cents === 999 && subPay[0].plan_id === "basic" && subPay[0].credits === 0 && s4.wallet.balance === 48, JSON.stringify(subPay));
     check("invoice.paid repetido: el pago no se duplica", (await deliver(invPaid)).body.duplicate === true);
     const un3 = await A.api.post("/api/media/unlock", { data: { mediaItemId: locked2.mediaItemId, confirm: true } });
     const s5 = await summary(A.api);
     check("con Basic, desbloquear usa la prestación del plan (sin créditos)", un3.status() === 200 && (await un3.json()).charged === 0 && s5.wallet.balance === 48 && s5.activePlan.usage.find((u) => u.kind === "photo")?.used === 1);
-    const planPhoto = await A.api.post("/api/chat/photo", { data: { request: "una foto en el sofá", fromChat: false, idempotencyKey: crypto.randomUUID() } });
+    const planPhoto = await A.api.post("/api/chat/photo", { data: { partnerId: PID, request: "una foto en el sofá", fromChat: false, idempotencyKey: crypto.randomUUID() } });
     const s6 = await summary(A.api);
     check("con Basic, nueva foto visible sin pedir créditos", planPhoto.status() === 200 && !(await planPhoto.json()).messages.at(-1).locked && s6.wallet.balance === 48 && s6.activePlan.usage.find((u) => u.kind === "photo")?.used === 2);
     const again = await A.api.post("/api/billing/checkout", { data: { type: "plan", id: "premium" } });
@@ -243,6 +257,9 @@ const customers = [];
     await deliver(updEv);
     const s7 = await summary(A.api);
     check("cambio a Premium: 60 fotos, 30 notas de voz, 5 vídeos; lo consumido del mes se conserva", upd.items?.data[0].price.id === premiumPrice.id && s7.activePlan?.id === "premium" && s7.activePlan.photos === 60 && s7.activePlan.audio === 30 && s7.activePlan.videos === 5 && s7.activePlan.usage.find((u) => u.kind === "photo")?.used === 2);
+    const third2 = await newPartner("Inés", "Mujer rubia de pelo largo y ojos azules, mirada tranquila");
+    const ppm = await partnersOf();
+    check("con Premium (Stripe TEST): 3 parejas activas", third2.status === 200 && ppm.planLimit === 3 && ppm.partners.filter((x) => x.active).length === 3, `${third2.status}/${ppm.planLimit}`);
 
     // 6. Cancelación al final del periodo y cancelación efectiva (reales) → webhook
     await stripe("POST", `subscriptions/${sub.id}`, { cancel_at_period_end: true });
@@ -255,6 +272,12 @@ const customers = [];
     await deliver(delEv);
     const s9 = await summary(A.api);
     check("cancelación efectiva: sin plan; los créditos comprados se conservan", s9.activePlan === null && s9.subscription.status === "canceled" && s9.wallet.balance === 48);
+    const pc = await partnersOf();
+    const blockedId = pc.partners.find((x) => !x.active)?.id;
+    const blockedChat = await A.api.post("/api/chat", { data: { partnerId: blockedId, message: { id: crypto.randomUUID(), content: "hola" } } });
+    check("tras cancelar (Stripe TEST): se conservan las 3 parejas, 1 activa; las bloqueadas no tienen chat (403)",
+      pc.planLimit === 1 && pc.partners.length === 3 && pc.partners.filter((x) => x.active).length === 1 && blockedChat.status() === 403 && (await blockedChat.json()).code === "partner_inactive",
+      `${pc.planLimit}/${pc.partners.length}/${blockedChat.status()}`);
     const late = await deliver({ ...subCreated, id: `evt_e2e_${crypto.randomBytes(8).toString("hex")}` });
     check("evento antiguo que llega tarde (fuera de orden): no reactiva el plan", late.status === 200 && (await summary(A.api)).activePlan === null, late.body.detail);
     const events = await (await admin(`/rest/v1/payment_events?user_id=eq.${A.id}&select=event_type,status`)).json();

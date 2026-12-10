@@ -43,7 +43,7 @@ export type Pack = { id: string; price_cents: number; currency: string; credits:
 
 export async function loadCatalog(db: SupabaseClient) {
   const [plans, packs, prices] = await Promise.all([
-    db.from("plans").select("id,name,price_cents,currency,monthly_photos,monthly_audio,monthly_videos,active").order("price_cents"),
+    db.from("plans").select("id,name,price_cents,currency,monthly_photos,monthly_audio,monthly_videos,max_partners,active").order("price_cents"),
     db.from("credit_packs").select("id,price_cents,currency,credits,active,sort").order("sort"),
     db.from("content_prices").select("kind,credits,active"),
   ]);

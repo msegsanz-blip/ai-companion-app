@@ -3,7 +3,7 @@ import { generateImage } from "@/lib/venice/client";
 import { assignVoice } from "@/lib/voice/assign";
 import { AgeCheckError, assertImageShowsAdult, logAgeCheck, moderateContent } from "@/lib/safety/ai-moderation";
 import { logSafety } from "@/lib/safety/log";
-import { getSession, isSupabaseConfigured, type Session } from "@/lib/server/store";
+import { getSession, isSupabaseConfigured, partnerLimitError, type Session } from "@/lib/server/store";
 import { portraitAttempt, portraitRefund } from "@/lib/server/billing";
 import { VeniceError, veniceSafeMode } from "@/lib/venice/config";
 import { MAX_APPEARANCE_LENGTH } from "@/lib/safety/moderation";
@@ -44,12 +44,17 @@ export async function POST(request: Request) {
     });
     if (!mod.allowed) return badRequest(mod.reason, 422, { category: mod.category, layer: mod.layer, rule: mod.rule, ref });
 
-    // Cuentas: máximo de retratos por cuenta (no se reinicia al eliminar la pareja). Se devuelve si falla.
+    // Cuentas: máximo de retratos por pareja nueva (vuelve a 0 al crearla). Sin hueco para otra pareja no se
+    // genera ninguno. Se devuelve si falla.
     if (isSupabaseConfigured()) {
       session = await getSession();
       const attempt = await portraitAttempt(session);
+      if (attempt?.outcome === "account_limit" || attempt?.outcome === "plan_limit") {
+        const e = partnerLimitError(attempt.outcome);
+        return badRequest(e.message, e.status, { code: e.code, ref });
+      }
       if (attempt?.outcome === "limit_reached") {
-        return badRequest(`Has generado el máximo de ${attempt.max_allowed} retratos. Elige uno de los que ya tienes para continuar.`, 429, { code: "portrait_limit", ref });
+        return badRequest(`Has generado el máximo de ${attempt.max_allowed} retratos para esta pareja. Elige uno de los que ya tienes para continuar.`, 429, { code: "portrait_limit", ref });
       }
       counted = true;
     }

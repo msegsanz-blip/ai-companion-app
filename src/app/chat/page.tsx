@@ -7,7 +7,7 @@ import { Icon } from "@/components/kascai/icons";
 import { AccountMenu } from "@/components/kascai/account-menu";
 import { btn } from "@/components/kascai/ui";
 import { blobToDataUrl, canRecordVoice, fmtTime, Lightbox, prepareUserPhoto, useVoiceNote, VoiceNotePlayer } from "@/components/kascai/chat/media";
-import { api, ApiError, errorText, localPayload, type AppFeatures, type CompanionResponse } from "@/lib/client/api";
+import { api, ApiError, errorText, lastPartner, localPayload, rememberPartner, type AppFeatures, type CompanionResponse, type PartnerSummary } from "@/lib/client/api";
 import { localStore } from "@/lib/client/local-store";
 import { MAX_MESSAGE_LENGTH, moderateText } from "@/lib/safety/moderation";
 import { voiceById, voiceSummary } from "@/lib/voice/catalog";
@@ -64,29 +64,76 @@ export default function ChatPage() {
   // Aviso comercial de la interfaz (sin presión): opciones cuando no quedan fotos ni créditos.
   const [paywall, setPaywall] = useState<string | null>(null);
   const [unlocking, setUnlocking] = useState<string | null>(null);
+  // Varias parejas (con cuenta): lista para el selector y pareja bloqueada por el plan (sin acceso al chat).
+  const [partners, setPartners] = useState<PartnerSummary[]>([]);
+  const [canCreate, setCanCreate] = useState(false);
+  const [blocked, setBlocked] = useState<PartnerSummary | null>(null);
+  const [switcher, setSwitcher] = useState(false);
+  const loadSeq = useRef(0);
+
+  /**
+   * Carga UNA pareja (Supabase) o la pareja local. La pareja la elige el usuario (enlace ?p=, selector o la última que
+   * abrió en este navegador); el servidor comprueba que es suya y si está activa. Sin elección, el servidor propone
+   * su pareja activa usada más recientemente.
+   */
+  const load = useCallback(
+    async (wanted: string | null) => {
+      const seq = ++loadSeq.current;
+      try {
+        let res: CompanionResponse;
+        try {
+          res = await api<CompanionResponse>(wanted ? `/api/companion?partner=${encodeURIComponent(wanted)}` : "/api/companion");
+        } catch (e) {
+          // Pareja recordada que ya no existe (eliminada): se carga la que proponga el servidor.
+          if (wanted && e instanceof ApiError && e.code === "partner_not_found") res = await api<CompanionResponse>("/api/companion");
+          else throw e;
+        }
+        if (seq !== loadSeq.current) return;
+        setLoadError(null);
+        if (res.features) setFeatures(res.features);
+        if (res.mode === "local") {
+          const state = await localStore.load();
+          if (!state) return router.replace("/crear");
+          setMode("local");
+          setCharacter(state.character);
+          setMessages(state.messages);
+          setMemory(state.memory);
+          return;
+        }
+        const list = res.partners?.partners ?? [];
+        setPartners(list);
+        setCanCreate(res.partners?.canCreate === "allowed");
+        if (!list.length) return router.replace("/crear");
+        if (res.blocked) {
+          setBlocked(list.find((p) => p.id === res.partnerId) ?? null);
+          setCharacter(null);
+          setMode("supabase");
+          return;
+        }
+        if (!res.state) return router.replace("/parejas");
+        setBlocked(null);
+        setMode("supabase");
+        setCharacter(res.state.character);
+        setMessages(res.state.messages);
+        setMemory(res.state.memory);
+        setShowInfo(false);
+        rememberPartner(res.state.character.id);
+        const url = `/chat?p=${res.state.character.id}`;
+        if (window.location.pathname + window.location.search !== url) window.history.replaceState(null, "", url);
+      } catch (e) {
+        if (seq === loadSeq.current) setLoadError(e instanceof ApiError ? e.message : "No se pudo cargar la conversación.");
+      }
+    },
+    [router],
+  );
 
   // Cargar pareja, historial y memoria persistentes (Supabase o IndexedDB).
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await api<CompanionResponse>("/api/companion");
-        const state = res.mode === "local" ? await localStore.load() : res.state;
-        if (cancelled) return;
-        if (!state) return router.replace("/crear");
-        setMode(res.mode);
-        if (res.features) setFeatures(res.features);
-        setCharacter(state.character);
-        setMessages(state.messages);
-        setMemory(state.memory);
-      } catch (e) {
-        if (!cancelled) setLoadError(e instanceof ApiError ? e.message : "No se pudo cargar la conversación.");
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [router]);
+    const fromUrl = new URLSearchParams(window.location.search).get("p");
+    // load solo actualiza el estado después de la respuesta del servidor (asíncrono), no durante el efecto.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void load(fromUrl ?? lastPartner());
+  }, [load]);
 
   // Modo local: persistir en IndexedDB cada cambio.
   useEffect(() => {
@@ -161,6 +208,28 @@ export default function ChatPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- se reinicia solo cuando cambia el conjunto de vídeos pendientes
   }, [pendingKey, mode, replaceMessage, flash]);
 
+  if (blocked && mode === "supabase") {
+    return (
+      <main className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-cream px-8 text-center text-ink">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={blocked.portraitUrl} alt="" className="h-24 w-24 rounded-[1.75rem] object-cover opacity-60 grayscale" />
+        <h1 className="font-display text-2xl font-bold">{blocked.name} está bloqueada</h1>
+        <p className="max-w-[42ch] text-ink-soft">
+          Tu plan actual permite menos parejas activas. Su conversación y sus recuerdos se conservan: elige qué parejas quieres
+          mantener activas o cambia de plan para recuperarla.
+        </p>
+        <div className="flex flex-col gap-3 sm:flex-row">
+          <Link href="/parejas" className={`${btn.base} ${btn.brand} ${btn.size.md}`}>
+            Mis parejas
+          </Link>
+          <Link href="/planes" className={`${btn.base} ${btn.ghost} ${btn.size.md}`}>
+            Ver planes
+          </Link>
+        </div>
+      </main>
+    );
+  }
+
   if (!character || !mode) {
     return (
       <main className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-cream px-8 text-center text-ink">
@@ -181,7 +250,7 @@ export default function ChatPage() {
   const busy = pending !== null;
   const voice = voiceById(character.voiceId);
   const payload = (withPortrait = false, list: ChatMessage[] = messages, withPhotos = false) =>
-    mode === "local" ? localPayload({ character, messages: list, memory }, { withPortrait, withPhotos }) : {};
+    mode === "local" ? localPayload({ character, messages: list, memory }, { withPortrait, withPhotos }) : { partnerId: character.id };
 
   function applyMemory(next?: string[]) {
     if (!next) return;
@@ -401,10 +470,10 @@ export default function ChatPage() {
   }
 
   async function deletePartner() {
+    if (mode !== "local") return router.push("/parejas");
     if (!confirm(`¿Eliminar a ${character!.name}? Se borrarán vuestra conversación, fotos, vídeos y notas de voz. No se puede deshacer.`)) return;
     try {
-      if (mode === "local") await localStore.reset();
-      else await api("/api/companion", { method: "DELETE" });
+      await localStore.reset();
       router.push("/crear");
     } catch (e) {
       flash(errorText(e, "No se pudo eliminar la pareja."));
@@ -419,7 +488,7 @@ export default function ChatPage() {
       {/* Cabecera */}
       <header className="z-20 border-b border-line/80 bg-paper/90 pt-[env(safe-area-inset-top)] backdrop-blur-xl">
         <div className="mx-auto flex h-16 max-w-3xl items-center gap-2 px-2 sm:px-4">
-          <Link href="/crear" aria-label="Volver" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-ink-soft hover:bg-cream-2">
+          <Link href={mode === "supabase" ? "/parejas" : "/crear"} aria-label={mode === "supabase" ? "Mis parejas" : "Volver"} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-ink-soft hover:bg-cream-2">
             <Icon name="back" />
           </Link>
           <button
@@ -438,6 +507,65 @@ export default function ChatPage() {
               {status}
             </span>
           </button>
+          {mode === "supabase" && (
+            <div className="relative shrink-0">
+              <button
+                type="button"
+                onClick={() => setSwitcher((v) => !v)}
+                disabled={busy}
+                aria-label="Cambiar de pareja"
+                aria-haspopup="menu"
+                aria-expanded={switcher}
+                aria-controls="partner-switcher"
+                title={busy ? "Espera a que termine la respuesta para cambiar de pareja" : "Cambiar de pareja"}
+                className="flex h-11 items-center gap-1 rounded-full border border-line px-3 text-sm font-semibold text-ink-soft hover:bg-cream-2 disabled:opacity-50"
+              >
+                <Icon name="heart" className="h-4 w-4" />
+                <span className="hidden sm:inline">Parejas</span>
+              </button>
+              {switcher && (
+                <div id="partner-switcher" role="menu" aria-label="Tus parejas" className="absolute right-0 top-12 z-30 w-64 animate-rise rounded-2xl border border-line bg-paper p-2 shadow-soft">
+                  {partners.map((p) =>
+                    p.active ? (
+                      <button
+                        key={p.id}
+                        type="button"
+                        role="menuitem"
+                        aria-current={p.id === character.id ? "true" : undefined}
+                        onClick={() => {
+                          setSwitcher(false);
+                          if (p.id !== character.id) void load(p.id);
+                        }}
+                        className={`flex w-full items-center gap-3 rounded-xl px-2 py-2 text-left hover:bg-cream-2 ${p.id === character.id ? "bg-cream-2" : ""}`}
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={p.portraitUrl} alt="" className="h-9 w-9 rounded-full object-cover" />
+                        <span className="min-w-0 flex-1 truncate font-semibold">{p.name}</span>
+                        {p.id === character.id && <Icon name="check" className="h-4 w-4 text-brand" />}
+                      </button>
+                    ) : (
+                      <a key={p.id} role="menuitem" href="/parejas" className="flex w-full items-center gap-3 rounded-xl px-2 py-2 text-left text-ink-soft hover:bg-cream-2">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={p.portraitUrl} alt="" className="h-9 w-9 rounded-full object-cover opacity-60 grayscale" />
+                        <span className="min-w-0 flex-1 truncate">{p.name}</span>
+                        <span className="text-xs">Bloqueada</span>
+                      </a>
+                    ),
+                  )}
+                  <div className="mt-1 border-t border-line/70 pt-1">
+                    {canCreate && (
+                      <a role="menuitem" href="/crear" className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold hover:bg-cream-2">
+                        <Icon name="plus" className="h-4 w-4" /> Crear pareja
+                      </a>
+                    )}
+                    <a role="menuitem" href="/parejas" className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold hover:bg-cream-2">
+                      <Icon name="heart" className="h-4 w-4" /> Mis parejas
+                    </a>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
           <button
             type="button"
             onClick={() => setShowInfo((v) => !v)}
@@ -484,9 +612,15 @@ export default function ChatPage() {
               )}
             </div>
             <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
-              <button type="button" onClick={deletePartner} className="font-semibold text-brand-deep underline underline-offset-2">
-                Eliminar pareja
-              </button>
+              {mode === "supabase" ? (
+                <Link href="/parejas" className="font-semibold text-brand-deep underline underline-offset-2">
+                  Editar o eliminar en Mis parejas
+                </Link>
+              ) : (
+                <button type="button" onClick={deletePartner} className="font-semibold text-brand-deep underline underline-offset-2">
+                  Eliminar pareja
+                </button>
+              )}
             </div>
           </section>
         )}

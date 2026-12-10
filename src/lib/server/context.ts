@@ -1,6 +1,7 @@
 import "server-only";
 import { decodeImageDataUrl, portraitContext, verifyImageSignature, type DecodedImage } from "@/lib/server/http";
 import {
+  assertPartnerActive,
   getConversation,
   getMessages,
   getSession,
@@ -31,6 +32,8 @@ export type ChatContext = {
 };
 
 export type LocalPayload = {
+  /** Pareja con la que se habla (modo Supabase). Obligatoria: el servidor comprueba que es del usuario y está activa. */
+  partnerId?: string;
   character?: { id?: string; name?: string; appearance?: string; age?: number; voiceId?: string; portraitUrl?: string; portraitToken?: string };
   history?: ChatMessage[];
   memory?: string[];
@@ -41,7 +44,9 @@ export const storageMode = (): StorageMode => (isSupabaseConfigured() ? "supabas
 export async function resolveChatContext(body: LocalPayload | null): Promise<ChatContext> {
   if (isSupabaseConfigured()) {
     const session = await getSession();
-    const conversation = await getConversation(session);
+    // Antes de moderar, reservar o llamar a un proveedor: la pareja indicada debe ser del usuario y estar activa.
+    const partnerId = await assertPartnerActive(session, body?.partnerId, true);
+    const conversation = await getConversation(session, partnerId);
     if (!conversation) throw new StoreError("Primero crea un personaje.", 404);
     const c = conversation.character;
     return {

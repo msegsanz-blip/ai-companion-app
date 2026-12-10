@@ -79,6 +79,10 @@ export function AccountMenu({ onBeforeLogout }: { onBeforeLogout?: () => void })
             )}
           </div>
           <div className="my-1 border-t border-line/70" />
+          <a role="menuitem" href="/parejas" className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left font-semibold text-ink hover:bg-cream-2">
+            <Icon name="memory" className="h-4 w-4 text-brand-deep" />
+            Mis parejas
+          </a>
           <a role="menuitem" href="/planes" className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left font-semibold text-ink hover:bg-cream-2">
             <Icon name="heart" className="h-4 w-4 text-brand-deep" />
             Planes y créditos
@@ -97,7 +101,7 @@ export function AccountMenu({ onBeforeLogout }: { onBeforeLogout?: () => void })
             <Icon name="logout" className="h-4 w-4 text-brand-deep" />
             {leaving ? "Cerrando sesión…" : "Cerrar sesión"}
           </button>
-          <p className="px-3 pb-1 pt-1 text-xs leading-relaxed text-ink-soft">Tu pareja y vuestras conversaciones se conservan en tu cuenta.</p>
+          <p className="px-3 pb-1 pt-1 text-xs leading-relaxed text-ink-soft">Tus parejas y vuestras conversaciones se conservan en tu cuenta.</p>
         </div>
       )}
     </div>

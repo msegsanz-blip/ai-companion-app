@@ -155,7 +155,7 @@ export function paymentMessage(r: Pick<Reservation, "outcome" | "credits">, what
 
 /** Retratos al crear la pareja: máximo por cuenta (configurable). */
 export async function portraitAttempt(session: Session) {
-  return first(await rpc<{ outcome: "allowed" | "limit_reached"; used: number; max_allowed: number | null }[]>(session, "billing_portrait_attempt", {}));
+  return first(await rpc<{ outcome: "allowed" | "limit_reached" | "account_limit" | "plan_limit"; used: number; max_allowed: number | null }[]>(session, "billing_portrait_attempt", {}));
 }
 export const portraitRefund = (session: Session) => rpc<null>(session, "billing_portrait_refund", {});
 

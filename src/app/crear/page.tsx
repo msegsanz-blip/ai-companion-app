@@ -7,7 +7,7 @@ import { KascaiLogo } from "@/components/kascai/brand";
 import { Icon } from "@/components/kascai/icons";
 import { AccountMenu } from "@/components/kascai/account-menu";
 import { btn } from "@/components/kascai/ui";
-import { api, ApiError, type CompanionResponse, errorText } from "@/lib/client/api";
+import { api, ApiError, type CompanionResponse, errorText, type PartnersResponse, rememberPartner } from "@/lib/client/api";
 import { localStore } from "@/lib/client/local-store";
 import { MAX_APPEARANCE_LENGTH, moderateText } from "@/lib/safety/moderation";
 import type { VoiceGender } from "@/lib/voice/catalog";
@@ -17,11 +17,13 @@ const AGES = Array.from({ length: 80 - 18 + 1 }, (_, i) => 18 + i);
 type AssignedVoice = { id: string; label: string; gender: VoiceGender; description: string };
 type Portrait = { image: string; token: string; blurred: boolean; voice: AssignedVoice; for: string };
 type Existing = { name: string; portraitUrl: string };
+type NoSlot = { code: "plan_limit" | "account_limit"; planLimit: number; accountMax: number; count: number };
 
 /**
  * Crear pareja en una única pantalla: nombre + descripción física → retrato
  * (Venice) y voz asignada automáticamente → confirmar → chat.
- * Una sola pareja por usuario: crear otra sustituye a la actual.
+ * Con cuenta: varias parejas según el plan (el servidor aplica los límites). Si no queda hueco, se explica antes
+ * de generar ningún retrato. Modo local (solo desarrollo): una sola pareja, que se sustituye.
  */
 export default function CreatePartnerPage() {
   const router = useRouter();
@@ -36,6 +38,7 @@ export default function CreatePartnerPage() {
   const [existing, setExisting] = useState<Existing | null>(null);
   const [checked, setChecked] = useState(false);
   const [replacing, setReplacing] = useState(false);
+  const [noSlot, setNoSlot] = useState<NoSlot | null>(null);
   const portraitRef = useRef<HTMLElement>(null);
 
   // En móvil el retrato queda bajo el formulario: se muestra al terminar de generarse.
@@ -47,10 +50,15 @@ export default function CreatePartnerPage() {
     let cancelled = false;
     (async () => {
       try {
-        const res = await api<CompanionResponse>("/api/companion");
-        const state = res.mode === "local" ? await localStore.load() : res.state;
-        if (!cancelled) setMode(res.mode);
-        if (!cancelled && state) setExisting({ name: state.character.name, portraitUrl: state.character.portraitUrl });
+        const res = await api<PartnersResponse | { mode: "local" }>("/api/partners");
+        if (cancelled) return;
+        setMode(res.mode);
+        if (res.mode === "local") {
+          const state = await localStore.load();
+          if (!cancelled && state) setExisting({ name: state.character.name, portraitUrl: state.character.portraitUrl });
+        } else if (res.canCreate !== "allowed") {
+          setNoSlot({ code: res.canCreate, planLimit: res.planLimit, accountMax: res.accountMax, count: res.partners.length });
+        }
       } catch {
         /* sin pareja previa */
       } finally {
@@ -67,7 +75,7 @@ export default function CreatePartnerPage() {
   const key = `${name.trim()}\n${appearance.trim()}\n${age}`;
   // La firma del retrato está ligada al nombre, la descripción y la edad con que se generó.
   const stale = portrait !== null && portrait.for !== key;
-  const showForm = checked && (!existing || replacing);
+  const showForm = checked && !noSlot && (!existing || replacing);
 
   async function generate() {
     setError(null);
@@ -78,6 +86,7 @@ export default function CreatePartnerPage() {
       const res = await api<Omit<Portrait, "for">>("/api/companion/portrait", { body: { name, appearance, age: ageNumber } });
       setPortrait({ ...res, for: key });
     } catch (e) {
+      if (e instanceof ApiError && (e.code === "plan_limit" || e.code === "account_limit")) await refreshSlots();
       setError(errorText(e, "No se pudo generar el retrato."));
     } finally {
       setLoading(false);
@@ -104,10 +113,20 @@ export default function CreatePartnerPage() {
           createdAt: new Date().toISOString(),
         });
       }
-      router.push("/chat");
+      const id = (res as { partnerId?: string }).partnerId;
+      if (id) rememberPartner(id);
+      router.push(id ? `/chat?p=${id}` : "/chat");
     } catch (e) {
+      if (e instanceof ApiError && (e.code === "plan_limit" || e.code === "account_limit")) await refreshSlots();
       setError(e instanceof ApiError ? e.message : "No se pudo guardar tu pareja.");
       setSaving(false);
+    }
+  }
+
+  async function refreshSlots() {
+    const res = await api<PartnersResponse>("/api/partners").catch(() => null);
+    if (res && res.mode === "supabase" && res.canCreate !== "allowed") {
+      setNoSlot({ code: res.canCreate, planLimit: res.planLimit, accountMax: res.accountMax, count: res.partners.length });
     }
   }
 
@@ -116,7 +135,6 @@ export default function CreatePartnerPage() {
     if (!window.confirm(`¿Eliminar a ${existing.name}? Se borrarán vuestra conversación, fotos, vídeos y notas de voz. No se puede deshacer.`)) return;
     try {
       if (mode === "local") await localStore.reset();
-      else await api("/api/companion", { method: "DELETE" });
       setExisting(null);
     } catch (e) {
       setError(errorText(e, "No se pudo eliminar la pareja."));
@@ -129,6 +147,11 @@ export default function CreatePartnerPage() {
         <div className="mx-auto flex h-16 max-w-5xl items-center justify-between px-5">
           <KascaiLogo />
           <div className="flex items-center gap-2">
+            {mode === "supabase" && (
+              <Link href="/parejas" className={`${btn.base} ${btn.ghost} ${btn.size.md}`}>
+                Mis parejas
+              </Link>
+            )}
             {existing && (
               <Link href="/chat" className={`${btn.base} ${btn.ghost} ${btn.size.md}`}>
                 Ir al chat
@@ -142,12 +165,35 @@ export default function CreatePartnerPage() {
       <main className="mx-auto max-w-5xl px-5 pb-16 pt-10 md:pt-14">
         {!checked && <p className="py-20 text-center text-ink-soft">Cargando…</p>}
 
+        {checked && noSlot && (
+          <section className="mx-auto max-w-lg animate-rise rounded-[1.75rem] border border-line bg-paper p-7 text-center shadow-soft">
+            <h1 className="font-display text-2xl font-bold tracking-tight">
+              {noSlot.code === "account_limit" ? `Ya tienes ${noSlot.accountMax} parejas` : "Tu plan no permite más parejas activas"}
+            </h1>
+            <p className="mt-3 text-ink-soft">
+              {noSlot.code === "account_limit"
+                ? `Cada cuenta puede conservar hasta ${noSlot.accountMax} parejas, contando las bloqueadas. Para crear otra, elimina antes una de ellas.`
+                : `Tu plan actual permite ${noSlot.planLimit === 1 ? "1 pareja activa" : `${noSlot.planLimit} parejas activas`}. Con Basic puedes tener 2 y con Premium, 3.`}
+            </p>
+            <div className="mt-7 flex flex-col gap-3">
+              {noSlot.code === "plan_limit" && (
+                <Link href="/planes" className={`${btn.base} ${btn.brand} ${btn.size.lg}`}>
+                  Ver planes
+                </Link>
+              )}
+              <Link href="/parejas" className={`${btn.base} ${noSlot.code === "plan_limit" ? btn.ghost : btn.brand} ${btn.size.md}`}>
+                Ir a Mis parejas
+              </Link>
+            </div>
+          </section>
+        )}
+
         {checked && existing && !replacing && (
           <section className="mx-auto max-w-lg animate-rise rounded-[1.75rem] border border-line bg-paper p-7 text-center shadow-soft">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={existing.portraitUrl} alt={`Retrato de ${existing.name}`} className="mx-auto h-28 w-28 rounded-[1.75rem] object-cover" />
             <h1 className="mt-5 font-display text-2xl font-bold tracking-tight">Ya tienes pareja: {existing.name}</h1>
-            <p className="mt-2 text-ink-soft">En Kascai cada persona tiene una única pareja.</p>
+            <p className="mt-2 text-ink-soft">En el modo local de desarrollo hay una sola pareja.</p>
             <div className="mt-7 flex flex-col gap-3">
               <Link href="/chat" className={`${btn.base} ${btn.brand} ${btn.size.lg}`}>
                 Seguir hablando con {existing.name}

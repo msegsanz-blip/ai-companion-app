@@ -2,6 +2,30 @@
 
 **Última sesión:** 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
 
+## Sesión 4i (2026-12-10): varias parejas por cuenta (0019)
+- Límites aprobados: parejas **activas** prueba 1 · Basic 2 · Premium 3 (`plans.max_partners`, `partners.trial_max`);
+  parejas **conservadas** por cuenta (activas + bloqueadas) máx. 3 (`partners.max_per_account`). Precios y demás
+  prestaciones sin cambios. Cupos de fotos/vídeos/audio/mensajes y créditos: por cuenta, compartidos.
+- Migración `0019_multi_partner.sql` (**aplicada en Supabase de Kascai**): quita `characters_one_per_user`; añade
+  `characters.active`, `last_used_at`, `updated_at`; `media_items.character_id` (rellenado desde el mensaje); FK de
+  `generation_holds`/`wallet_ledger` → `media_items` con `on delete set null`; funciones solo-servidor `partners_limit`,
+  `partners_reconcile` (ajusta al plan vigente en cada acceso, sin depender del webhook: bloquea las menos usadas,
+  recupera bloqueadas si hay hueco, nunca borra), `partners_state`, `partner_access`, `partner_can_create`,
+  `partner_create` (cerrojo por usuario: creación simultánea segura), `partners_set_active`, `partner_update`,
+  `partner_delete`; `billing_portrait_attempt` ahora rechaza sin hueco (sin coste) y cuenta 5 retratos por pareja nueva
+  (el contador vuelve a 0 al crearla; a los usuarios que ya tenían pareja se les puso a 0).
+- Servidor: `getConversation(session, characterId)` (se eliminó «la conversación más reciente»); chat, foto, vídeo y voz
+  exigen `partnerId` y pasan por `assertPartnerActive` antes de moderar, reservar o llamar a Venice; el estado de vídeo
+  deduce la pareja del propio mensaje; desbloquear exige pareja activa. Rutas `GET/PUT /api/partners`,
+  `PATCH/DELETE /api/partners/[id]` (mismo origen; borrar exige escribir el nombre); `/api/companion?partner=`.
+  Borrar una pareja: archivos de su carpeta + originales bloqueados y vistas previas → filas en cascada.
+- Interfaz: `/parejas` («Mis parejas»: tarjetas, Activa/Bloqueada, chatear, editar nombre/descripción/voz, eliminar,
+  crear, elegir activas), selector «Parejas» en la cabecera del chat, aviso de pareja bloqueada, `/crear` explica cuando
+  no hay hueco. Modo local: una sola pareja (solo desarrollo). Textos de portada, planes y FAQ actualizados.
+- No hay mensajes espontáneos ni tareas programadas que generen contenido (solo `expire-holds` y `deletions/resume`).
+- Pendiente: probar a mano en Preview; 1 foto bloqueada antigua en Supabase sin mensaje asociado queda sin pareja
+  (se borra con la cuenta, no al borrar una pareja). Con borrar y crear se pueden encadenar retratos (5 por pareja nueva).
+
 ## Sesión 4h (2026-12-10): notas de voz
 - Diagnóstico: TTS = Venice `tts-gemini-3-1-flash`; transcripción = `openai/whisper-large-v3`. Una nota de voz se transcribe
   y sigue el mismo camino que una petición escrita de audio; el texto se genera primero y después se convierte en voz.

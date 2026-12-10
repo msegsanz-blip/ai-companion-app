@@ -7,13 +7,28 @@ import { StoreError } from "@/lib/server/store";
 
 export function errorResponse(e: unknown) {
   if (e instanceof VeniceError) return NextResponse.json({ error: e.message, code: e.code }, { status: e.status });
-  if (e instanceof StoreError) return NextResponse.json({ error: e.message, code: "storage" }, { status: e.status });
+  if (e instanceof StoreError) {
+    const code = (e as StoreError & { code?: string }).code ?? "storage";
+    return NextResponse.json({ error: e.message, code }, { status: e.status });
+  }
   console.error(e);
   return NextResponse.json({ error: "Error inesperado en el servidor.", code: "internal" }, { status: 500 });
 }
 
 export const badRequest = (error: string, status = 400, extra: Record<string, unknown> = {}) =>
   NextResponse.json({ error, ...extra }, { status });
+
+/** Petición del propio sitio (cabecera Origin), además de las cookies SameSite=Lax: para operaciones destructivas. */
+export function sameOrigin(request: Request) {
+  const origin = request.headers.get("origin");
+  if (!origin) return false;
+  try {
+    const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host");
+    return !!host && new URL(origin).host === host;
+  } catch {
+    return false;
+  }
+}
 
 export async function readJson<T>(request: Request): Promise<T | null> {
   return (await request.json().catch(() => null)) as T | null;

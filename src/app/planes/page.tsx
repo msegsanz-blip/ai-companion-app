@@ -7,7 +7,7 @@ import { Icon } from "@/components/kascai/icons";
 import { AccountMenu } from "@/components/kascai/account-menu";
 import { btn } from "@/components/kascai/ui";
 
-type Plan = { id: "basic" | "premium"; name: string; price_cents: number; currency: string; monthly_photos: number; monthly_audio: number; monthly_videos: number };
+type Plan = { id: "basic" | "premium"; name: string; price_cents: number; currency: string; monthly_photos: number; monthly_audio: number; monthly_videos: number; max_partners?: number };
 type Pack = { id: string; price_cents: number; currency: string; credits: number };
 type Summary = {
   paymentsEnabled: boolean;
@@ -30,10 +30,11 @@ const ledgerText = (d: string) =>
 const credits = (n: number) => `${n} ${n === 1 ? "crédito" : "créditos"}`;
 
 function planFeatures(p: Plan) {
-  const f = [`${p.monthly_photos} fotos al mes`];
+  const partners = p.max_partners ?? (p.id === "premium" ? 3 : 2);
+  const f = [`Hasta ${partners} parejas activas`, `${p.monthly_photos} fotos al mes`];
   if (p.monthly_audio) f.push(`${p.monthly_audio} notas de voz al mes`);
   if (p.monthly_videos) f.push(`${p.monthly_videos} vídeos de 5 s al mes`);
-  f.push("Chat con tu pareja");
+  f.push("Chat con tus parejas");
   return f;
 }
 

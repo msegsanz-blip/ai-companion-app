@@ -30,10 +30,7 @@ do $$ begin
   insert into public.conversations (character_id, user_id) values ('33333333-3333-4333-8333-333333333333', '11111111-1111-4111-8111-111111111111');
   raise exception 'FAIL: segunda conversación para la misma pareja';
 exception when unique_violation then raise warning 'PASS: una sola conversación por pareja'; end $$;
-do $$ begin
-  insert into public.characters (user_id, name, appearance, portrait_path) values ('11111111-1111-4111-8111-111111111111', 'Otra', 'Otra descripción larga', 'x');
-  raise exception 'FAIL: segunda pareja para el mismo usuario';
-exception when unique_violation then raise warning 'PASS: una sola pareja por usuario (restricción en base de datos)'; end $$;
+-- Desde 0019 hay varias parejas por usuario: el límite lo aplican las funciones partner_* (ver multi-partner.test.sql).
 
 set role authenticated; set request.jwt.claim.sub = '11111111-1111-4111-8111-111111111111';
 select pg_temp.ok((select count(*) = 1 from public.characters) and (select count(*) = 1 from public.messages), 'el usuario lee su pareja y sus mensajes');

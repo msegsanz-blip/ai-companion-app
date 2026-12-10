@@ -43,8 +43,8 @@ export const FEATURES: Feature[] = [
   },
   {
     icon: "heart",
-    title: "Solo una, toda tu atención",
-    body: "Una única pareja por persona. Sin catálogos ni distracciones: una relación que evoluciona contigo.",
+    title: "Hasta tres parejas, cada una con su historia",
+    body: "Empieza con una y, según tu plan, ten hasta tres. Cada pareja tiene su propia cara, voz, conversación y recuerdos, sin mezclarse.",
   },
   {
     icon: "shield",
@@ -76,7 +76,7 @@ export const PLANS: Plan[] = [
     period: "para empezar",
     tagline: "Conócela sin compromiso.",
     features: [
-      { label: "Tu pareja con retrato y voz", included: true },
+      { label: "1 pareja con retrato y voz", included: true },
       { label: "Chat de prueba", included: true },
       { label: "Tu primera foto en el chat, gratis", included: true },
       { label: "Más fotos: vista previa difuminada que desbloqueas con créditos", included: true },
@@ -91,6 +91,7 @@ export const PLANS: Plan[] = [
     tagline: "Para hablar a diario.",
     highlight: true,
     features: [
+      { label: "Hasta 2 parejas activas", included: true },
       { label: "Chat con uso razonable", included: true },
       { label: "Memoria completa de vuestras conversaciones", included: true },
       { label: "30 fotos al mes", included: true },
@@ -105,6 +106,7 @@ export const PLANS: Plan[] = [
     period: "al mes",
     tagline: "Todo, con más margen.",
     features: [
+      { label: "Hasta 3 parejas activas", included: true },
       { label: "Chat con uso razonable", included: true },
       { label: "Memoria completa de vuestras conversaciones", included: true },
       { label: "60 fotos al mes", included: true },
@@ -141,7 +143,11 @@ export const FAQ = [
   },
   {
     q: "¿Puedo tener más de una pareja?",
-    a: "No: cada persona tiene una única pareja, para que la relación tenga continuidad. Si quieres empezar de nuevo, puedes crear otra en su lugar.",
+    a: "Sí, según tu plan: 1 pareja con la prueba gratuita, hasta 2 con Basic y hasta 3 con Premium. Cada pareja tiene su propio aspecto, voz, conversación, recuerdos y archivos, sin mezclarse. Las fotos, notas de voz, vídeos y créditos del plan son de tu cuenta y se comparten entre todas.",
+  },
+  {
+    q: "¿Qué pasa con mis parejas si cambio a un plan inferior o cancelo?",
+    a: "No se borra ninguna. Siguen activas las que has usado más recientemente, hasta el límite del nuevo plan, y puedes elegir cuáles en «Mis parejas». Las demás quedan bloqueadas: conservan su conversación y sus recuerdos, pero no puedes chatear con ellas hasta que las actives o vuelvas a un plan superior. Cada cuenta puede conservar hasta 3 parejas; para crear otra tendrías que eliminar una.",
   },
   {
     q: "¿Puedo cambiar su voz?",
@@ -157,7 +163,7 @@ export const FAQ = [
   },
   {
     q: "¿Qué pasa con mis datos?",
-    a: "Tus conversaciones se usan para que tu pareja te responda y te recuerde, y se procesan con proveedores de inteligencia artificial. Podrás borrar tu pareja y tus datos desde tu perfil.",
+    a: "Tus conversaciones se usan para que tu pareja te responda y te recuerde, y se procesan con proveedores de inteligencia artificial. Puedes eliminar cada pareja por separado desde «Mis parejas», o tu cuenta y todos tus datos desde tu perfil.",
   },
   {
     q: "¿Cuándo podré contratar un plan?",

@@ -53,7 +53,52 @@ export function errorText(e: unknown, fallback: string): string {
 }
 
 export type AppFeatures = { voiceNotes: boolean; userPhotos: boolean };
-export type CompanionResponse = { mode: StorageMode; state: CompanionState | null; features?: AppFeatures };
+export type PartnerSummary = {
+  id: string;
+  name: string;
+  appearance: string;
+  age?: number;
+  voiceId?: string;
+  portraitUrl: string;
+  active: boolean;
+  lastUsedAt: string;
+  createdAt: string;
+};
+export type PartnersResponse = {
+  mode: "supabase";
+  partners: PartnerSummary[];
+  /** Parejas activas que permite el plan vigente. */
+  planLimit: number;
+  /** Parejas conservadas como máximo por cuenta (activas + bloqueadas). */
+  accountMax: number;
+  canCreate: "allowed" | "account_limit" | "plan_limit";
+};
+export type CompanionResponse = {
+  mode: StorageMode;
+  state: CompanionState | null;
+  features?: AppFeatures;
+  /** Con cuenta: lista de parejas, la elegida y si está bloqueada (sin acceso al chat). */
+  partners?: Omit<PartnersResponse, "mode">;
+  partnerId?: string | null;
+  blocked?: boolean;
+};
+
+/** Última pareja abierta en este navegador (solo una preferencia: el servidor verifica siempre la pareja). */
+const LAST_PARTNER_KEY = "kascai.partner";
+export function rememberPartner(id: string) {
+  try {
+    localStorage.setItem(LAST_PARTNER_KEY, id);
+  } catch {
+    /* sin almacenamiento local */
+  }
+}
+export function lastPartner(): string | null {
+  try {
+    return localStorage.getItem(LAST_PARTNER_KEY);
+  } catch {
+    return null;
+  }
+}
 
 /** Fotos recientes de la pareja que se envían con una petición de vídeo (posibles primeros fotogramas). */
 export const VIDEO_REFERENCE_PHOTOS = 6;

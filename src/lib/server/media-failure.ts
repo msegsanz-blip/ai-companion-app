@@ -89,7 +89,7 @@ export async function mediaFailure(opts: {
   } else if (error instanceof StoreError) {
     status = error.status;
     reason = error.message;
-    code = "storage";
+    code = (error as StoreError & { code?: string }).code ?? "storage";
     if (stage !== "context") stage = "storage";
   } else {
     console.error(error);

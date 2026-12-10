@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { CONFIRM_PHRASE, DeletionError, deleteAccount } from "@/lib/account/deletion";
 import { clearSupabaseSessionCookies } from "@/lib/auth/session-cookies";
 import { paymentsConfig, stripe } from "@/lib/payments/stripe";
-import { badRequest, errorResponse, readJson } from "@/lib/server/http";
+import { badRequest, errorResponse, readJson, sameOrigin } from "@/lib/server/http";
 import { getSession, isSupabaseConfigured } from "@/lib/server/store";
 
 /**
@@ -32,16 +32,5 @@ export async function POST(request: Request) {
   } catch (e) {
     if (e instanceof DeletionError) return badRequest(e.message, e.status, { code: "deletion_failed" });
     return errorResponse(e);
-  }
-}
-
-function sameOrigin(request: Request) {
-  const origin = request.headers.get("origin");
-  if (!origin) return false;
-  try {
-    const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host");
-    return !!host && new URL(origin).host === host;
-  } catch {
-    return false;
   }
 }

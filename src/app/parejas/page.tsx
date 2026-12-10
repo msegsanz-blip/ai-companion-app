@@ -1,0 +1,381 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { KascaiLogo } from "@/components/kascai/brand";
+import { Icon } from "@/components/kascai/icons";
+import { AccountMenu } from "@/components/kascai/account-menu";
+import { btn } from "@/components/kascai/ui";
+import { api, ApiError, errorText, rememberPartner, type PartnerSummary, type PartnersResponse } from "@/lib/client/api";
+import { MAX_APPEARANCE_LENGTH, moderateText } from "@/lib/safety/moderation";
+import { VOICES, voiceSummary } from "@/lib/voice/catalog";
+
+type Data = Omit<PartnersResponse, "mode">;
+
+/**
+ * «Mis parejas»: tarjetas con foto y nombre, estado (activa o bloqueada), chatear, editar, eliminar y crear.
+ * Todo lo decide el servidor (límites del plan, máximo por cuenta, propiedad): la pantalla solo lo muestra.
+ */
+export default function PartnersPage() {
+  const router = useRouter();
+  const [data, setData] = useState<Data | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<string | null>(null);
+  const [choosing, setChoosing] = useState<string[] | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const apply = useCallback((d: PartnersResponse | (Data & { ok?: boolean })) => {
+    setData({ partners: d.partners, planLimit: d.planLimit, accountMax: d.accountMax, canCreate: d.canCreate });
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    api<PartnersResponse | { mode: "local" }>("/api/partners")
+      .then((d) => {
+        if (cancelled) return;
+        if (d.mode === "local") return router.replace("/chat");
+        if (!d.partners.length) return router.replace("/crear");
+        apply(d);
+      })
+      .catch((e) => !cancelled && setError(errorText(e, "No se pudieron cargar tus parejas.")));
+    return () => {
+      cancelled = true;
+    };
+  }, [apply, router]);
+
+  if (!data) {
+    return (
+      <main className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-cream px-8 text-center text-ink">
+        {error ? (
+          <>
+            <p className="text-ink-soft">{error}</p>
+            <button type="button" onClick={() => window.location.reload()} className={`${btn.base} ${btn.ghost} ${btn.size.md}`}>
+              Reintentar
+            </button>
+          </>
+        ) : (
+          <span role="status" aria-label="Cargando" className="h-7 w-7 animate-spin rounded-full border-2 border-brand border-t-transparent" />
+        )}
+      </main>
+    );
+  }
+
+  const activeCount = data.partners.filter((p) => p.active).length;
+  const blockedCount = data.partners.length - activeCount;
+
+  async function saveActive() {
+    if (!choosing?.length) return;
+    setBusy(true);
+    setError(null);
+    try {
+      apply(await api<Data>("/api/partners", { method: "PUT", body: { active: choosing } }));
+      setChoosing(null);
+      setNotice("Listo: ya puedes hablar con las parejas activas.");
+    } catch (e) {
+      setError(errorText(e, "No se pudieron guardar las parejas activas."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="min-h-dvh bg-cream text-ink">
+      <header className="border-b border-line/70 bg-cream/85 backdrop-blur-xl">
+        <div className="mx-auto flex h-16 max-w-5xl items-center justify-between px-5">
+          <KascaiLogo />
+          <AccountMenu />
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-5xl px-5 pb-16 pt-10">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h1 className="font-display text-3xl font-bold tracking-tight">Mis parejas</h1>
+            <p className="mt-2 text-ink-soft">
+              {activeCount} de {data.planLimit} {data.planLimit === 1 ? "pareja activa" : "parejas activas"} con tu plan
+              {blockedCount > 0 ? ` · ${blockedCount} bloqueada${blockedCount > 1 ? "s" : ""}` : ""} · máximo {data.accountMax} por cuenta.
+            </p>
+          </div>
+          {data.canCreate === "allowed" ? (
+            <Link href="/crear" className={`${btn.base} ${btn.brand} ${btn.size.md}`}>
+              <Icon name="plus" className="h-4 w-4" /> Crear pareja
+            </Link>
+          ) : null}
+        </div>
+
+        {data.canCreate !== "allowed" && (
+          <p className="mt-5 rounded-2xl border border-line bg-paper px-4 py-3 text-sm text-ink-soft">
+            {data.canCreate === "account_limit" ? (
+              <>Ya tienes {data.accountMax} parejas, el máximo por cuenta (contando las bloqueadas). Para crear otra, elimina una de ellas.</>
+            ) : (
+              <>
+                Tu plan permite {data.planLimit === 1 ? "1 pareja activa" : `${data.planLimit} parejas activas`}. Con Basic puedes tener 2 y con Premium, 3.{" "}
+                <Link href="/planes" className="font-semibold text-brand-deep underline underline-offset-2">
+                  Ver planes
+                </Link>
+              </>
+            )}
+          </p>
+        )}
+
+        {blockedCount > 0 && !choosing && (
+          <div className="mt-5 rounded-2xl border border-gold/50 bg-gold/10 px-4 py-3 text-sm">
+            <p>
+              Tu plan actual permite {data.planLimit === 1 ? "1 pareja activa" : `${data.planLimit} parejas activas`}. Las bloqueadas conservan su
+              conversación, recuerdos y archivos, pero no puedes chatear con ellas ni generar contenido hasta que las actives o cambies de plan.
+            </p>
+            <div className="mt-3 flex flex-wrap gap-3">
+              <button
+                type="button"
+                onClick={() => setChoosing(data.partners.filter((p) => p.active).map((p) => p.id))}
+                className={`${btn.base} ${btn.ghost} ${btn.size.md}`}
+              >
+                Elegir parejas activas
+              </button>
+              <Link href="/planes" className={`${btn.base} ${btn.ghost} ${btn.size.md}`}>
+                Ver planes
+              </Link>
+            </div>
+          </div>
+        )}
+
+        {choosing && (
+          <fieldset className="mt-5 rounded-2xl border border-line bg-paper p-4">
+            <legend className="px-1 text-sm font-semibold">
+              Elige hasta {data.planLimit} {data.planLimit === 1 ? "pareja activa" : "parejas activas"}
+            </legend>
+            <div className="mt-2 space-y-2">
+              {data.partners.map((p) => {
+                const checked = choosing.includes(p.id);
+                const full = !checked && choosing.length >= data.planLimit;
+                return (
+                  <label key={p.id} className={`flex items-center gap-3 rounded-xl px-2 py-2 ${full ? "opacity-50" : "hover:bg-cream-2"}`}>
+                    <input
+                      type={data.planLimit === 1 ? "radio" : "checkbox"}
+                      name="active-partners"
+                      checked={checked}
+                      disabled={full}
+                      onChange={() =>
+                        setChoosing((list) =>
+                          data.planLimit === 1 ? [p.id] : list!.includes(p.id) ? list!.filter((x) => x !== p.id) : [...list!, p.id],
+                        )
+                      }
+                      className="h-4 w-4 accent-[var(--color-brand,#c2410c)]"
+                    />
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={p.portraitUrl} alt="" className="h-9 w-9 rounded-full object-cover" />
+                    <span className="font-semibold">{p.name}</span>
+                  </label>
+                );
+              })}
+            </div>
+            <div className="mt-4 flex gap-3">
+              <button type="button" disabled={busy || !choosing.length} onClick={() => void saveActive()} className={`${btn.base} ${btn.brand} ${btn.size.md}`}>
+                {busy ? "Guardando…" : "Guardar"}
+              </button>
+              <button type="button" onClick={() => setChoosing(null)} className={`${btn.base} ${btn.ghost} ${btn.size.md}`}>
+                Cancelar
+              </button>
+            </div>
+          </fieldset>
+        )}
+
+        {notice && (
+          <p role="status" className="mt-5 rounded-2xl border border-line bg-paper px-4 py-3 text-sm">
+            {notice}
+          </p>
+        )}
+        {error && (
+          <p role="alert" className="mt-5 rounded-2xl border border-brand/30 bg-brand-soft px-4 py-3 text-sm text-brand-deep">
+            {error}
+          </p>
+        )}
+
+        <ul className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          {data.partners.map((p) => (
+            <li key={p.id} className="overflow-hidden rounded-[1.75rem] border border-line bg-paper shadow-soft">
+              <div className="relative aspect-[4/5] bg-cream-2">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={p.portraitUrl} alt={`Retrato de ${p.name}`} className={`h-full w-full object-cover ${p.active ? "" : "opacity-60 grayscale"}`} />
+                <span
+                  className={`absolute left-3 top-3 rounded-full px-3 py-1 text-xs font-semibold ${p.active ? "bg-emerald-600 text-paper" : "bg-ink/80 text-paper"}`}
+                >
+                  {p.active ? "Activa" : "Bloqueada"}
+                </span>
+              </div>
+              <div className="p-5">
+                <p className="font-display text-xl font-bold">
+                  {p.name}
+                  {p.age ? <span className="font-normal text-ink-soft"> · {p.age} años</span> : null}
+                </p>
+                <div className="mt-4 flex flex-wrap gap-2">
+                  {p.active ? (
+                    <Link
+                      href={`/chat?p=${p.id}`}
+                      onClick={() => rememberPartner(p.id)}
+                      className={`${btn.base} ${btn.brand} ${btn.size.md}`}
+                    >
+                      Chatear
+                    </Link>
+                  ) : (
+                    <span className="inline-flex h-11 items-center text-sm text-ink-soft">Sin acceso al chat</span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDeleting(null);
+                      setEditing(editing === p.id ? null : p.id);
+                    }}
+                    aria-expanded={editing === p.id}
+                    className={`${btn.base} ${btn.ghost} ${btn.size.md}`}
+                  >
+                    Editar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditing(null);
+                      setDeleting(deleting === p.id ? null : p.id);
+                    }}
+                    aria-expanded={deleting === p.id}
+                    className={`${btn.base} ${btn.ghost} ${btn.size.md}`}
+                  >
+                    Eliminar
+                  </button>
+                </div>
+                {editing === p.id && (
+                  <EditPartner
+                    partner={p}
+                    onDone={(d) => {
+                      apply(d);
+                      setEditing(null);
+                      setNotice(`Se han guardado los cambios de ${d.partners.find((x) => x.id === p.id)?.name ?? p.name}.`);
+                    }}
+                  />
+                )}
+                {deleting === p.id && (
+                  <DeletePartner
+                    partner={p}
+                    onDone={(d) => {
+                      setDeleting(null);
+                      if (!d.partners.length) return router.replace("/crear");
+                      apply(d);
+                      setNotice(`${p.name} se ha eliminado con su conversación y sus archivos. Tus otras parejas no se han tocado.`);
+                    }}
+                  />
+                )}
+              </div>
+            </li>
+          ))}
+        </ul>
+      </main>
+    </div>
+  );
+}
+
+function EditPartner({ partner, onDone }: { partner: PartnerSummary; onDone: (d: Data) => void }) {
+  const [name, setName] = useState(partner.name);
+  const [appearance, setAppearance] = useState(partner.appearance);
+  const [voiceId, setVoiceId] = useState(partner.voiceId ?? "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function save() {
+    const mod = moderateText(`${name} ${appearance}`, { media: true });
+    if (!mod.allowed) return setError(mod.reason);
+    setBusy(true);
+    setError(null);
+    try {
+      const body: Record<string, string> = {};
+      if (name.trim() !== partner.name) body.name = name.trim();
+      if (appearance.trim() !== partner.appearance) body.appearance = appearance.trim();
+      if (voiceId && voiceId !== partner.voiceId) body.voiceId = voiceId;
+      onDone(await api<Data>(`/api/partners/${partner.id}`, { method: "PATCH", body }));
+    } catch (e) {
+      setError(errorText(e, "No se pudieron guardar los cambios."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="mt-4 space-y-3 border-t border-line/70 pt-4 text-sm">
+      <label className="block">
+        <span className="mb-1 block font-semibold">Nombre</span>
+        <input value={name} maxLength={40} onChange={(e) => setName(e.target.value)} className="h-11 w-full rounded-xl border border-line bg-cream px-3 outline-none focus:border-brand" />
+      </label>
+      <label className="block">
+        <span className="mb-1 block font-semibold">Descripción física</span>
+        <textarea
+          value={appearance}
+          maxLength={MAX_APPEARANCE_LENGTH}
+          rows={4}
+          onChange={(e) => setAppearance(e.target.value)}
+          className="w-full resize-none rounded-xl border border-line bg-cream px-3 py-2 outline-none focus:border-brand"
+        />
+        <span className="mt-1 block text-xs text-ink-soft">El retrato no cambia: se usa como referencia de su cara en fotos y vídeos.</span>
+      </label>
+      <label className="block">
+        <span className="mb-1 block font-semibold">Voz</span>
+        <select value={voiceId} onChange={(e) => setVoiceId(e.target.value)} className="h-11 w-full rounded-xl border border-line bg-cream px-3 outline-none focus:border-brand">
+          {VOICES.map((v) => (
+            <option key={v.id} value={v.id}>
+              {voiceSummary(v)}
+            </option>
+          ))}
+        </select>
+      </label>
+      {error && (
+        <p role="alert" className="text-brand-deep">
+          {error}
+        </p>
+      )}
+      <button type="button" disabled={busy || !name.trim() || appearance.trim().length < 10} onClick={() => void save()} className={`${btn.base} ${btn.primary} ${btn.size.md}`}>
+        {busy ? "Guardando…" : "Guardar cambios"}
+      </button>
+    </div>
+  );
+}
+
+function DeletePartner({ partner, onDone }: { partner: PartnerSummary; onDone: (d: Data) => void }) {
+  const [typed, setTyped] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const ok = typed.trim() === partner.name.trim() && !busy;
+
+  async function remove() {
+    if (!ok) return;
+    setBusy(true);
+    setError(null);
+    try {
+      onDone(await api<Data>(`/api/partners/${partner.id}`, { method: "DELETE", body: { confirm: typed.trim() } }));
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "No se pudo eliminar la pareja.");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="mt-4 space-y-3 border-t border-line/70 pt-4 text-sm">
+      <p>
+        Se borrarán definitivamente {partner.name}, vuestra conversación, sus recuerdos, fotos, vídeos y notas de voz. Tus otras parejas, tu plan y
+        tus créditos no cambian. No se puede deshacer.
+      </p>
+      <label className="block">
+        <span className="mb-1 block font-semibold">Para confirmar, escribe «{partner.name}»</span>
+        <input value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" className="h-11 w-full rounded-xl border border-line bg-cream px-3 outline-none focus:border-brand" />
+      </label>
+      {error && (
+        <p role="alert" className="text-brand-deep">
+          {error}
+        </p>
+      )}
+      <button type="button" disabled={!ok} onClick={() => void remove()} className={`${btn.base} ${btn.brand} ${btn.size.md}`}>
+        {busy ? "Eliminando…" : `Eliminar a ${partner.name}`}
+      </button>
+    </div>
+  );
+}

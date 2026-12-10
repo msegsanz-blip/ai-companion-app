@@ -180,7 +180,7 @@ export async function POST(request: Request) {
       if (hold?.locked) {
         // Foto de prueba bloqueada: original protegido + vista previa difuminada generada aquí.
         const preview = await makeLockedPreview(bytes);
-        const mediaItemId = await saveLockedPhoto(ctx.session, { original: { bytes, mime: image.mime }, preview });
+        const mediaItemId = await saveLockedPhoto(ctx.session, ctx.character.id, { original: { bytes, mime: image.mime }, preview });
         messages = await insertMessages(ctx.session, ctx.conversation.id, [...(userMsg ? [userMsg] : []), { ...photoMsg, mediaItemId }]);
         await capture(ctx.session, hold.hold_id!, { mediaId: mediaItemId, messageId: photoMsg.id });
       } else {

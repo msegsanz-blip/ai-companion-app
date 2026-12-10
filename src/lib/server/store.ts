@@ -51,7 +51,18 @@ function fail(context: string, error: { message: string } | null): never {
   throw new StoreError(`Error de base de datos (${context}): ${error?.message ?? "desconocido"}`);
 }
 
-type CharacterRow = { id: string; name: string; appearance: string; age: number | null; portrait_path: string; voice_id: string | null; created_at: string };
+type CharacterRow = {
+  id: string;
+  name: string;
+  appearance: string;
+  age: number | null;
+  portrait_path: string;
+  voice_id: string | null;
+  created_at: string;
+  active?: boolean;
+  last_used_at?: string;
+};
+const CHARACTER_COLUMNS = "id, name, appearance, age, portrait_path, voice_id, created_at, active, last_used_at";
 type MessageRow = {
   id: string;
   role: ChatMessage["role"];
@@ -104,13 +115,17 @@ const MESSAGE_COLUMNS = "id, role, kind, content, media_path, status, job, scene
 
 export type Conversation = { id: string; character: CharacterRow; memory: string[] };
 
-export async function getConversation({ supabase, userId }: Session): Promise<Conversation | null> {
+/**
+ * Conversación de UNA pareja concreta del usuario. Nunca «la más reciente»: siempre se indica la pareja, y la
+ * consulta filtra por usuario y pareja (además de RLS). El estado activo se comprueba aparte (partnerAccess).
+ */
+export async function getConversation({ supabase, userId }: Session, characterId: string): Promise<Conversation | null> {
+  if (!isUuid(characterId)) return null;
   const { data, error } = await supabase
     .from("conversations")
-    .select("id, memory, character:characters(id, name, appearance, age, portrait_path, voice_id, created_at)")
+    .select(`id, memory, character:characters(${CHARACTER_COLUMNS})`)
     .eq("user_id", userId)
-    .order("created_at", { ascending: false })
-    .limit(1)
+    .eq("character_id", characterId)
     .maybeSingle();
   if (error) fail("conversación", error);
   if (!data) return null;
@@ -129,8 +144,8 @@ export async function getMessages(session: Session, conversationId: string, limi
   return withLockState(session, (data as MessageRow[]).reverse().map(toMessage));
 }
 
-export async function getCompanion(session: Session): Promise<CompanionState | null> {
-  const conv = await getConversation(session);
+export async function getCompanion(session: Session, characterId: string): Promise<CompanionState | null> {
+  const conv = await getConversation(session, characterId);
   if (!conv) return null;
   const [messages, audio] = await Promise.all([getMessages(session, conv.id), listMessageAudio(session, conv.character.id)]);
   for (const m of messages) if (audio.has(m.id)) m.audioUrl = mediaUrl(messageAudioPath(session, conv.character.id, m.id));
@@ -187,10 +202,9 @@ export async function createCharacter(
   session: Session,
   input: { name: string; appearance: string; age: number; voiceId: string; portrait: { bytes: Uint8Array; mime: string } },
 ): Promise<CompanionState> {
-  // Una sola pareja por usuario: no se sustituye automáticamente. Para crear otra hay que eliminarla antes
-  // (con confirmación). La base de datos lo garantiza además con un índice único.
-  const { data: current } = await session.supabase.from("characters").select("id").eq("user_id", session.userId).limit(1);
-  if (current && current.length > 0) throw new StoreError("Ya tienes una pareja. Elimínala antes de crear otra.", 409);
+  // Comprobación previa (sin subir nada si no hay hueco). La definitiva es atómica en partner_create.
+  const before = await rpcText(session, "partner_can_create", {});
+  if (before !== "allowed") throw partnerLimitError(before);
 
   const characterId = crypto.randomUUID();
   const path = await uploadMedia(
@@ -200,19 +214,209 @@ export async function createCharacter(
     input.portrait.mime,
   );
 
-  const { data: character, error } = await session.db
-    .from("characters")
-    .insert({ id: characterId, user_id: session.userId, name: input.name, appearance: input.appearance, age: input.age, portrait_path: path, voice_id: input.voiceId })
-    .select("id, name, appearance, age, portrait_path, voice_id, created_at")
-    .single();
-  if (error) fail("crear personaje", error);
-
-  const { error: convError } = await session.db
-    .from("conversations")
-    .insert({ user_id: session.userId, character_id: characterId });
-  if (convError) fail("crear conversación", convError);
-
+  let outcome: string;
+  try {
+    outcome = await rpcText(session, "partner_create", {
+      p_id: characterId,
+      p_name: input.name,
+      p_appearance: input.appearance,
+      p_age: input.age,
+      p_portrait_path: path,
+      p_voice_id: input.voiceId,
+    });
+  } catch (e) {
+    await session.db.storage.from(MEDIA_BUCKET).remove([path]).catch(() => undefined);
+    throw e;
+  }
+  if (outcome !== "created") {
+    // Otra petición simultánea ocupó el hueco: no queda ningún archivo huérfano.
+    await session.db.storage.from(MEDIA_BUCKET).remove([path]).catch(() => undefined);
+    throw partnerLimitError(outcome);
+  }
+  const { data: character, error } = await session.supabase.from("characters").select(CHARACTER_COLUMNS).eq("id", characterId).single();
+  if (error) fail("leer personaje", error);
   return { character: toCharacter(character as CharacterRow), messages: [], memory: [] };
+}
+
+/* ------------------------------------------------------------------------------ Varias parejas */
+
+export const isUuid = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+
+async function rpcText(session: Session, fn: string, args: Record<string, unknown>): Promise<string> {
+  const { data, error } = await session.db.rpc(fn, { p_user: session.userId, ...args });
+  if (error) {
+    console.info(JSON.stringify({ event: "partners", fn, outcome: "error", code: error.code }));
+    throw new StoreError("No se pudo comprobar tus parejas. Inténtalo de nuevo.", 503);
+  }
+  return data as string;
+}
+
+export class PartnerError extends StoreError {
+  code: string;
+  constructor(message: string, status: number, code: string) {
+    super(message, status);
+    this.code = code;
+  }
+}
+
+export function partnerLimitError(outcome: string): PartnerError {
+  if (outcome === "account_limit") {
+    return new PartnerError("Ya tienes 3 parejas, el máximo por cuenta (contando las bloqueadas). Para crear otra, elimina una de ellas.", 409, "account_limit");
+  }
+  return new PartnerError("Tu plan no permite más parejas activas. Cambia de plan para crear otra.", 409, "plan_limit");
+}
+
+export type PartnerSummary = {
+  id: string;
+  name: string;
+  appearance: string;
+  age?: number;
+  voiceId?: string;
+  portraitUrl: string;
+  active: boolean;
+  lastUsedAt: string;
+  createdAt: string;
+};
+export type PartnersState = {
+  partners: PartnerSummary[];
+  /** Parejas activas que permite el plan vigente. */
+  planLimit: number;
+  /** Parejas conservadas como máximo por cuenta (activas + bloqueadas). */
+  accountMax: number;
+  canCreate: "allowed" | "account_limit" | "plan_limit";
+};
+
+/** Parejas del usuario, ya ajustadas al plan vigente (la base de datos bloquea o recupera según el límite). */
+export async function listPartners(session: Session): Promise<PartnersState> {
+  const { data: st, error: stError } = await session.db.rpc("partners_state", { p_user: session.userId });
+  if (stError) fail("estado de parejas", stError);
+  const s = (Array.isArray(st) ? st[0] : st) as { plan_limit: number; account_max: number; held: number; active_count: number };
+  const { data, error } = await session.supabase
+    .from("characters")
+    .select(CHARACTER_COLUMNS)
+    .eq("user_id", session.userId)
+    .order("active", { ascending: false })
+    .order("last_used_at", { ascending: false });
+  if (error) fail("parejas", error);
+  const partners = (data as CharacterRow[]).map((r) => ({
+    id: r.id,
+    name: r.name,
+    appearance: r.appearance,
+    age: r.age ?? undefined,
+    voiceId: r.voice_id ?? undefined,
+    portraitUrl: mediaUrl(r.portrait_path),
+    active: r.active !== false,
+    lastUsedAt: r.last_used_at ?? r.created_at,
+    createdAt: r.created_at,
+  }));
+  const canCreate = s.held >= s.account_max ? "account_limit" : s.active_count >= s.plan_limit ? "plan_limit" : "allowed";
+  return { partners, planLimit: s.plan_limit, accountMax: s.account_max, canCreate };
+}
+
+/**
+ * Comprueba en la base de datos que la pareja es del usuario y está ACTIVA. Se llama antes de moderar, reservar
+ * créditos o llamar a cualquier proveedor. touch: la marca como usada.
+ */
+export async function assertPartnerActive(session: Session, characterId: unknown, touch = false): Promise<string> {
+  if (!isUuid(characterId)) throw new PartnerError("Elige con qué pareja quieres hablar.", 400, "partner_required");
+  const outcome = await rpcText(session, "partner_access", { p_character: characterId, p_touch: touch });
+  if (outcome === "not_found") throw new PartnerError("Pareja no encontrada.", 404, "partner_not_found");
+  if (outcome !== "active") {
+    throw new PartnerError("Esta pareja está bloqueada porque tu plan actual permite menos parejas activas. Cambia de plan o elige qué parejas quieres mantener activas en «Mis parejas».", 403, "partner_inactive");
+  }
+  return characterId;
+}
+
+export async function setActivePartners(session: Session, ids: string[]) {
+  return rpcText(session, "partners_set_active", { p_ids: ids });
+}
+
+export async function updatePartner(session: Session, characterId: string, patch: { name?: string; appearance?: string; voiceId?: string }) {
+  return rpcText(session, "partner_update", {
+    p_character: characterId,
+    p_name: patch.name ?? null,
+    p_appearance: patch.appearance ?? null,
+    p_voice_id: patch.voiceId ?? null,
+  });
+}
+
+/** Rutas de archivo bajo `prefix` (recorre subcarpetas). */
+async function listFiles(session: Session, bucket: string, prefix: string): Promise<string[]> {
+  const out: string[] = [];
+  const pending = [prefix];
+  while (pending.length) {
+    const dir = pending.pop()!;
+    for (let offset = 0; ; offset += 1000) {
+      const { data, error } = await session.db.storage.from(bucket).list(dir, { limit: 1000, offset });
+      if (error) throw new StoreError(`No se pudieron listar los archivos: ${error.message}`);
+      for (const entry of data ?? []) {
+        const path = `${dir}/${entry.name}`;
+        if (entry.id === null) pending.push(path);
+        else out.push(path);
+      }
+      if (!data || data.length < 1000) break;
+    }
+  }
+  return out;
+}
+
+async function removeFiles(session: Session, bucket: string, paths: string[]) {
+  for (let i = 0; i < paths.length; i += 100) {
+    const { error } = await session.db.storage.from(bucket).remove(paths.slice(i, i + 100));
+    if (error) throw new StoreError(`No se pudieron borrar los archivos de la pareja: ${error.message}`);
+  }
+}
+
+/**
+ * Elimina UNA pareja: primero sus archivos (retrato, fotos, vídeos, audios, originales bloqueados y vistas previas),
+ * después la pareja con su conversación, mensajes, memoria y multimedia (en cascada). Si falla a mitad, se puede
+ * repetir: lo que queda se vuelve a encontrar. Las demás parejas y la cuenta no se tocan.
+ */
+export async function deletePartner(session: Session, characterId: string) {
+  if (!isUuid(characterId)) throw new PartnerError("Pareja no encontrada.", 404, "partner_not_found");
+  const { data: own } = await session.supabase.from("characters").select("id").eq("id", characterId).eq("user_id", session.userId).maybeSingle();
+  if (!own) throw new PartnerError("Pareja no encontrada.", 404, "partner_not_found");
+
+  const { data: items, error: itemsError } = await session.db
+    .from("media_items")
+    .select("original_path, original_bucket, preview_path")
+    .eq("user_id", session.userId)
+    .eq("character_id", characterId);
+  if (itemsError) fail("multimedia de la pareja", itemsError);
+  const own_ = (p: string | null): p is string => Boolean(p) && p!.startsWith(`${session.userId}/`);
+  const byBucket = new Map<string, string[]>();
+  for (const it of (items ?? []) as { original_path: string; original_bucket: string | null; preview_path: string | null }[]) {
+    const bucket = it.original_bucket ?? MEDIA_BUCKET;
+    if (own_(it.original_path)) byBucket.set(bucket, [...(byBucket.get(bucket) ?? []), it.original_path]);
+    if (own_(it.preview_path)) byBucket.set(MEDIA_BUCKET, [...(byBucket.get(MEDIA_BUCKET) ?? []), it.preview_path]);
+  }
+  const folder = await listFiles(session, MEDIA_BUCKET, `${session.userId}/${characterId}`);
+  byBucket.set(MEDIA_BUCKET, [...(byBucket.get(MEDIA_BUCKET) ?? []), ...folder]);
+  let files = 0;
+  for (const [bucket, paths] of byBucket) {
+    await removeFiles(session, bucket, [...new Set(paths)]);
+    files += paths.length;
+  }
+
+  const outcome = await rpcText(session, "partner_delete", { p_character: characterId });
+  if (outcome !== "deleted") throw new PartnerError("Pareja no encontrada.", 404, "partner_not_found");
+  console.info(JSON.stringify({ event: "partners", op: "delete", outcome: "deleted", files }));
+}
+
+/** Conversación (y pareja) a la que pertenece un mensaje del usuario: para terminar un vídeo de la pareja correcta. */
+export async function conversationForMessage(session: Session, messageId: string): Promise<Conversation | null> {
+  if (!isUuid(messageId)) return null;
+  const { data } = await session.supabase.from("messages").select("conversation_id").eq("id", messageId).maybeSingle();
+  if (!data) return null;
+  const { data: conv } = await session.supabase
+    .from("conversations")
+    .select(`id, memory, character:characters(${CHARACTER_COLUMNS})`)
+    .eq("id", (data as { conversation_id: string }).conversation_id)
+    .eq("user_id", session.userId)
+    .maybeSingle();
+  if (!conv) return null;
+  const character = (Array.isArray(conv.character) ? conv.character[0] : conv.character) as CharacterRow;
+  return { id: conv.id, character, memory: (conv.memory as string[]) ?? [] };
 }
 
 export async function saveMediaForCharacter(session: Session, characterId: string, bytes: Uint8Array, mime: string) {
@@ -326,20 +530,6 @@ export async function readPortrait(session: Session, conv: Conversation) {
   return { bytes: new Uint8Array(await blob.arrayBuffer()), mime: blob.type || "image/webp" };
 }
 
-/** Borra personajes (y en cascada conversaciones y mensajes) y sus archivos. */
-export async function deleteAll(session: Session) {
-  const { data: chars } = await session.supabase.from("characters").select("id").eq("user_id", session.userId);
-  for (const c of chars ?? []) {
-    const prefix = `${session.userId}/${c.id}`;
-    const { data: files } = await session.supabase.storage.from(MEDIA_BUCKET).list(prefix, { limit: 1000 });
-    if (files?.length) {
-      await session.supabase.storage.from(MEDIA_BUCKET).remove(files.map((f) => `${prefix}/${f.name}`));
-    }
-  }
-  const { error } = await session.db.from("characters").delete().eq("user_id", session.userId);
-  if (error) fail("borrar personaje", error);
-}
-
 /**
  * Guarda una foto bloqueada: original en el bucket privado `locked` (sin acceso para el usuario) y vista previa
  * difuminada en su carpeta de `media`. Nombres aleatorios e independientes: la ruta de la vista previa no revela la
@@ -347,6 +537,7 @@ export async function deleteAll(session: Session) {
  */
 export async function saveLockedPhoto(
   session: Session,
+  characterId: string,
   input: { original: { bytes: Uint8Array; mime: string }; preview: { bytes: Uint8Array; mime: string } },
 ): Promise<string> {
   const originalPath = `${session.userId}/${crypto.randomUUID()}.${extFor(input.original.mime)}`;
@@ -356,7 +547,7 @@ export async function saveLockedPhoto(
   await uploadMedia(session, previewPath, input.preview.bytes, input.preview.mime);
   const { data, error } = await session.db
     .from("media_items")
-    .insert({ user_id: session.userId, kind: "photo", original_path: originalPath, original_bucket: "locked", preview_path: previewPath, locked: true })
+    .insert({ user_id: session.userId, character_id: characterId, kind: "photo", original_path: originalPath, original_bucket: "locked", preview_path: previewPath, locked: true })
     .select("id")
     .single();
   if (error || !data) fail("guardar foto bloqueada", error);
