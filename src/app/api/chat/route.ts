@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { chatCompletion, transcribeAudio, type ChatMessageInput } from "@/lib/venice/client";
-import { VeniceError, veniceModels, voiceProvider } from "@/lib/venice/config";
+import { VeniceError, veniceModels, voiceLimits, voiceProvider } from "@/lib/venice/config";
 import { AgeCheckError, assertImageShowsAdult, moderateContent } from "@/lib/safety/ai-moderation";
 import { looksLikeModelRefusal } from "@/lib/safety/refusal";
 import { categoryDecline, refusalRetryInstruction, softDecline } from "@/lib/safety/chat-refusal";
@@ -25,9 +25,10 @@ import { logMedia } from "@/lib/server/media-failure";
 import { logModeration, moderationContext, resolveChatContext, type LocalPayload } from "@/lib/server/context";
 import { badRequest, decodeAudioDataUrl, decodeImageDataUrl, errorResponse, readJson } from "@/lib/server/http";
 import { assertWithinLimit, recordUsage } from "@/lib/server/usage";
-import { logVoice, SPOKEN_REPLY_FAILED, SPOKEN_REPLY_RULE, synthesizeReply, type SpokenReply } from "@/lib/voice/server";
+import { logVoice, SPOKEN_REPLY_MAX_TOKENS, SPOKEN_REPLY_RULE, synthesizeReply, type SpokenReply } from "@/lib/voice/server";
+import { cleanTranscript, toSpokenText, voiceFailureNotice } from "@/lib/voice/text";
 import { wantsSpokenReply } from "@/lib/voice/intent";
-import { insertMessages, messageAudioPath, replayMessage, saveMediaForCharacter, saveMemory, uploadMedia, type Session } from "@/lib/server/store";
+import { insertMessages, listMessageAudio, messageAudioPath, replayMessage, saveMediaForCharacter, saveMemory, uploadMedia, type Session } from "@/lib/server/store";
 import { chatMessage, chatRefund } from "@/lib/server/billing";
 import type { ChatMessage, ModerationResult } from "@/lib/types";
 
@@ -58,19 +59,28 @@ export async function POST(request: Request) {
     // sin volver a generar ni a contarlo en la prueba gratuita o en el uso diario.
     if (ctx.mode === "supabase" && ctx.session && ctx.conversation && isUuid(body?.message?.id)) {
       const replay = await replayMessage(ctx.session, ctx.conversation.id, body!.message!.id!);
-      if (replay) return NextResponse.json({ messages: replay, replay: true });
+      if (replay) {
+        // La respuesta hablada se devuelve con su audio (ya generado): nunca se vuelve a sintetizar.
+        const voiced = replay.some((m) => m.role === "assistant") ? await listMessageAudio(ctx.session, ctx.character.id) : new Set<string>();
+        const messages = replay.map((m) => (voiced.has(m.id) ? { ...m, audioUrl: `/api/media/${messageAudioPath(ctx.session!, ctx.character.id, m.id)}` } : m));
+        return NextResponse.json({ messages, replay: true });
+      }
     }
 
     if (audio) {
       await assertWithinLimit("voice_asr");
       const started = Date.now();
+      let heard: string;
       try {
-        text = await transcribeAudio(audio);
+        heard = await transcribeAudio(audio);
       } catch (e) {
         logVoice({ ref, op: "asr", outcome: "failed", code: e instanceof VeniceError ? e.code : "internal", bytes: audio.bytes.length, ms: Date.now() - started });
         throw e;
       }
-      logVoice({ ref, op: "asr", outcome: text ? "ok" : "empty", bytes: audio.bytes.length, chars: text.length, ms: Date.now() - started });
+      // Whisper inventa fórmulas («Gracias. Gracias.») sobre el silencio final: se quitan antes de usar el texto.
+      const cleaned = cleanTranscript(heard);
+      text = cleaned.text;
+      logVoice({ ref, op: "asr", outcome: text ? "ok" : "empty", bytes: audio.bytes.length, chars: text.length, ...(cleaned.removed ? { cleaned: heard.length - text.length } : {}), ms: Date.now() - started });
       recordUsage({ ref, feature: "voice_asr", units: audio.bytes.length, unit: "bytes" });
       if (!text) return badRequest("No se ha entendido la nota de voz. Prueba a grabarla de nuevo, más cerca del micrófono.", 422);
       if (text.length > MAX_MESSAGE_LENGTH) return badRequest("La nota de voz es demasiado larga. Prueba con una más breve.", 422);
@@ -181,7 +191,7 @@ export async function POST(request: Request) {
       };
     }
     if (speak) modelMessages.push({ role: "system", content: SPOKEN_REPLY_RULE });
-    let raw = await chatCompletion({ messages: modelMessages });
+    let raw = await chatCompletion({ messages: modelMessages, ...(speak ? { maxTokens: SPOKEN_REPLY_MAX_TOKENS } : {}) });
 
     // Guarda: el modelo nunca puede "enviar" una foto o vídeo con texto ([Foto], *envía…*).
     if (simulatesMediaSend(raw)) {
@@ -237,49 +247,67 @@ export async function POST(request: Request) {
       createdAt: new Date(now + 1).toISOString(),
     };
 
-    // Memoria a largo plazo: se actualiza cada MEMORY_EVERY mensajes del usuario.
-    let memory: string[] | undefined;
+    // Respuesta hablada: el texto que se convierte en voz es el mismo que se guarda como transcripción (sin acotaciones,
+    // emojis ni formato y sin pasar del límite del TTS). También la frase de la moderación se dice en voz.
+    if (speak) reply.content = toSpokenText(reply.content, voiceLimits.ttsMaxChars);
+
+    // Memoria (cada MEMORY_EVERY mensajes del usuario) y audio, en paralelo. El audio: una sola llamada, sin reintentos.
     const userCount = history.filter((m) => m.role === "user").length;
-    if (userCount % MEMORY_EVERY === 0) {
-      memory = await updateMemory(ctx.memory, [...history, reply]);
-    }
+    const [memory, synthesized] = await Promise.all([
+      userCount % MEMORY_EVERY === 0 ? updateMemory(ctx.memory, [...history, reply]) : Promise.resolve(undefined),
+      speak ? synthesizeReply({ ref, text: reply.content, character: ctx.character }) : Promise.resolve(null),
+    ]);
+    let spoken: SpokenReply | null = synthesized;
 
-    // Audio de la respuesta: una sola llamada, con el texto exacto que se muestra. Si se rechaza,
-    // queda la respuesta escrita y un aviso discreto (sin reintentos ni otro proveedor).
-    let spoken: SpokenReply | null = null;
-    if (speak) {
-      spoken = out.allowed
-        ? await synthesizeReply({ ref, text: reply.content, character: ctx.character })
-        : { ok: false, reason: SPOKEN_REPLY_FAILED, code: "blocked_local" };
-    }
-
-    let messages: ChatMessage[] = [userMsg, reply];
     let audioUrl: string | undefined;
-    if (ctx.mode === "supabase" && ctx.session && ctx.conversation) {
-      messages = await insertMessages(ctx.session, ctx.conversation.id, [{ ...userMsg, mediaPath: await userMediaPath() }, reply]);
-      if (memory) await saveMemory(ctx.session, ctx.conversation.id, memory);
-      if (spoken?.ok) {
-        const path = messageAudioPath(ctx.session, ctx.character.id, reply.id);
-        try {
-          await uploadMedia(ctx.session, path, spoken.bytes, spoken.mime);
-          audioUrl = `/api/media/${path}`;
-          messages = messages.map((m) => (m.id === reply.id ? { ...m, audioUrl } : m));
-        } catch {
-          logVoice({ ref, op: "tts", outcome: "storage_failed" });
-          spoken = { ok: false, reason: SPOKEN_REPLY_FAILED, code: "storage" };
-        }
+    if (spoken?.ok && ctx.mode === "supabase" && ctx.session && ctx.conversation) {
+      // El audio se guarda ANTES que el mensaje: una respuesta hablada nunca queda guardada solo como texto.
+      const path = messageAudioPath(ctx.session, ctx.character.id, reply.id);
+      try {
+        await uploadMedia(ctx.session, path, spoken.bytes, spoken.mime);
+        audioUrl = `/api/media/${path}`;
+      } catch {
+        logVoice({ ref, op: "tts", outcome: "storage_failed" });
+        spoken = { ok: false, code: "storage" };
       }
     }
-    if (photo && ctx.mode === "local") messages = [{ ...userMsg, mediaUrl: photo.dataUrl }, reply];
 
-    const audioResult = spoken && {
-      messageId: reply.id,
-      ...(spoken.ok
-        ? // Modo local: el audio viaja en la respuesta y el navegador lo guarda en IndexedDB.
-          { status: "ok" as const, url: audioUrl, ...(audioUrl ? {} : { mime: spoken.mime, base64: Buffer.from(spoken.bytes).toString("base64") }) }
-        : { status: "failed" as const, reason: spoken.reason }),
-    };
-    return NextResponse.json({ messages, memory, ...(audioResult ? { audio: audioResult } : {}) });
+    // Se pidió una nota de voz y no se pudo generar: no se presenta el texto como si fuera el audio. Se muestra un aviso
+    // de la app (fuera del historial del modelo), el mensaje no cuenta en el uso y no se guarda memoria de esa respuesta.
+    const voiceFailed = spoken !== null && !spoken.ok;
+    const answer: ChatMessage = voiceFailed
+      ? {
+          id: reply.id,
+          role: "assistant",
+          kind: "text",
+          status: "failed",
+          content: voiceFailureNotice(ctx.character.name, spoken!.ok ? "" : spoken!.code),
+          notice: { stage: !spoken!.ok && spoken!.code === "storage" ? "storage" : "generation", ref, layer: "tts" },
+          createdAt: reply.createdAt,
+        }
+      : reply;
+    if (voiceFailed && chatCounted) {
+      await chatRefund(chatCounted).catch(() => {});
+      chatCounted = null;
+    }
+
+    let messages: ChatMessage[] = [userMsg, answer];
+    if (ctx.mode === "supabase" && ctx.session && ctx.conversation) {
+      messages = await insertMessages(ctx.session, ctx.conversation.id, [{ ...userMsg, mediaPath: await userMediaPath() }, answer]);
+      if (memory && !voiceFailed) await saveMemory(ctx.session, ctx.conversation.id, memory);
+      if (audioUrl) messages = messages.map((m) => (m.id === reply.id ? { ...m, audioUrl } : m));
+    }
+    if (photo && ctx.mode === "local") messages = [{ ...userMsg, mediaUrl: photo.dataUrl }, answer];
+
+    const audioResult =
+      spoken?.ok &&
+      ({
+        messageId: reply.id,
+        status: "ok" as const,
+        // Modo local: el audio viaja en la respuesta y el navegador lo guarda en IndexedDB.
+        ...(audioUrl ? { url: audioUrl } : { mime: spoken.mime, base64: Buffer.from(spoken.bytes).toString("base64") }),
+      });
+    return NextResponse.json({ messages, ...(voiceFailed ? {} : { memory }), ...(audioResult ? { audio: audioResult } : {}) });
   } catch (e) {
     // La respuesta no se generó: el mensaje no cuenta para la prueba ni para el uso diario.
     if (chatCounted) await chatRefund(chatCounted).catch(() => {});

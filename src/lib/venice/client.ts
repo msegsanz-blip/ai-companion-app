@@ -230,14 +230,15 @@ export async function completeVideo(opts: { queueId: string; model: string }) {
 
 /* ---------------------------------------------------------------- Audio */
 
-/** Venice rechaza por política de contenido con 400 o 422 y un mensaje explícito. */
-const CONTENT_POLICY_RE = /content polic/i;
+/** Bloqueos del filtro de Gemini que Venice puede reenviar con otro texto (PROHIBITED_CONTENT, SAFETY, blocked…). */
+const TTS_BLOCK_RE = /content polic|prohibited|safety|blocked|harm/i;
 
 /**
- * Convierte en voz el texto exacto de un mensaje, sin modificarlo. Una sola llamada: si Venice o el
- * proveedor lo rechazan, se lanza `content_policy` y no se reintenta ni se cambia de proveedor.
+ * Convierte en voz el texto exacto de un mensaje, sin modificarlo. Una sola llamada, con tiempo máximo: si Venice o
+ * el proveedor lo rechazan se lanza `content_policy`; si no responde a tiempo, `timeout`. Sin reintentos ni cambio
+ * de proveedor. El mensaje del error incluye el estado HTTP y el motivo del proveedor (para el registro técnico).
  */
-export async function synthesizeSpeech(opts: { text: string; voice: string }): Promise<{ bytes: Uint8Array; mime: string }> {
+export async function synthesizeSpeech(opts: { text: string; voice: string; timeoutMs?: number }): Promise<{ bytes: Uint8Array; mime: string }> {
   let res: Response;
   try {
     res = await fetch(`${VENICE_BASE_URL}/audio/speech`, {
@@ -245,21 +246,43 @@ export async function synthesizeSpeech(opts: { text: string; voice: string }): P
       headers: { Authorization: `Bearer ${getVeniceKey()}`, "Content-Type": "application/json" },
       body: JSON.stringify({ model: veniceModels.tts, voice: opts.voice, input: opts.text, response_format: "mp3" }),
       cache: "no-store",
+      signal: AbortSignal.timeout(opts.timeoutMs ?? 25_000),
     });
   } catch (e) {
     if (e instanceof VeniceError) throw e;
+    if (e instanceof DOMException && (e.name === "TimeoutError" || e.name === "AbortError")) {
+      throw new VeniceError("El servicio de voz no respondió a tiempo.", 504, "timeout");
+    }
     throw new VeniceError("No se pudo conectar con Venice AI. Inténtalo de nuevo.", 502, "upstream");
   }
   if (!res.ok) {
     const body = await res.text().catch(() => "");
-    if ((res.status === 400 || res.status === 422) && CONTENT_POLICY_RE.test(body)) {
-      throw new VeniceError("No se ha podido generar el audio de este mensaje.", 422, "content_policy");
+    const detail = providerDetail(body);
+    if ((res.status === 400 || res.status === 422) && TTS_BLOCK_RE.test(body)) {
+      throw new VeniceError(`TTS ${res.status}: ${detail || "rechazado por política de contenido"}`, 422, "content_policy");
     }
-    throw await toVeniceError(new Response(body, { status: res.status }));
+    const err = await toVeniceError(new Response(body, { status: res.status }));
+    throw new VeniceError(`TTS ${res.status}: ${detail || err.message}`, err.status, err.code);
   }
-  const bytes = new Uint8Array(await res.arrayBuffer());
+  let bytes: Uint8Array;
+  try {
+    bytes = new Uint8Array(await res.arrayBuffer());
+  } catch {
+    throw new VeniceError("El servicio de voz no respondió a tiempo.", 504, "timeout");
+  }
   if (!bytes.length) throw new VeniceError("Venice devolvió un audio vacío.", 502, "upstream");
   return { bytes, mime: "audio/mpeg" };
+}
+
+/** Motivo del proveedor en un error (JSON `error` o `error.message`, o texto), acortado. */
+function providerDetail(body: string): string {
+  try {
+    const data = JSON.parse(body) as { error?: string | { message?: string }; message?: string };
+    const d = typeof data.error === "string" ? data.error : (data.error?.message ?? data.message ?? "");
+    return d.replace(/\s+/g, " ").slice(0, 160);
+  } catch {
+    return body.replace(/\s+/g, " ").slice(0, 160);
+  }
 }
 
 /** Transcribe una nota de voz en español. Devuelve el texto tal cual lo reconoce el modelo. */

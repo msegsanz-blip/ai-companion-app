@@ -1,6 +1,7 @@
 // Fake Venice for free moderation / visual-age tests. Records what every model receives.
 // Markers in the texts drive the fake decisions: [[minor]] [[uncertain]] [[down]] [[composer_girl]]
 // [[provider_reject]] [[blur]] [[reply_affection]] [[reply_minor]] [[tts_reject]]
+// Voz: [[tts_prohibited]] [[tts_500]] [[tts_timeout]] [[reply_long]] [[reply_emoji]]; nota de voz con «HALLUCINATE» en los bytes.
 // [[composer_refuse]] [[composer_refuse_raw]] [[scene_block]] [[plan_refuse]] [[plan_refuse_raw]] (negativas del compositor, ref. 1c490fd0).
 // Usage: node fake-venice-mod.mjs <port> <image.webp> <audio.mp3>
 import http from "node:http";
@@ -21,7 +22,12 @@ http.createServer(async (req, res) => {
   const path = req.url.replace(/^\/api\/v1/, "");
   if (path === "/__state") return json(res, 200, S);
   if (path === "/__reset") { reset(); return json(res, 200, {}); }
-  if (path === "/audio/transcriptions") { S.transcriptions++; return json(res, 200, { text: "Nena, mándame un audio" }); }
+  if (path === "/audio/transcriptions") {
+    S.transcriptions++;
+    // Alucinación típica de Whisper sobre el silencio final.
+    if (raw.includes(Buffer.from("HALLUCINATE"))) return json(res, 200, { text: "Hola, cuéntame cómo te ha ido el día. Gracias. Gracias." });
+    return json(res, 200, { text: "Nena, mándame un audio" });
+  }
   const body = raw.length ? JSON.parse(raw.toString()) : {};
   if (path === "/chat/completions") {
     const name = body.response_format?.json_schema?.name;
@@ -55,7 +61,7 @@ http.createServer(async (req, res) => {
     if (name === "memory") return json(res, 200, reply('{"facts":["Le gusta el cine","Le llama nena","Vive en Madrid"]}'));
     if (name === "voice_traits") return json(res, 200, reply('{"gender":"female","tone":"warm"}'));
     // chat replies and captions
-    S.chat.push({ system: sys.slice(0, 600), user });
+    S.chat.push({ system: sys.slice(0, 600), user, maxTokens: body.max_tokens, spokenRule: body.messages.some((m) => m.role === "system" && text(m).includes("nota de voz con tu voz")) });
     const lastUser = text(body.messages.filter((m) => m.role === "user").at(-1) ?? { content: "" });
     // Negativas del modelo de chat (M-3): [[reply_refuse]] se niega solo la primera vez; [[reply_refuse_twice]] siempre.
     const isRetry = text(body.messages.at(-1)).includes("rompía el personaje");
@@ -65,6 +71,11 @@ http.createServer(async (req, res) => {
     if (lastUser.includes("[[reply_affection]]")) return json(res, 200, reply("Ay, mi niño, qué ganas tenía de verte."));
     if (lastUser.includes("[[reply_minor]]")) return json(res, 200, reply("Hoy me siento como si tuviera 15 años otra vez, tengo 15 años."));
     if (lastUser.includes("[[tts_reject]]")) return json(res, 200, reply("Esta respuesta la rechazará el audio TTSREJECT."));
+    if (lastUser.includes("[[tts_prohibited]]")) return json(res, 200, reply("Respuesta sensual que Gemini bloquea TTSPROHIBITED."));
+    if (lastUser.includes("[[tts_500]]")) return json(res, 200, reply("Respuesta normal TTS500."));
+    if (lastUser.includes("[[tts_timeout]]")) return json(res, 200, reply("Respuesta normal TTSSLOW."));
+    if (lastUser.includes("[[reply_long]]")) return json(res, 200, reply(Array.from({ length: 40 }, (_, i) => `Esta es la frase número ${i + 1} de una respuesta demasiado larga.`).join(" ")));
+    if (lastUser.includes("[[reply_emoji]]")) return json(res, 200, reply("*se ríe* ¡Claro que sí, cariño! 😘 Aquí tienes tu audio."));
     return json(res, 200, reply("¡Hola! Qué bien leerte."));
   }
   if (path === "/image/generate") {
@@ -95,6 +106,9 @@ http.createServer(async (req, res) => {
   if (path === "/audio/speech") {
     S.speech.push(body.input);
     if (body.input.includes("TTSREJECT")) return json(res, 400, { error: "The request was rejected due to content policy violations." });
+    if (body.input.includes("TTSPROHIBITED")) return json(res, 400, { error: { message: "Generation blocked: PROHIBITED_CONTENT" } });
+    if (body.input.includes("TTS500")) return json(res, 500, { error: "Internal server error" });
+    if (body.input.includes("TTSSLOW")) { await new Promise((r) => setTimeout(r, 8000)); res.writeHead(200, { "Content-Type": "audio/mpeg" }); return res.end(mp3); }
     res.writeHead(200, { "Content-Type": "audio/mpeg" });
     return res.end(mp3);
   }

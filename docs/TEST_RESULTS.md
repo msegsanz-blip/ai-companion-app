@@ -1,5 +1,18 @@
 # Resultados de pruebas
 
+## 2026-12-10 · Notas de voz (presentación, fallos del TTS, transcripción)
+- Unitarias: 295/295 (8 nuevas en `voice-text.test.ts`: «Gracias. Gracias.» inventado, «gracias» real conservado,
+  créditos de subtítulos, bucles, texto hablado sin acotaciones/emojis, corte al final de frase, aviso de fallo, intención).
+- `mod-e2e.mjs` (modo local, **Venice simulado**): 96/96; 10 de voz: nota de voz → voz, petición escrita → voz, normal →
+  solo texto, rechazo por política, `PROHIBITED_CONTENT`, error 500 y tiempo agotado → aviso sin respuesta escrita y una
+  sola llamada TTS; respuesta larga → `max_tokens` 300 y corte en frase (1.149 car.); emojis/acotaciones no se leen.
+- `voice-e2e2.js` (navegador, modo local, Venice simulado): 10/10 (solo reproductor, ver/ocultar transcripción = texto
+  enviado al TTS, recarga sin regenerar, aviso de rechazo, reproducción automática bloqueada).
+- `voice-supabase-e2e.js` (**Supabase real + Venice simulado**): 11/11 (audio en Storage, reintento con el mismo audio sin
+  nueva llamada, aviso guardado con `status failed`, el mensaje fallido no cuenta en la prueba, el aviso no llega al modelo).
+- Regresión E2E real Supabase: 90/90. Ninguna llamada real a Venice.
+- **No probado con Venice real:** el error exacto que devuelve Gemini a los mensajes adultos (sin registros históricos).
+
 ## 2026-12-09 · Eliminación definitiva de cuenta (0018)
 - Unitarias: 287/287 (9 nuevas en `account-deletion.test.ts`: orden de pasos, Storage recursivo sin tocar a otros,
   Stripe repetible y rechazo de clientes LIVE, fallos antes/después de Auth, 409 simultáneo, id no válido, reanudación).

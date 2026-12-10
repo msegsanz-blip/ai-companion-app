@@ -103,8 +103,34 @@ v = await post("/api/chat", { character: character(18), history: [], memory: [],
 s = await state();
 check("affectionate reply ('mi niño') -> still spoken", v.status === 200 && s.speech.length === 1 && s.speech[0].includes("mi niño") && v.data.audio?.status === "ok");
 await reset();
-v = await post("/api/chat", { character: character(18), history: [], memory: [], message: { content: "Mándame un audio [[tts_reject]]" } });
-check("TTS rejection -> new audio message, text kept", v.status === 200 && v.data.audio?.reason === "No se ha podido generar el audio. El mensaje de texto sigue disponible." && v.data.messages.at(-1).content.includes("TTSREJECT"));
+const spokenFail = async (marker) => { await reset(); const r = await post("/api/chat", { character: character(18), history: [], memory: [], message: { content: `Mándame un audio ${marker}` } }); return { ...r, s: await state() }; };
+const isNotice = (m) => m?.role === "assistant" && m.status === "failed" && m.notice?.layer === "tts" && /No se ha enviado ninguna respuesta escrita/.test(m.content);
+for (const [marker, code, why] of [["[[tts_reject]]", "TTSREJECT", /rechazado/], ["[[tts_prohibited]]", "TTSPROHIBITED", /rechazado/], ["[[tts_500]]", "TTS500", /no ha respondido correctamente/], ["[[tts_timeout]]", "TTSSLOW", /tardado demasiado/]]) {
+  v = await spokenFail(marker);
+  const last = v.data.messages?.at(-1);
+  check(`TTS falla (${marker}) -> aviso de la app con el motivo, sin respuesta escrita en su lugar, sin audio, 1 sola llamada TTS`,
+    v.status === 200 && isNotice(last) && why.test(last.content) && !JSON.stringify(v.data.messages).includes(code) && !v.data.audio && v.s.speech.length === 1, `${v.status} ${last?.content?.slice(0, 60)}`);
+}
+await reset();
+v = await post("/api/chat", { character: character(18), history: [], memory: [], message: { content: "Mándame un audio [[reply_long]]" } });
+s = await state();
+check("respuesta hablada larga -> límite de tokens al modelo y corte al final de frase dentro de 1.200 caracteres; texto = audio",
+  v.status === 200 && v.data.audio?.status === "ok" && s.chat.at(-1).maxTokens === 300 && s.speech.length === 1 && s.speech[0].length <= 1200 && s.speech[0].endsWith("larga.") && s.speech[0] === v.data.messages.at(-1).content, `${s.speech[0]?.length} chars, max_tokens=${s.chat.at(-1)?.maxTokens}`);
+await reset();
+v = await post("/api/chat", { character: character(18), history: [], memory: [], message: { content: "Mándame un audio [[reply_emoji]]" } });
+s = await state();
+check("acotaciones y emojis no se leen; la transcripción guardada es exactamente lo hablado",
+  v.status === 200 && s.speech[0] === "¡Claro que sí, cariño! Aquí tienes tu audio." && v.data.messages.at(-1).content === s.speech[0], JSON.stringify(s.speech[0]));
+await reset();
+v = await post("/api/chat", { character: character(18), history: [], memory: [], message: { content: "Hola, ¿qué tal tu día?" } });
+s = await state();
+check("conversación normal -> solo texto: sin regla de voz, sin TTS ni audio", v.status === 200 && !v.data.audio && s.speech.length === 0 && s.chat.every((c) => !c.spokenRule) && s.chat.at(-1).maxTokens !== 300);
+await reset();
+const halluc = "data:audio/webm;base64," + Buffer.concat([Buffer.alloc(1000, 1), Buffer.from("HALLUCINATE"), Buffer.alloc(1000, 1)]).toString("base64");
+v = await post("/api/chat", { character: character(18), history: [], memory: [], message: { audio: halluc } });
+s = await state();
+check("nota de voz con «Gracias. Gracias.» inventado por Whisper -> se quita antes de usarla; se responde con voz",
+  v.status === 200 && v.data.messages[0].content === "Hola, cuéntame cómo te ha ido el día." && !s.chat.some((c) => c.user.includes("Gracias. Gracias")) && v.data.audio?.status === "ok" && s.speech.length === 1, JSON.stringify(v.data.messages?.[0]?.content));
 
 /* ----------------------------------------------------------- Photos: layers and composer */
 console.log("\n== Photos ==");

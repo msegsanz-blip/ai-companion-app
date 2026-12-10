@@ -16,7 +16,7 @@ import type { Character, ChatMessage, StorageMode } from "@/lib/types";
 
 type Pending = null | "text" | "image" | "video" | "voice";
 /** Audio de la respuesta, decidido y generado en el servidor (una sola vez). */
-type SpokenAudio = { messageId: string; status: "ok" | "failed"; url?: string; base64?: string; mime?: string; reason?: string };
+type SpokenAudio = { messageId: string; status: "ok"; url?: string; base64?: string; mime?: string };
 type Sent = { messages: ChatMessage[]; memory?: string[]; media?: { kind: "image" | "video"; request: string }; audio?: SpokenAudio };
 
 const POLL_MS = 6000;
@@ -28,7 +28,6 @@ const SYSTEM_LABEL: Record<string, string> = {
   provider: "proveedor de generación",
   tts: "audio",
 };
-const AUDIO_FAILED = "No se ha podido generar el audio. El mensaje de texto sigue disponible.";
 
 const STAGE_LABEL: Record<string, string> = {
   context: "contexto",
@@ -60,9 +59,7 @@ export default function ChatPage() {
   const textRef = useRef<HTMLTextAreaElement>(null);
   const noticeTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const voiceNote = useVoiceNote(60);
-  // Avisos discretos cuando el audio de una respuesta no se pudo generar, y respuesta que se
-  // reproduce sola al llegar (solo la recién recibida, nunca al recargar).
-  const [audioErrors, setAudioErrors] = useState<Record<string, string>>({});
+  // Respuesta hablada que se reproduce sola al llegar (solo la recién recibida, nunca al recargar).
   const [autoplayId, setAutoplayId] = useState<string | null>(null);
   // Aviso comercial de la interfaz (sin presión): opciones cuando no quedan fotos ni créditos.
   const [paywall, setPaywall] = useState<string | null>(null);
@@ -366,11 +363,8 @@ export default function ChatPage() {
    * se reproduce sola si el navegador lo permite. Si falló, solo queda el texto con un aviso discreto.
    */
   async function withReplyAudio(list: ChatMessage[], audio?: SpokenAudio): Promise<ChatMessage[]> {
+    // Si la nota de voz no se pudo generar, el servidor ya envía un aviso de la app en lugar de la respuesta.
     if (!audio) return list;
-    if (audio.status === "failed") {
-      setAudioErrors((s) => ({ ...s, [audio.messageId]: audio.reason ?? AUDIO_FAILED }));
-      return list;
-    }
     let audioUrl = audio.url;
     if (!audioUrl && audio.base64) {
       const bytes = Uint8Array.from(atob(audio.base64), (c) => c.charCodeAt(0));
@@ -525,7 +519,6 @@ export default function ChatPage() {
               m={m}
               name={character.name}
               onOpen={(src, alt) => setViewer({ src, alt })}
-              audioError={audioErrors[m.id]}
               autoPlay={autoplayId === m.id}
               onUnlock={m.locked ? () => void unlockPhoto(m) : undefined}
               unlocking={unlocking === m.id}
@@ -749,7 +742,6 @@ function Bubble({
   m,
   name,
   onOpen,
-  audioError,
   autoPlay,
   onUnlock,
   unlocking,
@@ -757,7 +749,6 @@ function Bubble({
   m: ChatMessage;
   name: string;
   onOpen: (src: string, alt: string) => void;
-  audioError?: string;
   autoPlay?: boolean;
   onUnlock?: () => void;
   unlocking?: boolean;
@@ -784,6 +775,7 @@ function Bubble({
   }
 
   const alt = mine ? "Tu foto" : `Foto de ${name}`;
+  const voiced = Boolean(m.audioUrl) || (m.kind === "audio" && Boolean(m.mediaUrl));
   return (
     <div className={`flex animate-rise ${mine ? "justify-end" : "justify-start"}`}>
       <div
@@ -825,7 +817,7 @@ function Bubble({
             <VoiceNotePlayer src={m.mediaUrl} mine={mine} />
           </div>
         )}
-        {/* Respuesta de la pareja convertida en voz: el texto se conserva debajo. */}
+        {/* Respuesta de la pareja convertida en voz: solo el reproductor; la transcripción, a petición. */}
         {m.audioUrl && (
           <div className="px-3 pt-3">
             <VoiceNotePlayer src={m.audioUrl} mine={false} label={`audio de ${name}`} autoPlay={autoPlay} />
@@ -833,18 +825,29 @@ function Bubble({
         )}
         <div className="px-4 py-2.5">
           {m.kind === "audio" && m.status === "pending" && <p className={`text-sm ${mine ? "text-paper/70" : "text-ink-soft"}`}>Transcribiendo…</p>}
-          {/* El texto de un vídeo pendiente no se muestra hasta que el vídeo existe. */}
-          {m.content && m.status !== "pending" && (
-            <p className={`whitespace-pre-wrap ${m.kind === "audio" ? "text-[14px] opacity-85" : ""}`}>{m.content}</p>
-          )}
+          {/* Notas de voz (del usuario o de la pareja): la transcripción queda oculta hasta que se abre. */}
+          {m.content && m.status !== "pending" && (voiced ? <Transcript text={m.content} mine={mine} /> : <p className="whitespace-pre-wrap">{m.content}</p>)}
           <p className={`mt-0.5 text-right text-[10px] ${mine ? "text-paper/60" : "text-ink-soft"}`}>{time}</p>
-          {audioError && !mine && (
-            <p role="status" className="mt-1 text-[11px] text-ink-soft">
-              {audioError}
-            </p>
-          )}
         </div>
       </div>
+    </div>
+  );
+}
+
+/** Transcripción de una nota de voz: oculta por defecto; se abre y se cierra a voluntad. */
+function Transcript({ text, mine }: { text: string; mine: boolean }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div>
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        className={`text-[12px] font-semibold underline-offset-2 hover:underline ${mine ? "text-paper/75" : "text-ink-soft"}`}
+      >
+        {open ? "Ocultar transcripción" : "Ver transcripción"}
+      </button>
+      {open && <p className="mt-1 whitespace-pre-wrap text-[14px] opacity-85">{text}</p>}
     </div>
   );
 }

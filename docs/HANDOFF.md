@@ -2,6 +2,22 @@
 
 **Última sesión:** 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
 
+## Sesión 4h (2026-12-10): notas de voz
+- Diagnóstico: TTS = Venice `tts-gemini-3-1-flash`; transcripción = `openai/whisper-large-v3`. Una nota de voz se transcribe
+  y sigue el mismo camino que una petición escrita de audio; el texto se genera primero y después se convierte en voz.
+  La interfaz mostraba reproductor + texto a propósito; un fallo del TTS dejaba el texto como respuesta («el mensaje de
+  texto sigue disponible»). Sin tiempo máximo en el TTS; respuestas de hasta ~1.600 caracteres frente al límite de
+  1.200; el registro solo guardaba el código, no el motivo del proveedor. «Gracias. Gracias.»: firma de alucinación de
+  Whisper sobre el silencio final (no confirmado con datos reales: no se leen conversaciones privadas).
+- Cambios: solo reproductor con «Ver transcripción» (oculta por defecto) en notas de la pareja y del usuario;
+  `src/lib/voice/text.ts` (`cleanTranscript` quita las fórmulas de Whisper repetidas al final o que son todo lo transcrito;
+  `toSpokenText` quita acotaciones/emojis y corta al final de frase; lo hablado = lo guardado); `max_tokens` 300 en
+  respuestas habladas; TTS con tiempo máximo (`VOICE_TTS_TIMEOUT_MS`, 25 s) y bloqueos de Gemini (`PROHIBITED_CONTENT`,
+  `SAFETY`…) clasificados como `content_policy`; registro `voice` con estado HTTP y motivo del proveedor (sin texto);
+  memoria y TTS en paralelo; el audio se guarda antes que el mensaje; si el TTS falla se guarda un aviso de la app (fuera
+  del historial del modelo) en lugar de la respuesta y el mensaje no cuenta en el uso; el reintento devuelve el audio ya
+  generado. Proveedor TTS sin cambiar.
+
 ## Sesión 4g (2026-12-09): eliminación definitiva de cuenta
 - Perfil → Configuración (`/cuenta`, entrada «Perfil y configuración» en el menú de la cuenta) → «Eliminar cuenta»:
   advertencia de irreversibilidad, lista de lo que se borra y de lo que se conserva, casilla y escribir `ELIMINAR`.

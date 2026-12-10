@@ -92,6 +92,8 @@ export const voiceLimits = {
   recordingMaxBytes: 3 * 1024 * 1024,
   /** Duración máxima de grabación (1 minuto ≈ 900 caracteres, dentro del límite de un mensaje). */
   recordingMaxSeconds: 60,
+  /** Tiempo máximo de una llamada de síntesis de voz (la ruta del chat tiene 60 s en total). */
+  ttsTimeoutMs: Number(process.env.VOICE_TTS_TIMEOUT_MS) || 25_000,
 };
 
 /**
@@ -115,6 +117,7 @@ export type VeniceErrorCode =
   | "model_unavailable"
   | "not_found"
   | "bad_request"
+  | "timeout"
   | "upstream";
 
 export class VeniceError extends Error {
