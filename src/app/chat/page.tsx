@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/kascai/icons";
@@ -69,7 +70,10 @@ export default function ChatPage() {
   const [canCreate, setCanCreate] = useState(false);
   const [blocked, setBlocked] = useState<PartnerSummary | null>(null);
   const [switcher, setSwitcher] = useState(false);
+  const [switching, setSwitching] = useState(false);
   const loadSeq = useRef(0);
+  /** Pareja que muestra el chat ahora: una respuesta que llega tras cambiar de pareja no se pinta aquí. */
+  const partnerRef = useRef<string | null>(null);
 
   /**
    * Carga UNA pareja (Supabase) o la pareja local. La pareja la elige el usuario (enlace ?p=, selector o la última que
@@ -95,6 +99,7 @@ export default function ChatPage() {
           const state = await localStore.load();
           if (!state) return router.replace("/crear");
           setMode("local");
+          partnerRef.current = state.character.id;
           setCharacter(state.character);
           setMessages(state.messages);
           setMemory(state.memory);
@@ -105,6 +110,7 @@ export default function ChatPage() {
         setCanCreate(res.partners?.canCreate === "allowed");
         if (!list.length) return router.replace("/crear");
         if (res.blocked) {
+          partnerRef.current = null;
           setBlocked(list.find((p) => p.id === res.partnerId) ?? null);
           setCharacter(null);
           setMode("supabase");
@@ -113,6 +119,7 @@ export default function ChatPage() {
         if (!res.state) return router.replace("/parejas");
         setBlocked(null);
         setMode("supabase");
+        partnerRef.current = res.state.character.id;
         setCharacter(res.state.character);
         setMessages(res.state.messages);
         setMemory(res.state.memory);
@@ -122,6 +129,8 @@ export default function ChatPage() {
         if (window.location.pathname + window.location.search !== url) window.history.replaceState(null, "", url);
       } catch (e) {
         if (seq === loadSeq.current) setLoadError(e instanceof ApiError ? e.message : "No se pudo cargar la conversación.");
+      } finally {
+        if (seq === loadSeq.current) setSwitching(false);
       }
     },
     [router],
@@ -208,6 +217,29 @@ export default function ChatPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- se reinicia solo cuando cambia el conjunto de vídeos pendientes
   }, [pendingKey, mode, replaceMessage, flash]);
 
+  /**
+   * Cambia de pareja sin recargar: el chat deja de mostrar la anterior en el acto (nada de lo escrito, adjuntado o
+   * grabado pasa a la nueva) y se carga del servidor la conversación y la memoria de la elegida.
+   */
+  function switchTo(id: string) {
+    partnerRef.current = id;
+    setSwitching(true);
+    setBlocked(null);
+    setCharacter(null);
+    setMessages([]);
+    setMemory([]);
+    setInput("");
+    setAttachment(null);
+    voiceNote.discard();
+    setNotice(null);
+    setPaywall(null);
+    setViewer(null);
+    setShowInfo(false);
+    setAutoplayId(null);
+    setLoadError(null);
+    return load(id);
+  }
+
   if (blocked && mode === "supabase") {
     return (
       <main className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-cream px-8 text-center text-ink">
@@ -219,7 +251,12 @@ export default function ChatPage() {
           mantener activas o cambia de plan para recuperarla.
         </p>
         <div className="flex flex-col gap-3 sm:flex-row">
-          <Link href="/parejas" className={`${btn.base} ${btn.brand} ${btn.size.md}`}>
+          {partners.some((p) => p.active) && (
+            <button type="button" onClick={() => void switchTo(partners.find((p) => p.active)!.id)} className={`${btn.base} ${btn.brand} ${btn.size.md}`}>
+              Volver con {partners.find((p) => p.active)!.name}
+            </button>
+          )}
+          <Link href="/parejas" className={`${btn.base} ${partners.some((p) => p.active) ? btn.ghost : btn.brand} ${btn.size.md}`}>
             Mis parejas
           </Link>
           <Link href="/planes" className={`${btn.base} ${btn.ghost} ${btn.size.md}`}>
@@ -288,6 +325,7 @@ export default function ChatPage() {
       createdAt: new Date().toISOString(),
     };
     const base = messages;
+    const pid = character.id;
     setMessages([...base, optimistic]);
     setInput("");
     setAttachment(null);
@@ -307,6 +345,8 @@ export default function ChatPage() {
       setPending(null);
       return;
     }
+    // Si entretanto se cambió de pareja, la respuesta (ya guardada en su conversación) no se pinta en otra.
+    if (partnerRef.current !== pid) return setPending(null);
     const list = await withReplyAudio([...base, ...res.messages], res.audio);
     setMessages(list);
     applyMemory(res.memory);
@@ -334,12 +374,14 @@ export default function ChatPage() {
     opts: { fromChat: boolean; list: ChatMessage[]; idempotencyKey?: string; confirmCredits?: boolean },
   ): Promise<boolean> {
     setPending(kind);
+    const pid = character!.id;
     // Una clave por petición: si se reintenta (confirmación de créditos o corte de red) no se cobra dos veces.
     const idempotencyKey = opts.idempotencyKey ?? crypto.randomUUID();
     try {
       const res = await api<Sent>(kind === "image" ? "/api/chat/photo" : "/api/chat/video", {
         body: { ...payload(true, opts.list, kind === "video"), request, fromChat: opts.fromChat, idempotencyKey, confirmCredits: opts.confirmCredits === true },
       });
+      if (partnerRef.current !== pid) return true;
       // Una petición ya entregada se recupera de la conversación (replay): sin duplicarla si ya se ve.
       setMessages((m) => {
         const seen = new Set(m.map((x) => x.id));
@@ -402,6 +444,7 @@ export default function ChatPage() {
       createdAt: new Date().toISOString(),
     };
     const base = messages;
+    const pid = character!.id;
     setMessages([...base, optimistic]);
     setPending("voice");
     let res: Sent;
@@ -417,6 +460,7 @@ export default function ChatPage() {
       setPending(null);
       return;
     }
+    if (partnerRef.current !== pid) return setPending(null);
     // La grabación se conserva: en Supabase la sirve el servidor; en modo local, IndexedDB.
     const saved = res.messages.map((m) => (m.id === optimistic.id && m.kind === "audio" ? { ...m, mediaUrl: m.mediaUrl ?? note.url } : m));
     if (mode === "local") await localStore.saveVoiceNote(optimistic.id, note.blob);
@@ -512,57 +556,28 @@ export default function ChatPage() {
               <button
                 type="button"
                 onClick={() => setSwitcher((v) => !v)}
-                disabled={busy}
+                disabled={busy || switching}
                 aria-label="Cambiar de pareja"
                 aria-haspopup="menu"
                 aria-expanded={switcher}
                 aria-controls="partner-switcher"
                 title={busy ? "Espera a que termine la respuesta para cambiar de pareja" : "Cambiar de pareja"}
-                className="flex h-11 items-center gap-1 rounded-full border border-line px-3 text-sm font-semibold text-ink-soft hover:bg-cream-2 disabled:opacity-50"
+                className="flex h-11 touch-manipulation items-center gap-1 rounded-full border border-line px-3 text-sm font-semibold text-ink-soft hover:bg-cream-2 disabled:opacity-50"
               >
                 <Icon name="heart" className="h-4 w-4" />
                 <span className="hidden sm:inline">Parejas</span>
               </button>
               {switcher && (
-                <div id="partner-switcher" role="menu" aria-label="Tus parejas" className="absolute right-0 top-12 z-30 w-64 animate-rise rounded-2xl border border-line bg-paper p-2 shadow-soft">
-                  {partners.map((p) =>
-                    p.active ? (
-                      <button
-                        key={p.id}
-                        type="button"
-                        role="menuitem"
-                        aria-current={p.id === character.id ? "true" : undefined}
-                        onClick={() => {
-                          setSwitcher(false);
-                          if (p.id !== character.id) void load(p.id);
-                        }}
-                        className={`flex w-full items-center gap-3 rounded-xl px-2 py-2 text-left hover:bg-cream-2 ${p.id === character.id ? "bg-cream-2" : ""}`}
-                      >
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={p.portraitUrl} alt="" className="h-9 w-9 rounded-full object-cover" />
-                        <span className="min-w-0 flex-1 truncate font-semibold">{p.name}</span>
-                        {p.id === character.id && <Icon name="check" className="h-4 w-4 text-brand" />}
-                      </button>
-                    ) : (
-                      <a key={p.id} role="menuitem" href="/parejas" className="flex w-full items-center gap-3 rounded-xl px-2 py-2 text-left text-ink-soft hover:bg-cream-2">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={p.portraitUrl} alt="" className="h-9 w-9 rounded-full object-cover opacity-60 grayscale" />
-                        <span className="min-w-0 flex-1 truncate">{p.name}</span>
-                        <span className="text-xs">Bloqueada</span>
-                      </a>
-                    ),
-                  )}
-                  <div className="mt-1 border-t border-line/70 pt-1">
-                    {canCreate && (
-                      <a role="menuitem" href="/crear" className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold hover:bg-cream-2">
-                        <Icon name="plus" className="h-4 w-4" /> Crear pareja
-                      </a>
-                    )}
-                    <a role="menuitem" href="/parejas" className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold hover:bg-cream-2">
-                      <Icon name="heart" className="h-4 w-4" /> Mis parejas
-                    </a>
-                  </div>
-                </div>
+                <PartnerSwitcher
+                  partners={partners}
+                  currentId={character.id}
+                  canCreate={canCreate}
+                  onClose={() => setSwitcher(false)}
+                  onPick={(id) => {
+                    setSwitcher(false);
+                    if (id !== character.id) void switchTo(id);
+                  }}
+                />
               )}
             </div>
           )}
@@ -983,5 +998,70 @@ function Transcript({ text, mine }: { text: string; mine: boolean }) {
       </button>
       {open && <p className="mt-1 whitespace-pre-wrap text-[14px] opacity-85">{text}</p>}
     </div>
+  );
+}
+
+/**
+ * Desplegable de parejas. Se monta en document.body con posición fija, encima de una capa transparente que lo cierra:
+ * no queda dentro de la cabecera (con backdrop-filter) ni por encima del área desplazable del chat, donde Safari en
+ * iPhone puede entregar el toque al contenedor desplazable en lugar de a la opción.
+ */
+function PartnerSwitcher({
+  partners,
+  currentId,
+  canCreate,
+  onPick,
+  onClose,
+}: {
+  partners: PartnerSummary[];
+  currentId: string;
+  canCreate: boolean;
+  onPick: (id: string) => void;
+  onClose: () => void;
+}) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  const item = "flex w-full touch-manipulation items-center gap-3 rounded-xl px-2 py-2.5 text-left hover:bg-cream-2";
+  return createPortal(
+    <>
+      <button type="button" aria-label="Cerrar la lista de parejas" tabIndex={-1} onClick={onClose} className="fixed inset-0 z-40 cursor-default bg-ink/10" />
+      <div
+        id="partner-switcher"
+        role="menu"
+        aria-label="Tus parejas"
+        className="fixed right-3 top-[calc(env(safe-area-inset-top)+4.25rem)] z-50 w-[min(18rem,calc(100vw-1.5rem))] rounded-2xl border border-line bg-paper p-2 shadow-soft sm:right-[max(0.75rem,calc((100vw-48rem)/2+0.75rem))]"
+      >
+        {partners.map((p) => (
+          <button
+            key={p.id}
+            type="button"
+            role="menuitem"
+            aria-current={p.id === currentId ? "true" : undefined}
+            onClick={() => onPick(p.id)}
+            className={`${item} ${p.id === currentId ? "bg-cream-2" : ""} ${p.active ? "" : "text-ink-soft"}`}
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={p.portraitUrl} alt="" className={`h-9 w-9 rounded-full object-cover ${p.active ? "" : "opacity-60 grayscale"}`} />
+            <span className={`min-w-0 flex-1 truncate ${p.active ? "font-semibold" : ""}`}>{p.name}</span>
+            {!p.active && <span className="text-xs">Bloqueada</span>}
+            {p.id === currentId && <Icon name="check" className="h-4 w-4 text-brand" />}
+          </button>
+        ))}
+        <div className="mt-1 border-t border-line/70 pt-1">
+          {canCreate && (
+            <a role="menuitem" href="/crear" className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold hover:bg-cream-2">
+              <Icon name="plus" className="h-4 w-4" /> Crear pareja
+            </a>
+          )}
+          <a role="menuitem" href="/parejas" className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold hover:bg-cream-2">
+            <Icon name="heart" className="h-4 w-4" /> Mis parejas
+          </a>
+        </div>
+      </div>
+    </>,
+    document.body,
   );
 }

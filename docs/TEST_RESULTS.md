@@ -1,5 +1,13 @@
 # Resultados de pruebas
 
+## 2026-12-10 · Selector de parejas del chat
+- `partner-switch-e2e.js` (Supabase real + Venice simulado, Chromium con iPhone 13 emulado y toques): 25/25 — 3 vueltas
+  Pati ↔ Susan sin recargar (cabecera, retrato, campo de escritura, URL, historial, check, cierre del desplegable, el toque
+  llega a la opción), mensaje nuevo guardado en la pareja correcta, memoria separada en el panel, última pareja recordada,
+  respuesta en curso sin mezclarse, pareja bloqueada con aviso y vuelta a la activa.
+- **WebKit/Safari: no ejecutado** (el navegador no se puede descargar con la red de la sesión). No probado en iPhone real.
+- Regresión: multi-partner 31/31 · real-supabase 90/90 · voice-e2e2 10/10 · unitarias 296/296 · tsc, eslint, build OK.
+
 ## 2026-12-10 · Varias parejas por cuenta (0019)
 - Unitarias: 296/296. `npx tsc --noEmit`, `npx eslint src`, `npm run build`: OK.
 - `npm run test:db` (PostgreSQL local): 249 PASS. Nuevas: `multi-partner.test.sql` (límites 1/2/3, máximo 3 por cuenta,

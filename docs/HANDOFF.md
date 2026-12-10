@@ -2,6 +2,19 @@
 
 **Última sesión:** 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
 
+## Sesión 4j (2026-12-10): selector de parejas del chat (iPhone)
+- Fallo en Safari de iPhone: el desplegable se veía pero elegir otra pareja no cambiaba el chat. No reproducible aquí
+  (Chromium con iPhone emulado y toques funciona; WebKit no se puede descargar: red de la sesión). Causa más probable:
+  el menú era un hijo `absolute` de la cabecera (con `backdrop-filter`) que sobresalía sobre el `<main>` desplazable;
+  en iOS Safari el toque en esa zona puede ir al contenedor desplazable y no a la opción.
+- Cambio: `PartnerSwitcher` en un portal (`document.body`), `position: fixed`, capa transparente que lo cierra, Escape,
+  `touch-action: manipulation`; las bloqueadas son botones que abren el aviso en el chat (con «Volver con …»).
+  `switchTo` vacía en el acto el chat anterior (mensajes, memoria, texto, adjunto, nota de voz, avisos, panel) y carga la
+  elegida; `partnerRef` descarta respuestas que lleguen tras cambiar (además, el selector se desactiva mientras hay una
+  respuesta o un cambio en curso).
+- **Pendiente: confirmar en el iPhone real.** Para probar WebKit aquí haría falta permitir la descarga de navegadores
+  de Playwright en la red del entorno.
+
 ## Sesión 4i (2026-12-10): varias parejas por cuenta (0019)
 - Límites aprobados: parejas **activas** prueba 1 · Basic 2 · Premium 3 (`plans.max_partners`, `partners.trial_max`);
   parejas **conservadas** por cuenta (activas + bloqueadas) máx. 3 (`partners.max_per_account`). Precios y demás
