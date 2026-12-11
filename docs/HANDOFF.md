@@ -2,6 +2,15 @@
 
 **Última sesión:** 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
 
+## Sesión 4n (2026-12-11): bloque A ACTIVADO en el Supabase real y la Preview
+- 0020 y 0021 aplicadas al Supabase real (registradas hasta 0021). Storage `media`: solo `media: read own`.
+- Registro inicial ejecutado: 2 retratos + 2 fotos en `pending` (comprobación única al primer vídeo). Archivos intactos
+  (eTag, tamaño y fecha idénticos). Reejecutado tras el despliegue: 0 nuevas.
+- Preview con `789011d`+ (comprobación básica 9/9 sin generar contenido). E2E reales (Venice simulado): ver TEST_RESULTS.
+- Nota: la caché de Storage puede servir la copia anterior de un archivo alterado con la clave de servicio; el servidor
+  comprueba y envía exactamente esos bytes, así que lo enviado siempre coincide con el hash registrado.
+- Restauración: `docs/ACTIVACION_BLOQUE_A.md` (instantánea previa en el scratchpad de la sesión).
+
 ## Sesión 4m (2026-12-11): preparación de la activación del bloque A
 - Script de registro inicial `scripts/backfill-media-provenance.mjs` (simulación por defecto, `--apply`; idempotente,
   `pending`, solo lee Storage). Prueba aislada `tests/db/provenance-backfill.test.sh` (20/20).

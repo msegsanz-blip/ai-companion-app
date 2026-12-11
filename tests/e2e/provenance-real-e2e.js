@@ -89,13 +89,15 @@ const accessToken = async (api) => {
     vv = await video("haz un vídeo de la última foto");
     check("vídeo desde la foto del chat: usa exactamente esa foto, sin comprobación extra", vv.status === 200 && vv.queued === 1 && vv.sha === fRow?.sha256 && vv.ageChecks === 0, `${vv.status} ${vv.j.rule ?? ""}`);
     vv = await video("haz un vídeo con mi foto, la que te mandé");
-    check("vídeo pedido con una foto del usuario: 422 sin cola ni cobro", vv.status === 422 && vv.j.rule === "user_photo" && vv.queued === 0 && vv.w1.balance === vv.w0.balance && vv.w1.reserved === 0, `${vv.status} ${vv.j.rule}`);
+    check("vídeo pedido con una foto del usuario: 422 sin cola ni cobro", vv.status === 422 && vv.j.rule === "user_photo" && vv.queued === 0 && vv.w1.balance === vv.w0.balance && vv.w1.reserved === vv.w0.reserved, `${vv.status} ${vv.j.rule} saldo ${vv.w0.balance}->${vv.w1.balance} reservado ${vv.w0.reserved}->${vv.w1.reserved}`);
 
-    // Archivo alterado (simulado con la clave de servicio sobre la cuenta de prueba): bloqueado, sin cobro.
-    const alt = Buffer.from(await (await admin(`/storage/v1/object/media/${fRow.path}`)).arrayBuffer());
-    await admin(`/storage/v1/object/media/${fRow.path}`, { method: "PUT", headers: { "Content-Type": "image/webp", "x-upsert": "true" }, body: Buffer.concat([alt, Buffer.from("x")]) });
+    // Discrepancia de integridad: el registro ya no coincide con el archivo almacenado (se altera el hash registrado
+    // con la clave de servicio, solo en la cuenta de prueba; alterar el archivo no sirve aquí porque la caché de Storage
+    // sigue sirviendo la copia anterior, que es justo la que el servidor comprueba y envía).
+    const patch = await admin(`/rest/v1/media_provenance?id=eq.${fRow.id}`, { method: "PATCH", body: JSON.stringify({ sha256: "f".repeat(64) }) });
+    check("preparación: registro de la foto alterado", patch.status < 300, String(patch.status));
     vv = await video("haz un vídeo de la última foto");
-    check("archivo alterado: 422 provenance_integrity, sin cola ni cobro", vv.status === 422 && vv.j.rule === "provenance_integrity" && vv.queued === 0 && vv.w1.balance === vv.w0.balance && vv.w1.reserved === 0, `${vv.status} ${vv.j.rule}`);
+    check("archivo alterado: 422 provenance_integrity, sin cola ni cobro", vv.status === 422 && vv.j.rule === "provenance_integrity" && vv.queued === 0 && vv.w1.balance === vv.w0.balance && vv.w1.reserved === vv.w0.reserved, `${vv.status} ${vv.j.rule} saldo ${vv.w0.balance}->${vv.w1.balance} reservado ${vv.w0.reserved}->${vv.w1.reserved}`);
 
     // Borrar la cuenta borra también los registros (cascada).
     await admin(`/auth/v1/admin/users/${uid}`, { method: "DELETE" });

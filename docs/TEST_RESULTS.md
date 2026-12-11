@@ -1,5 +1,18 @@
 # Resultados de pruebas
 
+## 2026-12-11 · Activación real del bloque A (0020 + 0021 + registro inicial)
+| Prueba | Resultado | Tipo |
+| --- | --- | --- |
+| Verificación tras aplicar 0020/0021 (políticas, RLS, permisos, funciones, recuentos, archivos) | OK | **Supabase REAL** |
+| Registro inicial (simulación → registro → repetición) | 4 → 4 `pending` → 0 nuevas | **Supabase REAL** |
+| `provenance-real-e2e.js` (nueva) | 14/14 | Supabase REAL + Venice simulado |
+| `real-supabase-e2e.js` | 90/90 | Supabase REAL + Venice simulado |
+| `multi-partner-e2e.js` / `partner-switch-e2e.js` | 31/31 / 25/25 | Supabase REAL + Venice simulado |
+| `stripe-e2e.js` / `account-deletion-e2e.js` | 65/65 / 31/31 | Supabase REAL + Stripe TEST + Venice simulado |
+| `voice-supabase-e2e.js` | 11/11 | Supabase REAL + Venice simulado |
+| Comprobación básica de la Preview (sin generar contenido) | 9/9 | Preview real |
+| Vídeo real con Venice | No ejecutado (sin autorización de gasto) | — |
+
 ## 2026-12-11 · Bloque A optimizado: procedencia de imágenes para vídeo (0021)
 | Prueba | Resultado | Tipo |
 | --- | --- | --- |
