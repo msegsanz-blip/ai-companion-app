@@ -14,7 +14,7 @@ const check = (label, ok, detail = "") => { ok ? pass++ : fail++; console.log(`$
 
 (async () => {
   const b = await chromium.launch();
-  const ctx = await b.newContext({ ...devices["Pixel 7"] });
+  const ctx = await b.newContext({ ...devices["Pixel 7"], extraHTTPHeaders: { Origin: new URL(BASE).origin } });
   const p = await ctx.newPage();
   const errs = [];
   p.on("pageerror", (e) => errs.push(e.message));
@@ -95,7 +95,7 @@ const check = (label, ok, detail = "") => { ok ? pass++ : fail++; console.log(`$
   check("tras recargar: estado de bloqueo conservado", (await p.locator("text=Foto bloqueada").count()) === 2 && (await p.locator(`main img[src*='${item}']`).count()) === 1);
 
   // 8. Aislamiento: otro usuario no puede ver ni desbloquear esa foto
-  const ctx2 = await b.newContext();
+  const ctx2 = await b.newContext({ extraHTTPHeaders: { Origin: new URL(BASE).origin } });
   const p2 = await ctx2.newPage();
   await p2.goto(BASE + "/verificar-edad");
   await p2.fill("input[type=date]", "1990-05-01");

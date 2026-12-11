@@ -88,7 +88,9 @@ export async function mediaFailure(opts: {
     }
   } else if (error instanceof StoreError) {
     status = error.status;
-    reason = error.message;
+    // Errores internos (500): el texto de Postgres o Storage solo va al registro, nunca al usuario ni al chat (S-8).
+    reason = error.status === 500 ? `Ha fallado el servidor. Inténtalo de nuevo (ref. ${ref}).` : error.message;
+    if (error.status === 500) console.error(JSON.stringify({ event: "internal_error", ref, message: error.message.slice(0, 500) }));
     code = (error as StoreError & { code?: string }).code ?? "storage";
     if (stage !== "context") stage = "storage";
   } else {

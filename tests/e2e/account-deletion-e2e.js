@@ -134,7 +134,7 @@ const payRefs = new Set();
     const emailB = `kascai-e2e+del-b-${crypto.randomBytes(4).toString("hex")}@example.com`;
     const sb = await signup(B, emailB);
     users.add(sb.id);
-    const anon = await request.newContext({ baseURL: BASE });
+    const anon = await request.newContext({ baseURL: BASE, extraHTTPHeaders: { Origin: new URL(BASE).origin } });
     await anon.post("/api/verificar-edad", { data: { birthdate: "1990-05-01", acceptTerms: true, acceptRules: true } });
     const r401 = await del(anon, { confirm: "ELIMINAR" });
     const snapshotA = JSON.stringify(await residue(idA));

@@ -23,13 +23,13 @@ const sentPhotos = (list = photos) => list.map((p) => ({ id: p.id, dataUrl: "dat
 const which = (hash) => (hash === sha(portrait) ? "portrait" : photos.find((p) => sha(p.bytes) === hash)?.id ?? "UNKNOWN");
 
 // age gate cookie
-const r = await fetch(`${BASE}/api/verificar-edad`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ birthdate: "1990-05-01", acceptTerms: true, acceptRules: true }) });
+const r = await fetch(`${BASE}/api/verificar-edad`, { method: "POST", headers: { Origin: new URL(BASE).origin, "Content-Type": "application/json" }, body: JSON.stringify({ birthdate: "1990-05-01", acceptTerms: true, acceptRules: true }) });
 const cookie = r.headers.get("set-cookie").split(";")[0];
 
 let pass = 0, fail = 0;
 async function run(label, { request, hist = history(), sent = sentPhotos(), expect }) {
   await fetch(`${FAKE}/__reset`);
-  const res = await fetch(`${BASE}/api/chat/video`, { method: "POST", headers: { "Content-Type": "application/json", Cookie: cookie }, body: JSON.stringify({ character, history: hist, memory: [], photos: sent, request, fromChat: true }) });
+  const res = await fetch(`${BASE}/api/chat/video`, { method: "POST", headers: { Origin: new URL(BASE).origin, "Content-Type": "application/json", Cookie: cookie }, body: JSON.stringify({ character, history: hist, memory: [], photos: sent, request, fromChat: true }) });
   const data = await res.json();
   const st = await (await fetch(`${FAKE}/__state`)).json();
   const q = st.queue[0];

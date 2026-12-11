@@ -207,6 +207,8 @@ async function extended(req, res, url, p, raw, body, u, admin) {
   const tm = p.match(/^\/rest\/v1\/(characters|conversations|messages|media_items)$/);
   if (tm) {
     const name = tm[1];
+    // Error interno de Postgres simulado (S-8: su texto nunca debe llegar al usuario).
+    if (FAIL.has(`table:${name}`)) return json(res, 500, { code: "42P01", message: `relation "public.${name}_secreto" does not exist`, details: "pg internal detail", hint: null });
     if (req.method === "GET") {
       let rows = filterRows(visible(T[name]), url);
       if (name === "conversations" && (url.searchParams.get("select") ?? "").includes("character:")) rows = rows.map((c) => ({ ...c, character: T.characters.find((x) => x.id === c.character_id) }));

@@ -42,16 +42,17 @@ async function toVeniceError(res: Response): Promise<VeniceError> {
   } catch {
     /* cuerpo no JSON */
   }
-  const suffix = detail ? ` (${detail})` : "";
+  // El detalle del proveedor solo va al registro del servidor, nunca al usuario (S-8).
+  if (detail) console.warn(JSON.stringify({ event: "venice_error", status: res.status, detail: detail.slice(0, 300) }));
   switch (res.status) {
     case 401:
-      return new VeniceError(`Venice rechazó la clave de API o el modelo requiere un plan superior${suffix}.`, 502, "unauthorized");
+      return new VeniceError(`Venice rechazó la clave de API o el modelo requiere un plan superior.`, 502, "unauthorized");
     case 402:
       return new VeniceError("La cuenta de Venice no tiene saldo suficiente para esta función.", 402, "insufficient_balance");
     case 403:
-      return new VeniceError(`Venice ha denegado la solicitud${suffix}.`, 502, "unauthorized");
+      return new VeniceError(`Venice ha denegado la solicitud.`, 502, "unauthorized");
     case 404:
-      return new VeniceError(`Venice no encontró el recurso solicitado${suffix}.`, 404, "not_found");
+      return new VeniceError(`Venice no encontró el recurso solicitado.`, 404, "not_found");
     case 413:
       return new VeniceError("La imagen enviada a Venice es demasiado grande.", 413, "bad_request");
     case 422:
@@ -60,9 +61,9 @@ async function toVeniceError(res: Response): Promise<VeniceError> {
       return new VeniceError("Demasiadas peticiones a Venice. Espera unos segundos y vuelve a intentarlo.", 429, "rate_limited");
     case 500:
     case 503:
-      return new VeniceError(`El modelo de Venice no está disponible ahora mismo${suffix}. Inténtalo más tarde.`, 503, "model_unavailable");
+      return new VeniceError(`El modelo de Venice no está disponible ahora mismo. Inténtalo más tarde.`, 503, "model_unavailable");
     default:
-      return new VeniceError(`Error de Venice (${res.status})${suffix}.`, 502, res.status === 400 ? "bad_request" : "upstream");
+      return new VeniceError(`Error de Venice (${res.status}).`, 502, res.status === 400 ? "bad_request" : "upstream");
   }
 }
 

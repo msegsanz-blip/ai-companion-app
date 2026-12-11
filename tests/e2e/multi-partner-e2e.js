@@ -25,7 +25,7 @@ const otpFor = async (email) => {
   return d.email_otp ?? d.properties?.email_otp;
 };
 async function signup(label) {
-  const api = await request.newContext({ baseURL: BASE });
+  const api = await request.newContext({ baseURL: BASE, extraHTTPHeaders: { Origin: new URL(BASE).origin } });
   await api.post("/api/verificar-edad", { data: { birthdate: "1990-05-01", acceptTerms: true, acceptRules: true } });
   const email = `kascai-e2e+${label}-${crypto.randomBytes(4).toString("hex")}@example.com`;
   const v = await api.post("/api/auth/verify", { data: { email, code: await otpFor(email), acceptTerms: true } });

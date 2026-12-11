@@ -26,7 +26,7 @@ async function otpFor(email) {
   return d.email_otp ?? d.properties.email_otp;
 }
 async function appSession(label) {
-  const api = await request.newContext({ baseURL: BASE });
+  const api = await request.newContext({ baseURL: BASE, extraHTTPHeaders: { Origin: new URL(BASE).origin } });
   await api.post("/api/verificar-edad", { data: { birthdate: "1990-05-01", acceptTerms: true, acceptRules: true } });
   const email = `kascai-e2e+${label}-${crypto.randomBytes(4).toString("hex")}@example.com`;
   return { api, email };
@@ -338,7 +338,7 @@ const accessToken = async (api) => {
     check("limpieza global: sin secreto o con secreto incorrecto se rechaza", [401, 404].includes(cronNo.status) && [401, 404].includes(cronBad.status), `${cronNo.status}/${cronBad.status}`);
 
     // 6. Persistencia entre dispositivos y cierre de sesión
-    const B = await request.newContext({ baseURL: BASE, storageState: await A.api.storageState() });
+    const B = await request.newContext({ baseURL: BASE, extraHTTPHeaders: { Origin: new URL(BASE).origin }, storageState: await A.api.storageState() });
     const state = await (await B.get("/api/companion")).json();
     check("otro dispositivo con la misma cuenta: misma pareja y conversación", state.mode === "supabase" && state.state?.character?.name === "Lucy" && state.state.messages.length >= 6, `${state.state?.messages?.length} mensajes`);
     check("la foto desbloqueada sigue desbloqueada al recuperar la conversación", state.state.messages.some((m) => m.mediaItemId === locked.mediaItemId && m.locked === false));
@@ -354,7 +354,7 @@ const accessToken = async (api) => {
     const msgsBefore = (await (await admin(`/rest/v1/messages?select=id,conversations!inner(user_id)&conversations.user_id=eq.${meA.id}`)).json()).length;
     const browser = await chromium.launch();
     try {
-      const ctx = await browser.newContext({ baseURL: BASE, storageState: before, viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+      const ctx = await browser.newContext({ baseURL: BASE, extraHTTPHeaders: { Origin: new URL(BASE).origin }, storageState: before, viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
       const page = await ctx.newPage();
       await page.goto("/chat");
       await page.getByRole("button", { name: "Tu cuenta" }).click();

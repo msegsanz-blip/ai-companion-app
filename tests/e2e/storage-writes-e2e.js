@@ -18,7 +18,7 @@ let pass = 0, fail = 0;
 const check = (label, ok, detail = "") => { ok ? pass++ : fail++; console.log(`${ok ? "PASS" : "FAIL"} ${label}${detail ? `  [${detail}]` : ""}`); };
 
 (async () => {
-  const api = await request.newContext({ baseURL: BASE });
+  const api = await request.newContext({ baseURL: BASE, extraHTTPHeaders: { Origin: new URL(BASE).origin } });
   await fetch(VEN + "/__reset");
   // Puerta de edad y acceso con código.
   await api.post("/api/verificar-edad", { data: { birthdate: "1990-05-01", acceptTerms: true, acceptRules: true } });

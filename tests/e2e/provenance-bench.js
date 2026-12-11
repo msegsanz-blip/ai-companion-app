@@ -27,7 +27,7 @@ async function measure(fn) {
   const rows = { create: [], photo: [], video: [] };
   for (let i = 0; i < N; i++) {
     // Una IP simulada por usuario: el límite real de 10 códigos por IP cada 15 min sigue intacto.
-    const api = await request.newContext({ baseURL: BASE, extraHTTPHeaders: { "x-forwarded-for": `10.77.${LABEL.length}.${i + 1}` } });
+    const api = await request.newContext({ baseURL: BASE, extraHTTPHeaders: { Origin: new URL(BASE).origin, "x-forwarded-for": `10.77.${LABEL.length}.${i + 1}` } });
     const email = `bench-${LABEL}-${i}-${Date.now()}@test.local`;
     await api.post("/api/verificar-edad", { data: { birthdate: "1990-05-01", acceptTerms: true, acceptRules: true } });
     await api.post("/api/auth/otp", { data: { email, acceptTerms: true } });

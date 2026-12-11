@@ -1,5 +1,17 @@
 # Resultados de pruebas
 
+## 2026-12-11 · Bloque B: seguridad HTTP y control de acceso (entorno aislado)
+| Prueba | Resultado | Tipo |
+| --- | --- | --- |
+| `tests/unit/http-security.test.ts` (nueva) + `npm test` | 305/305 | Unitarias |
+| `http-security-e2e.js` (nueva: cabeceras, 20 rutas × 4 variantes de origen, flujo legítimo, usuario B, errores, límite por IP) | 23/23 | **SIMULADO** |
+| `misconfig-e2e.mjs` (nueva: Vercel sin Supabase y configuración incompleta) | 14/14 + 14/14 | Modo local, Venice simulado |
+| `csp-report-e2e.js` (nueva: CSP solo informe en Chromium, Android e iPhone emulados; control negativo detecta avisos) | 8/8, 0 avisos | **SIMULADO** |
+| `auth-e2e` / `locked-photo-e2e` / `video-provenance-e2e` / `storage-writes-e2e` | 23/23 / 16/16 / 26/26 / 14/14 | **SIMULADO** |
+| `mod-e2e` / `video-ref-test` / `voice-e2e2` | 101/101 / 12/12 / 10/10 | Modo local, Venice simulado |
+| `tsc`, `eslint`, `build` | OK | — |
+| Supabase real, Stripe TEST real, Safari real | No ejecutado (no autorizado en esta fase) | — |
+
 ## 2026-12-11 · Activación real del bloque A (0020 + 0021 + registro inicial)
 | Prueba | Resultado | Tipo |
 | --- | --- | --- |

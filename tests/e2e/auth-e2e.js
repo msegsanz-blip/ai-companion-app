@@ -16,7 +16,7 @@ async function passAgeGate(p) {
 
 (async () => {
   const b = await chromium.launch();
-  const ctx = await b.newContext({ ...devices["Pixel 7"] });
+  const ctx = await b.newContext({ ...devices["Pixel 7"], extraHTTPHeaders: { Origin: new URL(BASE).origin } });
   const p = await ctx.newPage();
   const errs = [];
   p.on("pageerror", (e) => errs.push(e.message));
@@ -69,7 +69,7 @@ async function passAgeGate(p) {
 
   // 6. Sesión persistente (otro contexto con las mismas cookies = reabrir el navegador)
   const state = await ctx.storageState();
-  const ctx2 = await b.newContext({ ...devices["Pixel 7"], storageState: state });
+  const ctx2 = await b.newContext({ ...devices["Pixel 7"], storageState: state, extraHTTPHeaders: { Origin: new URL(BASE).origin } });
   const p2 = await ctx2.newPage();
   await p2.goto(BASE + "/acceder");
   await p2.waitForURL(/\/crear/);
@@ -89,7 +89,7 @@ async function passAgeGate(p) {
 
   // 9. Google (OAuth con PKCE) y vinculación por correo verificado
   await fetch(`${FAKE}/__google-email?email=nuevo@test.local`);
-  const ctx3 = await b.newContext({ ...devices["Pixel 7"] });
+  const ctx3 = await b.newContext({ ...devices["Pixel 7"], extraHTTPHeaders: { Origin: new URL(BASE).origin } });
   const p3 = await ctx3.newPage();
   await p3.goto(BASE + "/acceder");
   await passAgeGate(p3);
@@ -103,7 +103,7 @@ async function passAgeGate(p) {
   check("mismo correo verificado con Google: misma cuenta (sin duplicado) y misma pareja", linked.length === 1 && linked[0].providers.join() === "email,google" && p3.url().endsWith("/chat"));
 
   // 10. Código caducado
-  const ctx4 = await b.newContext({ ...devices["Pixel 7"] });
+  const ctx4 = await b.newContext({ ...devices["Pixel 7"], extraHTTPHeaders: { Origin: new URL(BASE).origin } });
   const p4 = await ctx4.newPage();
   await p4.goto(BASE + "/acceder");
   await passAgeGate(p4);

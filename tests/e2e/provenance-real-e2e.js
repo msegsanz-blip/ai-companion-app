@@ -29,7 +29,7 @@ const accessToken = async (api) => {
 
 (async () => {
   try {
-    const api = await request.newContext({ baseURL: BASE });
+    const api = await request.newContext({ baseURL: BASE, extraHTTPHeaders: { Origin: new URL(BASE).origin } });
     await api.post("/api/verificar-edad", { data: { birthdate: "1990-05-01", acceptTerms: true, acceptRules: true } });
     const email = `kascai-e2e+prov-${crypto.randomBytes(4).toString("hex")}@example.com`;
     const link = await (await admin("/auth/v1/admin/generate_link", { method: "POST", body: JSON.stringify({ type: "magiclink", email }) })).json();

@@ -26,7 +26,7 @@ async function login(api, email) {
 }
 
 (async () => {
-  const api = await request.newContext({ baseURL: BASE });
+  const api = await request.newContext({ baseURL: BASE, extraHTTPHeaders: { Origin: new URL(BASE).origin } });
   const email = `video-${Date.now()}@test.local`;
   const uid = await login(api, email);
   await fetch(VEN + "/__reset");
@@ -157,7 +157,7 @@ async function login(api, email) {
   check("…pero no se puede animar (422), sin cobro", v.status === 422 && v.j.rule === "provenance_missing" && v.queued === 0, `${v.status} ${v.j.rule}`);
 
   // 10. Otro usuario no puede usar la pareja ni sus imágenes.
-  const api2 = await request.newContext({ baseURL: BASE });
+  const api2 = await request.newContext({ baseURL: BASE, extraHTTPHeaders: { Origin: new URL(BASE).origin } });
   await login(api2, `otro-${Date.now()}@test.local`);
   const vs0 = await ven("/__state");
   const steal = await api2.post("/api/chat/video", { data: { partnerId, request: "haz un vídeo de la última foto", fromChat: true, idempotencyKey: crypto.randomUUID(), confirmCredits: true } });

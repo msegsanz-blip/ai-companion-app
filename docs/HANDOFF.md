@@ -2,6 +2,13 @@
 
 **Última sesión:** 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
 
+## Sesión 4o (2026-12-11): bloque B (seguridad HTTP y control de acceso), solo en entorno aislado
+- S-2 (sin modo local en Vercel o con configuración incompleta), S-3 (origen en todas las APIs que modifican o
+  gastan), S-4 (cabeceras; CSP completa en solo informe), S-8 (errores 500 genéricos con `ref`), S-9 (límite por IP
+  de `auth/verify`) y comparación de firmas en tiempo constante. Detalle: `docs/ACTIVACION_BLOQUE_B.md`.
+- Las pruebas E2E con el cliente HTTP de Playwright envían ahora `Origin` (como el navegador).
+- **No publicado ni desplegado**: pendiente de aprobación. Sin cambios en Supabase.
+
 ## Sesión 4n (2026-12-11): bloque A ACTIVADO en el Supabase real y la Preview
 - 0020 y 0021 aplicadas al Supabase real (registradas hasta 0021). Storage `media`: solo `media: read own`.
 - Registro inicial ejecutado: 2 retratos + 2 fotos en `pending` (comprobación única al primer vídeo). Archivos intactos

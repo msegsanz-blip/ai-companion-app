@@ -1,18 +1,24 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
-import { hmac } from "@/lib/age/token";
+import { hmac, safeEqual } from "@/lib/age/token";
 import { VeniceError } from "@/lib/venice/config";
 import { StoreError } from "@/lib/server/store";
 
+/**
+ * Respuesta de error. Los mensajes preparados para el usuario se devuelven tal cual; los errores internos (500: base
+ * de datos, Storage, configuración) se registran en el servidor con una referencia y el usuario recibe un mensaje
+ * genérico con esa referencia, nunca el texto de Postgres, Storage o el proveedor (S-8).
+ */
 export function errorResponse(e: unknown) {
   if (e instanceof VeniceError) return NextResponse.json({ error: e.message, code: e.code }, { status: e.status });
-  if (e instanceof StoreError) {
+  if (e instanceof StoreError && e.status !== 500) {
     const code = (e as StoreError & { code?: string }).code ?? "storage";
     return NextResponse.json({ error: e.message, code }, { status: e.status });
   }
-  console.error(e);
-  return NextResponse.json({ error: "Error inesperado en el servidor.", code: "internal" }, { status: 500 });
+  const ref = crypto.randomUUID().slice(0, 8);
+  console.error(JSON.stringify({ event: "internal_error", ref, name: e instanceof Error ? e.name : typeof e, message: e instanceof Error ? e.message.slice(0, 500) : String(e).slice(0, 500) }));
+  return NextResponse.json({ error: `Error inesperado en el servidor. Inténtalo de nuevo (ref. ${ref}).`, code: "internal", ref }, { status: 500 });
 }
 
 export const badRequest = (error: string, status = 400, extra: Record<string, unknown> = {}) =>
@@ -81,7 +87,7 @@ const sha256 = (data: Uint8Array | string) => createHash("sha256").update(data).
 export const signImage = (bytes: Uint8Array, context: string) => hmac(`img:${sha256(bytes)}:${sha256(context)}`);
 
 export async function verifyImageSignature(bytes: Uint8Array, context: string, token: unknown) {
-  return typeof token === "string" && token.length > 0 && (await signImage(bytes, context)) === token;
+  return typeof token === "string" && token.length > 0 && safeEqual(await signImage(bytes, context), token);
 }
 
 /**
@@ -121,7 +127,7 @@ export async function signJob(job: VideoJob) {
 export async function readJob(token: unknown): Promise<{ job: VideoJob; pastDeadline: boolean; tooOld: boolean } | null> {
   if (typeof token !== "string") return null;
   const [payload, sig] = token.split(".");
-  if (!payload || !sig || (await hmac(`job:${payload}`)) !== sig) return null;
+  if (!payload || !sig || !safeEqual(await hmac(`job:${payload}`), sig)) return null;
   try {
     const job = JSON.parse(Buffer.from(payload, "base64url").toString()) as VideoJob;
     const age = Date.now() - job.issuedAt;

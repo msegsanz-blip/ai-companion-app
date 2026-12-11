@@ -3,6 +3,8 @@ import { createServerClient } from "@supabase/ssr";
 import { AGE_COOKIE, verifyAgeToken } from "@/lib/age/token";
 import { isPublicPath } from "@/lib/age/public-paths";
 import { isAccountRequiredPath } from "@/lib/auth/config";
+import { deploymentMode } from "@/lib/deployment";
+import { isSameOriginRequest, needsOriginCheck } from "@/lib/request-origin";
 
 /**
  * Puerta de acceso para adultos: crear pareja, chat y todas las APIs exigen una
@@ -11,7 +13,18 @@ import { isAccountRequiredPath } from "@/lib/auth/config";
  */
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
-  if (isPublicPath(pathname)) return NextResponse.next();
+  // CSRF: las APIs que modifican datos o generan costes solo aceptan peticiones del propio sitio.
+  if (needsOriginCheck(request.method, pathname) && !isSameOriginRequest(request.headers)) {
+    console.info(JSON.stringify({ event: "security", op: "origin_check", outcome: "blocked", method: request.method, path: pathname }));
+    return NextResponse.json({ error: "Petición no permitida.", code: "origin" }, { status: 403 });
+  }
+  if (isPublicPath(pathname)) return NextResponse.next(); // sin contenido privado ni llamadas de pago
+  // Configuración incompleta (o Vercel sin Supabase): nunca se abre en modo local, sin cuentas ni cobros.
+  if (deploymentMode() === "misconfigured") {
+    console.error(JSON.stringify({ event: "security", op: "deployment_mode", outcome: "misconfigured", path: pathname }));
+    if (pathname.startsWith("/api/")) return NextResponse.json({ error: "Servicio no disponible temporalmente.", code: "unavailable" }, { status: 503 });
+    return new NextResponse("Kascai no está disponible temporalmente. Inténtalo más tarde.", { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
+  }
 
   if (request.cookies.get("age_blocked")?.value === "1") {
     return NextResponse.redirect(new URL("/bloqueado", request.url));
@@ -33,16 +46,13 @@ export const config = {
   matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
 };
 
-const supabaseConfigured = () =>
-  Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY && process.env.SUPABASE_SERVICE_ROLE_KEY);
-
 /**
  * Con cuentas (Supabase configurado): renueva la sesión en cada petición y exige haber iniciado sesión en
  * /crear, /chat y las APIs privadas. La identidad se valida con Supabase Auth (getUser), no solo por la cookie.
- * Sin Supabase, la app sigue en modo local (temporal).
+ * Sin Supabase (solo fuera de Vercel, ver deploymentMode), la app sigue en modo local de desarrollo.
  */
 async function accountGate(request: NextRequest) {
-  if (!supabaseConfigured()) return NextResponse.next();
+  if (deploymentMode() === "local") return NextResponse.next();
   let response = NextResponse.next({ request });
   const supabase = createServerClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
     cookieOptions: { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/" },

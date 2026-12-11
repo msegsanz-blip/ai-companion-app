@@ -16,7 +16,7 @@ const check = (label, ok, detail = "") => { ok ? pass++ : fail++; console.log(`$
 const users = [];
 
 async function signup() {
-  const api = await request.newContext({ baseURL: BASE });
+  const api = await request.newContext({ baseURL: BASE, extraHTTPHeaders: { Origin: new URL(BASE).origin } });
   await api.post("/api/verificar-edad", { data: { birthdate: "1990-05-01", acceptTerms: true, acceptRules: true } });
   const email = `kascai-e2e+switch-${crypto.randomBytes(4).toString("hex")}@example.com`;
   const d = await (await admin("/auth/v1/admin/generate_link", { method: "POST", body: JSON.stringify({ type: "magiclink", email }) })).json();

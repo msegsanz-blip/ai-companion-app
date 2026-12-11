@@ -27,6 +27,14 @@ export async function hmac(data: string) {
     .replace(/=+$/, "");
 }
 
+/** Comparación en tiempo constante (firmas HMAC): no revela cuántos caracteres coinciden. */
+export function safeEqual(a: string, b: string) {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
 export async function createAgeToken(method: AgeMethod) {
   const payload = `${method}.${Date.now()}`;
   return `${payload}.${await hmac(payload)}`;
@@ -40,7 +48,7 @@ export async function verifyAgeToken(token: string | undefined): Promise<boolean
   const issued = Number(payload.split(".")[1]);
   if (!Number.isFinite(issued) || Date.now() - issued > AGE_COOKIE_MAX_AGE * 1000) return false;
   try {
-    return (await hmac(payload)) === token.slice(i + 1);
+    return safeEqual(await hmac(payload), token.slice(i + 1));
   } catch {
     return false;
   }

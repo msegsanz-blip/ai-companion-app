@@ -15,9 +15,9 @@ const character = (age, name = "Lucy") => ({ id: "lucy", name, age, appearance, 
 const photoMsg = (age, name = "Lucy") => ({ id: "ph1", role: "assistant", kind: "image", content: "En el sofá", scene: "the woman on a sofa", createdAt: "2026-12-02T10:00:00Z" });
 const photoPayload = (age, name = "Lucy") => [{ id: "ph1", dataUrl: "data:image/webp;base64," + photo.toString("base64"), token: hmac(`img:${sha(photo)}:${sha(`photo:${ctxStr(name, age)}`)}`) }];
 
-const r0 = await fetch(`${BASE}/api/verificar-edad`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ birthdate: "1990-05-01", acceptTerms: true, acceptRules: true }) });
+const r0 = await fetch(`${BASE}/api/verificar-edad`, { method: "POST", headers: { Origin: new URL(BASE).origin, "Content-Type": "application/json" }, body: JSON.stringify({ birthdate: "1990-05-01", acceptTerms: true, acceptRules: true }) });
 const cookie = r0.headers.get("set-cookie").split(";")[0];
-const post = async (path, body) => { const r = await fetch(`${BASE}${path}`, { method: "POST", headers: { "Content-Type": "application/json", Cookie: cookie }, body: JSON.stringify(body) }); return { status: r.status, data: await r.json().catch(() => ({})) }; };
+const post = async (path, body) => { const r = await fetch(`${BASE}${path}`, { method: "POST", headers: { Origin: new URL(BASE).origin, "Content-Type": "application/json", Cookie: cookie }, body: JSON.stringify(body) }); return { status: r.status, data: await r.json().catch(() => ({})) }; };
 const reset = () => fetch(`${FAKE}/__reset`);
 const state = async () => (await fetch(`${FAKE}/__state`)).json();
 
