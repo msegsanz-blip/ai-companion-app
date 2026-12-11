@@ -87,7 +87,7 @@ const payRefs = new Set();
   const browser = await chromium.launch();
   try {
     const emailA = `kascai-e2e+del-a-${crypto.randomBytes(4).toString("hex")}@example.com`;
-    const ctxA = await browser.newContext({ baseURL: BASE });
+    const ctxA = await browser.newContext({ baseURL: BASE, extraHTTPHeaders: { Origin: new URL(BASE).origin } });
     const A = ctxA.request;
 
     // 1. Alta por correo
@@ -129,7 +129,7 @@ const payRefs = new Set();
       !!csId && !!cus && sub.status === "active" && w1.status === 200 && w2.status === 200 && summary.activePlan?.id === "basic", `${sub.status} ${w2.body.detail}`);
 
     // 4. Seguridad (cuenta B, que NO debe verse afectada)
-    const ctxB = await browser.newContext({ baseURL: BASE });
+    const ctxB = await browser.newContext({ baseURL: BASE, extraHTTPHeaders: { Origin: new URL(BASE).origin } });
     const B = ctxB.request;
     const emailB = `kascai-e2e+del-b-${crypto.randomBytes(4).toString("hex")}@example.com`;
     const sb = await signup(B, emailB);
@@ -141,7 +141,10 @@ const payRefs = new Set();
     const rNoConfirm = await del(B, {});
     const rWrong = await del(B, { confirm: "eliminar" });
     const rOtherId = await del(B, { confirm: "ELIMINAR", userId: idA });
-    const rNoOrigin = await del(B, { confirm: "ELIMINAR" }, {});
+    // Sin Origin de verdad: el contexto añade Origin a todo, así que se usa fetch con la cookie de sesión.
+    const cookieB = (await B.storageState()).cookies.map((c) => `${c.name}=${c.value}`).join("; ");
+    const nr = await fetch(`${BASE}/api/account/delete`, { method: "POST", headers: { "Content-Type": "application/json", Cookie: cookieB }, body: JSON.stringify({ confirm: "ELIMINAR" }) });
+    const rNoOrigin = { status: () => nr.status };
     const rEvil = await del(B, { confirm: "ELIMINAR" }, { Origin: "https://evil.example" });
     const rGet = await B.get("/api/account/delete");
     check("sin sesión: 401", r401.status() === 401, String(r401.status()));
@@ -208,7 +211,7 @@ const payRefs = new Set();
     check("tarea de reanudación: nada pendiente de esta cuenta", Array.isArray(resume.results), JSON.stringify(resume).slice(0, 120));
 
     // 9. Nuevo registro con el mismo correo: cuenta nueva y vacía
-    const ctxA2 = await browser.newContext({ baseURL: BASE });
+    const ctxA2 = await browser.newContext({ baseURL: BASE, extraHTTPHeaders: { Origin: new URL(BASE).origin } });
     const A2 = ctxA2.request;
     const sa2 = await signup(A2, emailA);
     users.add(sa2.id);

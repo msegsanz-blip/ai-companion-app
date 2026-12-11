@@ -171,7 +171,11 @@ const cris = "Hombre de pelo castaño, barba corta y ojos marrones, sonrisa ampl
       (await X.api.put("/api/partners", { data: { active: [a1.id] }, headers: ORIGIN })).status(),
     ];
     check("otro usuario no puede ver, usar, editar, activar ni borrar parejas ajenas (404)", xr.every((s) => s === 404), xr.join(","));
-    const noOrigin = await A.api.delete(`/api/partners/${a2.id}`, { data: { confirm: "Beatriz" } });
+    // Sin cabecera Origin (como un formulario o script de otro sitio sin ella): fetch directo con la cookie de sesión.
+    const cookieA = (await A.api.storageState()).cookies.map((c) => `${c.name}=${c.value}`).join("; ");
+    const noOrigin = { status: () => 0 };
+    const nr = await fetch(`${BASE}/api/partners/${a2.id}`, { method: "DELETE", headers: { "Content-Type": "application/json", Cookie: cookieA }, body: JSON.stringify({ confirm: "Beatriz" }) });
+    noOrigin.status = () => nr.status;
     const wrongName = await A.api.delete(`/api/partners/${a2.id}`, { data: { confirm: "Bea" }, headers: ORIGIN });
     check("borrar exige el mismo origen y escribir el nombre exacto", noOrigin.status() === 403 && wrongName.status() === 400);
 

@@ -1,5 +1,16 @@
 # Resultados de pruebas
 
+## 2026-12-11 · Bloque B publicado en la Preview (`4429c35`)
+| Prueba | Resultado | Tipo |
+| --- | --- | --- |
+| Comprobación de la Preview (cabeceras, CSP solo informe, origen ajeno 403, registro, sesión, cierre) | 12/12 | Preview real |
+| `provenance-real-e2e.js` / `real-supabase-e2e.js` | 14/14 / 90/90 | Supabase REAL + Venice simulado |
+| `multi-partner-e2e.js` / `partner-switch-e2e.js` (iPhone emulado) | 31/31 / 25/25 | Supabase REAL + Venice simulado |
+| `stripe-e2e.js` / `account-deletion-e2e.js` | 65/65 / 31/31 | Supabase REAL + Stripe TEST + Venice simulado |
+| `voice-supabase-e2e.js` | 11/11 | Supabase REAL + Venice simulado |
+| Recuentos del Supabase real tras la limpieza | Idénticos a los previos | Supabase REAL |
+| Safari real, Google OAuth real, Venice real | No ejecutado (manual / sin autorización de gasto) | — |
+
 ## 2026-12-11 · Bloque B: seguridad HTTP y control de acceso (entorno aislado)
 | Prueba | Resultado | Tipo |
 | --- | --- | --- |

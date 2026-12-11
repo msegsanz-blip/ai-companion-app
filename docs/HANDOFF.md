@@ -2,6 +2,14 @@
 
 **Última sesión:** 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
 
+## Sesión 4p (2026-12-11): bloque B PUBLICADO en la Preview (`4429c35`)
+- Solo `claude/kascai-diseno` → Preview (Vercel READY). Sin cambios en Supabase, `main`, Producción ni Rolkyn.
+- Comprobación de la Preview 12/12 (cabeceras, CSP solo informe, POST de otro origen → 403, registro y sesión).
+- E2E reales (Supabase real + Stripe TEST + Venice simulado) todos en verde; ver TEST_RESULTS.
+- Ajuste solo de pruebas: `multi-partner` y `account-deletion` envían la petición «sin Origin» con `fetch` (el contexto
+  de Playwright añade `Origin` a todo). Recuentos del Supabase real idénticos a los previos; solo queda la cuenta del usuario.
+- Pendiente manual: Safari real y Google OAuth real. Vídeo con Venice real sin ejecutar.
+
 ## Sesión 4o (2026-12-11): bloque B (seguridad HTTP y control de acceso), solo en entorno aislado
 - S-2 (sin modo local en Vercel o con configuración incompleta), S-3 (origen en todas las APIs que modifican o
   gastan), S-4 (cabeceras; CSP completa en solo informe), S-8 (errores 500 genéricos con `ref`), S-9 (límite por IP
