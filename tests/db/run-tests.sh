@@ -9,5 +9,7 @@ for t in accounts billing limits locked-media payments single-use-keys hold-expi
 "$DIR/expiry-concurrency.test.sh" kascai_test
 "$DIR/partners-concurrency.test.sh" kascai_test
 "$DIR/provenance-concurrency.test.sh" kascai_test
+"$DIR/provenance-backfill.test.sh"
+"$DIR/rollback-0021-0020.test.sh"
 "$DIR/backfill.test.sh"
 "$DIR/multi-partner-migration.test.sh"

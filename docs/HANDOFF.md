@@ -2,6 +2,14 @@
 
 **Última sesión:** 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
 
+## Sesión 4m (2026-12-11): preparación de la activación del bloque A
+- Script de registro inicial `scripts/backfill-media-provenance.mjs` (simulación por defecto, `--apply`; idempotente,
+  `pending`, solo lee Storage). Prueba aislada `tests/db/provenance-backfill.test.sh` (20/20).
+- Reversión `supabase/rollback/0021_0020_rollback.sql`, probada (`tests/db/rollback-0021-0020.test.sh`).
+- Secuencia, compatibilidad, punto de restauración y recuperación: `docs/ACTIVACION_BLOQUE_A.md`.
+- E2E real de procedencia: `tests/e2e/provenance-real-e2e.js`.
+- Selector de parejas en Safari de iPhone: confirmado por el usuario; ya no es incidencia pendiente.
+
 ## Sesión 4l (2026-12-11): bloque A optimizado — procedencia de imágenes para vídeo (0021)
 - Los vídeos solo parten del retrato original o de fotos generadas por Kascai y validadas. Nunca de fotos subidas por el
   usuario (petición detectada por texto en `src/lib/video-source.ts` → 422 `user_photo` antes de reservar créditos).
@@ -41,8 +49,8 @@
   `switchTo` vacía en el acto el chat anterior (mensajes, memoria, texto, adjunto, nota de voz, avisos, panel) y carga la
   elegida; `partnerRef` descarta respuestas que lleguen tras cambiar (además, el selector se desactiva mientras hay una
   respuesta o un cambio en curso).
-- **Pendiente: confirmar en el iPhone real.** Para probar WebKit aquí haría falta permitir la descarga de navegadores
-  de Playwright en la red del entorno.
+- **Confirmado por el usuario (2026-12-11) en Safari de iPhone real: funciona correctamente.** No es una incidencia
+  pendiente. (WebKit sigue sin poder ejecutarse en este entorno de pruebas.)
 
 ## Sesión 4i (2026-12-10): varias parejas por cuenta (0019)
 - Límites aprobados: parejas **activas** prueba 1 · Basic 2 · Premium 3 (`plans.max_partners`, `partners.trial_max`);

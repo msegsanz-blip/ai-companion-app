@@ -31,7 +31,7 @@
   Pati ↔ Susan sin recargar (cabecera, retrato, campo de escritura, URL, historial, check, cierre del desplegable, el toque
   llega a la opción), mensaje nuevo guardado en la pareja correcta, memoria separada en el panel, última pareja recordada,
   respuesta en curso sin mezclarse, pareja bloqueada con aviso y vuelta a la activa.
-- **WebKit/Safari: no ejecutado** (el navegador no se puede descargar con la red de la sesión). No probado en iPhone real.
+- **WebKit/Safari: no ejecutado** (el navegador no se puede descargar con la red de la sesión). Probado por el usuario en Safari de iPhone real (2026-12-11): funciona correctamente.
 - Regresión: multi-partner 31/31 · real-supabase 90/90 · voice-e2e2 10/10 · unitarias 296/296 · tsc, eslint, build OK.
 
 ## 2026-12-10 · Varias parejas por cuenta (0019)
