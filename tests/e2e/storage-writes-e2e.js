@@ -65,7 +65,7 @@ const check = (label, ok, detail = "") => { ok ? pass++ : fail++; console.log(`$
   const vdj = await video.json();
   const vmsg = vdj.messages?.find((m) => m.kind === "video");
   const vs = await ven("/__state");
-  check("vídeo en cola tras comprobar la edad del fotograma (el retrato guardado)", video.ok() && vs.ageChecks === 1 && vs.ageCheckShas[0] === stored.sha && vs.queueShas[0] === stored.sha, `${video.status()} ${vdj.error ?? ""} checks=${vs.ageChecks}`);
+  check("vídeo en cola desde el retrato registrado, sin comprobación de edad repetida (0021)", video.ok() && vs.ageChecks === 0 && vs.queueShas[0] === stored.sha, `${video.status()} ${vdj.error ?? ""} checks=${vs.ageChecks}`);
   let delivered = null;
   for (let i = 0; i < 5 && vmsg?.job; i++) {
     const st = await (await api.post("/api/chat/video/status", { data: { job: vmsg.job } })).json();

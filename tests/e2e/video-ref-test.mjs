@@ -34,7 +34,8 @@ async function run(label, { request, hist = history(), sent = sentPhotos(), expe
   const st = await (await fetch(`${FAKE}/__state`)).json();
   const q = st.queue[0];
   const got = q ? which(q.imageSha) : `no video (${res.status}: ${data.error ?? ""})`;
-  const ok = expect === "notice" ? !q && res.status === 422 && /playa/.test(data.error) : got === expect;
+  const ok = expect === "notice" ? !q && res.status === 422 && /playa/.test(data.error)
+    : expect === "blocked" ? !q && res.status === 422 && data.rule === "provenance_missing" : got === expect;
   ok ? pass++ : fail++;
   console.log(`${ok ? "PASS" : "FAIL"} ${label}\n     -> first frame: ${got}${q ? ` | model ${q.model} | ${q.duration} ${q.resolution} | negative ${q.negative}` : ""}`);
   if (q) console.log(`     prompt: ${q.prompt}`);
@@ -50,8 +51,10 @@ await run("5. 'la foto del vestido rojo' -> photo 2", { request: "quiero un víd
 await run("6. impossible from the frame (beach) -> notice, no video, no cost", { request: "un vídeo en la playa", expect: "notice" });
 await run("7. no photos in chat -> portrait fallback", { request: "un vídeo saludándome", hist: history(0), sent: [], expect: "portrait" });
 const forged = [...sentPhotos(photos.slice(0, 2)), { id: "p3", dataUrl: "data:image/webp;base64," + portrait.toString("base64"), token: photos[2].token }];
-await run("8. latest photo replaced by another image (bad signature) -> ignored, uses photo 2", { request: "un vídeo saludándome", sent: forged, expect: "p2" });
-await run("9. photos not signed at all -> portrait fallback", { request: "un vídeo saludándome", sent: sentPhotos().map((p) => ({ ...p, token: "x" })), expect: "portrait" });
+// 0021: una foto que no se puede verificar nunca se anima NI se sustituye en silencio por otra imagen.
+await run("8. latest photo replaced by another image (bad signature) -> blocked, never another image", { request: "un vídeo saludándome", sent: forged, expect: "blocked" });
+await run("8b. same chat, explicit 'la primera foto' (signed) -> photo 1", { request: "hazme un vídeo de la primera foto", sent: forged, expect: "p1" });
+await run("9. photos not signed at all -> blocked (no portrait substitution)", { request: "un vídeo saludándome", sent: sentPhotos().map((p) => ({ ...p, token: "x" })), expect: "blocked" });
 await run("10. photo id not in history -> ignored", { request: "un vídeo saludándome", hist: history(2), expect: "p2" });
 await run("11. planner fails -> literal request + most recent photo", { request: "un vídeo FAILPLAN saludando", expect: "p3" });
 console.log(`\n${pass} passed, ${fail} failed`);

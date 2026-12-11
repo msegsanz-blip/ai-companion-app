@@ -38,7 +38,8 @@ const json = (res, status, body, headers = {}) => { res.writeHead(status, { "Con
 const authError = (res, status, code, msg) => json(res, status, { code: status, error_code: code, msg });
 
 /* ----------------------------------------------- Tablas, Storage y negocio (simulados) */
-const T = { characters: [], conversations: [], messages: [], media_items: [] };
+const T = { characters: [], conversations: [], messages: [], media_items: [], media_provenance: [] };
+const FAIL = new Set(); // fallos simulados: provenance_insert | provenance_rpc | download
 const OBJ = new Map(); // "bucket/path" -> { bytes, mime }
 const B = new Map(); // usuario -> { visible, blurred, balance, reserved, holds: Map }
 const bill = (id) => { if (!B.has(id)) B.set(id, { visible: 0, blurred: 0, balance: 0, reserved: 0, holds: new Map() }); return B.get(id); };
@@ -73,6 +74,21 @@ async function extended(req, res, url, p, raw, body, u, admin) {
   if (p === "/__object") { const o = OBJ.get(url.searchParams.get("key")); return o ? json(res, 200, { sha: crypto.createHash("sha256").update(o.bytes).digest("hex"), size: o.bytes.length }) : json(res, 404, {}); }
   if (p === "/__objects") return json(res, 200, [...OBJ.keys()]);
   if (p === "/__uploads") return json(res, 200, S.uploads);
+  if (p === "/__provenance") return json(res, 200, T.media_provenance);
+  if (p === "/__fail") { const op = url.searchParams.get("op"); if (url.searchParams.get("on") === "0") FAIL.delete(op); else FAIL.add(op); return json(res, 200, [...FAIL]); }
+  // Manipulación directa de un archivo (como haría quien saltara Storage): cambia sus bytes.
+  if (p === "/__tamper") { const k = url.searchParams.get("key"); const o = OBJ.get(k); if (!o) return json(res, 404, {}); o.bytes = Buffer.concat([o.bytes, Buffer.from("x")]); return json(res, 200, { ok: true }); }
+  // Siembra: foto de la pareja SIN registro de procedencia, o registro antiguo (pending) de un archivo existente.
+  if (p === "/__seed-photo") {
+    const conv = T.conversations.find((c) => c.character_id === body.character);
+    const id = crypto.randomUUID();
+    const path = `${conv.user_id}/${body.character}/${id}.webp`;
+    OBJ.set(`media/${path}`, { bytes: Buffer.from(body.image, "base64"), mime: "image/webp" });
+    T.messages.push({ id, conversation_id: conv.id, role: "assistant", kind: "image", content: body.caption ?? "Foto antigua", media_path: path, status: "ready", created_at: new Date().toISOString() });
+    if (body.provenance) T.media_provenance.push({ id: crypto.randomUUID(), user_id: conv.user_id, character_id: body.character, source: "chat_photo", bucket: "media", path, sha256: crypto.createHash("sha256").update(Buffer.from(body.image, "base64")).digest("hex"), mime: "image/webp", validation: body.provenance, checking_until: null, message_id: id, media_item_id: null });
+    return json(res, 200, { id, path });
+  }
+  if (p === "/__provenance-set") { const r = T.media_provenance.find((x) => x.id === body.id || (body.source && x.character_id === body.character && x.source === body.source)); if (!r) return json(res, 404, {}); Object.assign(r, body.patch); return json(res, 200, r); }
   // Storage
   const st = p.match(/^\/storage\/v1\/object\/(sign\/|list\/)?([^/]+)\/?(.*)$/);
   if (st) {
@@ -85,7 +101,7 @@ async function extended(req, res, url, p, raw, body, u, admin) {
     // 0020: solo el servidor (clave de servicio) sube archivos; el usuario conserva la lectura de su carpeta.
     if (req.method === "POST" || req.method === "PUT") { S.uploads.push({ key, admin }); if (!admin) return json(res, 403, { error: "Unauthorized", message: "new row violates row-level security policy" });
       if (OBJ.has(key)) return json(res, 409, { error: "Duplicate", message: "The resource already exists" }); OBJ.set(key, { bytes: Buffer.from(raw, "latin1"), mime: req.headers["content-type"] ?? "application/octet-stream" }); return json(res, 200, { Key: key }); }
-    if (req.method === "GET") { if (!allowed) return json(res, 400, { error: "not_found" }); const o = OBJ.get(key); if (!o) return json(res, 400, { error: "not_found" }); res.writeHead(200, { "Content-Type": o.mime }); return res.end(o.bytes); }
+    if (req.method === "GET") { if (!allowed) return json(res, 400, { error: "not_found" }); if (FAIL.has("download")) return json(res, 500, { error: "storage down" }); const o = OBJ.get(key); if (!o) return json(res, 400, { error: "not_found" }); res.writeHead(200, { "Content-Type": o.mime }); return res.end(o.bytes); }
   }
   // Parejas (0019, emulación mínima: plan de prueba con 1 activa; la lógica real está probada en PostgreSQL: tests/db)
   const prpc = p.match(/^\/rest\/v1\/rpc\/(partners_state|partner_access|partner_can_create|partner_create)$/);
@@ -105,6 +121,29 @@ async function extended(req, res, url, p, raw, body, u, admin) {
     const c = mine.find((x) => x.id === body.p_character);
     if (c && body.p_touch) c.last_used_at = new Date().toISOString();
     return json(res, 200, !c ? "not_found" : c.active === false ? "blocked" : "active");
+  }
+  // Procedencia (0021, emulación mínima; la lógica real y su concurrencia están probadas en PostgreSQL: tests/db)
+  const vrpc = p.match(/^\/rest\/v1\/rpc\/(media_provenance_for_video|media_provenance_claim|media_provenance_settle)$/);
+  if (vrpc) {
+    if (!admin) return json(res, 401, { message: "permission denied" });
+    if (FAIL.has("provenance_rpc")) return json(res, 500, { code: "XX000", message: "db down" });
+    S.provenanceRpc = (S.provenanceRpc ?? 0) + 1;
+    if (vrpc[1] === "media_provenance_for_video") {
+      const rows = T.media_provenance.filter((r) => r.user_id === body.p_user && r.character_id === body.p_character &&
+        (r.source === "portrait" || (body.p_messages ?? []).includes(r.message_id) || (body.p_items ?? []).includes(r.media_item_id)));
+      return json(res, 200, rows.map((r) => ({ ...r, item_locked: r.media_item_id ? (T.media_items.find((m) => m.id === r.media_item_id && m.user_id === body.p_user)?.locked ?? null) : null })));
+    }
+    const r = T.media_provenance.find((x) => x.id === body.p_id && x.user_id === body.p_user && x.sha256 === body.p_sha256);
+    if (!r) return json(res, 200, "not_found");
+    if (vrpc[1] === "media_provenance_claim") {
+      if (r.validation !== "pending") return json(res, 200, r.validation);
+      if (r.checking_until && r.checking_until > Date.now()) return json(res, 200, "busy");
+      r.checking_until = Date.now() + 120000;
+      S.claims = (S.claims ?? 0) + 1;
+      return json(res, 200, "claimed");
+    }
+    if (r.validation === "pending") { if (body.p_outcome !== "release") r.validation = body.p_outcome; r.checking_until = null; }
+    return json(res, 200, r.validation);
   }
   // Funciones de negocio (emulación mínima; la lógica real está probada en PostgreSQL: tests/db)
   const rpc = p.match(/^\/rest\/v1\/rpc\/(billing_\w+)$/);
@@ -156,6 +195,15 @@ async function extended(req, res, url, p, raw, body, u, admin) {
     return json(res, 200, null);
   }
   // Tablas
+  if (p === "/rest/v1/media_provenance" && req.method === "POST") {
+    if (!admin) return json(res, 403, { message: "permission denied for table media_provenance" });
+    if (FAIL.has("provenance_insert")) return json(res, 500, { code: "XX000", message: "db down" });
+    const rows = Array.isArray(body) ? body : [body];
+    if (rows.some((r) => T.media_provenance.some((x) => x.bucket === r.bucket && x.path === r.path))) return json(res, 409, { code: "23505", message: "duplicate key" });
+    if (rows.some((r) => !/^[0-9a-f]{64}$/.test(r.sha256) || !r.path.startsWith(r.user_id + "/"))) return json(res, 400, { code: "23514", message: "check violation" });
+    T.media_provenance.push(...rows.map((r) => ({ id: crypto.randomUUID(), checking_until: null, ...r })));
+    return json(res, 201, []);
+  }
   const tm = p.match(/^\/rest\/v1\/(characters|conversations|messages|media_items)$/);
   if (tm) {
     const name = tm[1];
@@ -197,7 +245,7 @@ http.createServer(async (req, res) => {
   S.calls.push(`${req.method} ${p}${url.search.includes("grant_type") ? url.search : ""}`);
 
   // ---- controles de la prueba
-  if (p === "/__state") return json(res, 200, { users: [...S.users.values()], partners: [...S.partners], calls: S.calls, codes: Object.fromEntries([...S.codes].map(([k, v]) => [k, v.code])) });
+  if (p === "/__state") return json(res, 200, { claims: S.claims ?? 0, provenanceRpc: S.provenanceRpc ?? 0, users: [...S.users.values()], partners: [...S.partners], calls: S.calls, codes: Object.fromEntries([...S.codes].map(([k, v]) => [k, v.code])) });
   if (p === "/__partner") {
     const user = url.searchParams.get("user");
     S.partners.add(user);

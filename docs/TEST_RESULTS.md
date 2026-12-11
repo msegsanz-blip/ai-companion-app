@@ -1,5 +1,18 @@
 # Resultados de pruebas
 
+## 2026-12-11 · Bloque A optimizado: procedencia de imágenes para vídeo (0021)
+| Prueba | Resultado | Tipo |
+| --- | --- | --- |
+| `tests/db/media-provenance.test.sql` (nueva) | 39/39 | PostgreSQL local |
+| `tests/db/provenance-concurrency.test.sh` (12 reclamaciones paralelas) | 1 reclamada, 11 ocupadas | PostgreSQL local |
+| `npm run test:db` completo | 301 PASS, 0 fallos | PostgreSQL local |
+| `tests/e2e/video-provenance-e2e.js` (nueva: retrato, foto, subida del usuario, manipulación, sin registro, heredada, bloqueada/desbloqueada, otra pareja/usuario, concurrencia, fallos, reserva/cobro/reembolso) | 26/26 | **SIMULADO** (Supabase + Venice) |
+| `storage-writes-e2e.js` / `locked-photo-e2e.js` | 14/14 / 16/16 | **SIMULADO** |
+| `mod-e2e.mjs` / `video-ref-test.mjs` / `voice-e2e2.js` | 101/101 / 12/12 / 10/10 | Modo local, Venice simulado |
+| `npm test`, `tsc`, `eslint`, `build` | 297/297, OK | — |
+| Rendimiento (simuladores, N=15, medianas del servidor) | vídeo 22,8→25,5-27,0 ms, −1 llamada Venice; foto 22,9→29,1-29,8 ms; verificación del fotograma 1,4 ms; hash 0,06 ms (51 KB) | **SIMULADO**: no son tiempos reales de Venice |
+| Supabase real | Sin cambios; 0020/0021 sin aplicar; E2E reales pendientes | — |
+
 ## 2026-12-11 · Bloque A: Storage solo escribible por el servidor (0020) y edad del fotograma del vídeo
 | Prueba | Resultado | Tipo |
 | --- | --- | --- |

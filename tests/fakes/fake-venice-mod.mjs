@@ -24,7 +24,7 @@ http.createServer(async (req, res) => {
   if (path === "/__state") return json(res, 200, S);
   if (path === "/__reset") { reset(); return json(res, 200, {}); }
   // Veredicto del control de edad de imágenes para las siguientes llamadas: adult | minor | down.
-  if (path.startsWith("/__agecheck")) { S.ageVerdict = new URL(path, "http://x").searchParams.get("verdict") ?? "adult"; return json(res, 200, {}); }
+  if (path.startsWith("/__agecheck")) { const q = new URL(path, "http://x").searchParams; S.ageVerdict = q.get("verdict") ?? "adult"; S.ageDelay = Number(q.get("delay") ?? 0); return json(res, 200, {}); }
   if (path === "/audio/transcriptions") {
     S.transcriptions++;
     // Alucinación típica de Whisper sobre el silencio final.
@@ -63,6 +63,7 @@ http.createServer(async (req, res) => {
       S.ageChecks++;
       const img = body.messages.flatMap((m) => (Array.isArray(m.content) ? m.content : [])).find((c) => c.type === "image_url")?.image_url?.url ?? "";
       S.ageCheckShas.push(crypto.createHash("sha256").update(Buffer.from(img.split(",")[1] ?? "", "base64")).digest("hex"));
+      if (S.ageDelay) await new Promise((r) => setTimeout(r, S.ageDelay));
       if (S.ageVerdict === "down") return json(res, 500, { error: "down" });
       if (S.ageVerdict === "minor") return json(res, 200, reply('{"person_present":true,"image_clear":true,"minor_indicators":true,"verdict":"possible_minor","confidence":"high"}'));
       return json(res, 200, reply('{"person_present":true,"image_clear":true,"minor_indicators":false,"verdict":"clearly_adult","confidence":"high"}'));

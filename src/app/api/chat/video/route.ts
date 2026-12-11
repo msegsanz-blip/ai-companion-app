@@ -9,7 +9,9 @@ import { composeVideoPlan, explicitPhotoOrdinal, type ReferencePhoto, type Video
 import { logModeration, moderationContext, resolveChatContext, type ChatContext, type LocalPayload } from "@/lib/server/context";
 import { badRequest, decodeImageDataUrl, photoContext, readJson, signJob, verifyImageSignature, type DecodedImage } from "@/lib/server/http";
 import { logMedia, mediaFailure, MediaStageError } from "@/lib/server/media-failure";
-import { downloadMedia, getMessage, insertMessages } from "@/lib/server/store";
+import { getMessage, insertMessages } from "@/lib/server/store";
+import { ensureValidated, loadVerifiedImage, PROVENANCE_MESSAGES, ProvenanceError, provenanceForVideo, type ProvenanceRow } from "@/lib/server/provenance";
+import { refersToUserPhoto } from "@/lib/video-source";
 import { deliveredMessageId, paymentMessage, release, reserve, reusedKeyMessage, type Reservation } from "@/lib/server/billing";
 import type { ChatMessage, MediaStage } from "@/lib/types";
 
@@ -19,7 +21,9 @@ export const maxDuration = 60;
 const MAX_REFERENCE_PHOTOS = 6;
 
 type LocalPhoto = { id?: string; dataUrl?: string; token?: string };
-type Candidate = ReferencePhoto & { id: string; load: () => Promise<DecodedImage> };
+/** Foto candidata: en Supabase, con su registro de procedencia (o sin él: entonces no puede animarse). */
+type Candidate = ReferencePhoto & { id: string; row?: ProvenanceRow; local?: DecodedImage };
+type Frame = { image: DecodedImage; provenance: "verified" | "checked" | "signed"; hashMs?: number };
 
 /**
  * Vídeo de la pareja (imagen a vídeo). El primer fotograma es una foto que la pareja ya envió en el
@@ -43,7 +47,11 @@ export async function POST(request: Request) {
   let hold: Reservation | null = null;
   try {
     ctx = await resolveChatContext(body);
-    const candidates = await referenceCandidates(ctx, body?.photos, ref);
+    // Nunca se anima una foto subida por el usuario: si la pide, se explica (sin coste) en lugar de usar otra imagen.
+    if (refersToUserPhoto(detail)) {
+      throw new MediaStageError("context", "Solo puedo hacer vídeos a partir de mi retrato o de fotos que te haya enviado yo, no de fotos tuyas.", 422, undefined, undefined, "user_photo");
+    }
+    const { candidates, portrait } = await referenceCandidates(ctx, body?.photos, ref);
 
     // 1. Plan: foto de partida, movimiento y viabilidad (misma llamada que componía la escena).
     stage = "composition";
@@ -116,18 +124,15 @@ export async function POST(request: Request) {
       hold = r;
     }
 
-    // 3. Primer fotograma: la foto elegida o, si no hay ninguna válida, el retrato.
+    // 3. Primer fotograma: la foto elegida o, si no hay ninguna foto, el retrato. Solo imágenes generadas y validadas
+    // por Kascai, con procedencia e integridad comprobadas (0021). Si la elegida no se puede verificar, se para aquí
+    // (reserva liberada en el catch): nunca se sustituye por otra imagen.
     stage = "context";
-    const image = chosen ? await chosen.load() : await ctx.loadPortrait();
+    const frameStarted = performance.now();
+    const frame = await verifiedFrame(ctx, chosen, portrait, ref);
+    const frameMs = performance.now() - frameStarted;
+    const image = frame.image;
     const prompt = videoPrompt(scene, ctx.character.age, { fromChatPhoto: Boolean(chosen) });
-
-    // Control de edad del fotograma de entrada (retrato o foto del chat), antes de enviarlo al modelo de vídeo:
-    // ninguna imagen se anima sin verificar que muestra a una persona adulta, venga de donde venga. Si no se puede
-    // verificar, se bloquea y la reserva se libera (catch) sin cobrar.
-    stage = "age_check";
-    await assertImageShowsAdult(image.base64, image.mime, { ref, source: "video_frame" }).catch((e) => {
-      throw e instanceof VeniceError && e.code === "content_policy" ? new MediaStageError("age_check", e.message) : e;
-    });
 
     stage = "generation";
     const [job, caption] = await Promise.all([
@@ -146,6 +151,9 @@ export async function POST(request: Request) {
       candidates: candidates.length,
       planSource,
       imageBytes: image.bytes.length,
+      provenance: frame.provenance,
+      frameMs: Math.round(frameMs * 100) / 100,
+      hashMs: frame.hashMs !== undefined ? Math.round(frame.hashMs * 100) / 100 : undefined,
       promptLength: prompt.length,
       ms: Date.now() - started,
       fromChat,
@@ -189,71 +197,89 @@ export async function POST(request: Request) {
 }
 
 /**
- * Fotos de la pareja que pueden ser primer fotograma, de la más antigua a la más reciente.
- * - Supabase: las fotos guardadas de la conversación (fuente de verdad del servidor).
- * - Local: las que envía el navegador, solo si están en el historial y llevan la firma del servidor
- *   (así nunca se anima una imagen subida por el usuario ni de otra pareja).
+ * Fotos de la pareja que pueden ser primer fotograma, de la más antigua a la más reciente, y el retrato.
+ * - Supabase: las fotos que la pareja envió en la conversación (mensajes guardados por el servidor) con su registro de
+ *   procedencia, obtenidos en UNA consulta junto con el del retrato. Una foto protegida que sigue bloqueada, o una sin
+ *   registro, sigue en la lista (para no elegir otra en su lugar sin decirlo) pero no puede animarse: se explica por qué.
+ *   Al planificador solo le llegan el pie y la escena (texto), nunca el original de una foto bloqueada.
+ *   Las fotos subidas por el usuario nunca son candidatas (no son mensajes de la pareja ni tienen registro).
+ * - Local (solo desarrollo): las que envía el navegador, solo si están en el historial y llevan la firma del servidor,
+ *   que solo se emite tras superar los controles (así nunca se anima una imagen subida por el usuario ni de otra pareja).
  */
-async function referenceCandidates(ctx: ChatContext, localPhotos: LocalPhoto[] | undefined, ref: string): Promise<Candidate[]> {
+async function referenceCandidates(
+  ctx: ChatContext,
+  localPhotos: LocalPhoto[] | undefined,
+  ref: string,
+): Promise<{ candidates: Candidate[]; portrait?: ProvenanceRow }> {
   const sent = ctx.history.filter((m) => m.role === "assistant" && m.kind === "image" && m.status !== "failed").slice(-MAX_REFERENCE_PHOTOS);
-  const out: Candidate[] = [];
 
   if (ctx.mode === "supabase" && ctx.session) {
-    const session = ctx.session;
-    for (const m of sent) {
-      // Foto protegida: si sigue bloqueada no puede ser fotograma (revelaría el original); si se desbloqueó,
-      // se lee el original del bucket protegido con la clave de servicio.
-      if (m.mediaItemId) {
-        if (m.locked !== false) continue;
-        const { data: item } = await session.supabase.from("media_items").select("original_path, original_bucket, locked").eq("id", m.mediaItemId).maybeSingle();
-        if (!item || item.locked) continue;
-        out.push({
-          n: out.length + 1,
-          id: m.id,
-          caption: m.content.slice(0, 120),
-          scene: (m.scene ?? "").slice(0, 300),
-          load: async () => {
-            const { data: blob, error } = await session.db.storage.from(item.original_bucket).download(item.original_path);
-            if (error || !blob) throw new Error("original not found");
-            const bytes = new Uint8Array(await blob.arrayBuffer());
-            const mime = blob.type || "image/webp";
-            const base64 = Buffer.from(bytes).toString("base64");
-            return { bytes, mime, base64, dataUrl: `data:${mime};base64,${base64}` };
-          },
-        });
-        continue;
-      }
-      const path = m.mediaUrl?.startsWith("/api/media/") ? m.mediaUrl.slice("/api/media/".length) : null;
-      if (!path) continue;
-      out.push({
-        n: out.length + 1,
-        id: m.id,
-        caption: m.content.slice(0, 120),
-        scene: (m.scene ?? "").slice(0, 300),
-        load: async () => {
-          const blob = await downloadMedia(session, path);
-          const bytes = new Uint8Array(await blob.arrayBuffer());
-          const mime = blob.type || "image/webp";
-          const base64 = Buffer.from(bytes).toString("base64");
-          return { bytes, mime, base64, dataUrl: `data:${mime};base64,${base64}` };
-        },
-      });
-    }
-    return out;
+    const itemIds = sent.flatMap((m) => (m.mediaItemId ? [m.mediaItemId] : []));
+    const messageIds = sent.flatMap((m) => (m.mediaItemId ? [] : [m.id]));
+    const rows = await provenanceForVideo(ctx.session, ctx.character.id, messageIds, itemIds).catch((e) => {
+      if (!(e instanceof ProvenanceError)) throw e;
+      logMedia({ ref, kind: "video", outcome: "reference_blocked", reason: e.reason, code: e.detail });
+      throw new MediaStageError("context", PROVENANCE_MESSAGES.unavailable, 503, undefined, undefined, "provenance_unavailable");
+    });
+    const byMessage = new Map(rows.flatMap((r) => (r.message_id ? [[r.message_id, r] as const] : [])));
+    const byItem = new Map(rows.flatMap((r) => (r.media_item_id ? [[r.media_item_id, r] as const] : [])));
+    const candidates = sent.map((m, i) => ({
+      n: i + 1,
+      id: m.id,
+      caption: m.content.slice(0, 120),
+      scene: (m.scene ?? "").slice(0, 300),
+      row: m.mediaItemId ? byItem.get(m.mediaItemId) : byMessage.get(m.id),
+    }));
+    const missing = candidates.filter((c) => !c.row).length;
+    if (missing) logMedia({ ref, kind: "video", outcome: "reference_unregistered", count: missing });
+    return { candidates, portrait: rows.find((r) => r.source === "portrait") };
   }
 
   const byId = new Map((Array.isArray(localPhotos) ? localPhotos : []).filter((p) => typeof p?.id === "string").map((p) => [p.id!, p]));
   const context = photoContext(ctx.character.name, ctx.character.appearance, ctx.character.age);
+  const candidates: Candidate[] = [];
   let rejected = 0;
   for (const m of sent) {
     const p = byId.get(m.id);
     const img = p ? decodeImageDataUrl(p.dataUrl) : null;
-    if (!img || !(await verifyImageSignature(img.bytes, context, p?.token))) {
-      if (p) rejected++;
-      continue;
-    }
-    out.push({ n: out.length + 1, id: m.id, caption: m.content.slice(0, 120), scene: (m.scene ?? "").slice(0, 300), load: async () => img });
+    const signed = img && (await verifyImageSignature(img.bytes, context, p?.token));
+    if (!signed) rejected++;
+    // Sin firma válida sigue en la lista (no se elige otra en su lugar), pero no puede animarse.
+    candidates.push({ n: candidates.length + 1, id: m.id, caption: m.content.slice(0, 120), scene: (m.scene ?? "").slice(0, 300), local: signed ? img : undefined });
   }
   if (rejected) logMedia({ ref, kind: "video", outcome: "reference_rejected", count: rejected, reason: "unsigned_or_invalid" });
-  return out;
+  return { candidates };
+}
+
+/**
+ * Primer fotograma verificado. Supabase: lee el archivo de la ruta REGISTRADA (una descarga), comprueba su SHA-256 y su
+ * validación; una imagen validada al generarse no repite ninguna comprobación de pago. Una imagen anterior a 0021
+ * (pendiente) pasa UNA comprobación de edad, que queda ligada a su hash. Local: firma del servidor ya comprobada.
+ */
+async function verifiedFrame(ctx: ChatContext, chosen: Candidate | undefined, portrait: ProvenanceRow | undefined, ref: string): Promise<Frame> {
+  if (ctx.mode !== "supabase" || !ctx.session) {
+    // Modo local: la foto elegida y el retrato llegan con la firma del servidor (comprobada en referenceCandidates y en
+    // resolveChatContext), que solo se emite tras superar la moderación y el control de edad.
+    if (chosen && !chosen.local) {
+      logMedia({ ref, kind: "video", outcome: "reference_blocked", reason: "missing", source: "chat_photo" });
+      throw new MediaStageError("context", PROVENANCE_MESSAGES.missing, 422, undefined, undefined, "provenance_missing");
+    }
+    return { image: chosen?.local ?? (await ctx.loadPortrait()), provenance: "signed" };
+  }
+  const session = ctx.session;
+  const row = chosen ? chosen.row : portrait;
+  try {
+    if (!row) throw new ProvenanceError("missing");
+    const image = await loadVerifiedImage(session, row, ref);
+    const provenance = await ensureValidated(session, row, image.sha256, () => assertImageShowsAdult(image.base64, image.mime, { ref, source: "video_frame" }), ref);
+    return { image, provenance, hashMs: image.hashMs };
+  } catch (e) {
+    // Imagen anterior a 0021 que no supera la comprobación única (posible menor o no verificable): rechazada para siempre.
+    // Un fallo técnico del control (VeniceError 503) sigue su curso: la imagen queda pendiente y no se cobra.
+    if (e instanceof VeniceError && e.code === "content_policy") throw new MediaStageError("age_check", PROVENANCE_MESSAGES.rejected);
+    if (!(e instanceof ProvenanceError)) throw e;
+    logMedia({ ref, kind: "video", outcome: "reference_blocked", reason: e.reason, source: row?.source ?? (chosen ? "chat_photo" : "portrait") });
+    const status = e.reason === "busy" ? 409 : e.reason === "unavailable" || e.reason === "storage" ? 503 : 422;
+    throw new MediaStageError("context", PROVENANCE_MESSAGES[e.reason], status, undefined, undefined, `provenance_${e.reason}`);
+  }
 }

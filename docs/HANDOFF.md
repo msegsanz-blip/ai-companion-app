@@ -2,6 +2,22 @@
 
 **Última sesión:** 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
 
+## Sesión 4l (2026-12-11): bloque A optimizado — procedencia de imágenes para vídeo (0021)
+- Los vídeos solo parten del retrato original o de fotos generadas por Kascai y validadas. Nunca de fotos subidas por el
+  usuario (petición detectada por texto en `src/lib/video-source.ts` → 422 `user_photo` antes de reservar créditos).
+- **0021 `media_provenance`**: registro escrito solo por el servidor (RLS sin políticas, solo `service_role`) con
+  usuario, pareja, origen (`portrait|chat_photo`), bucket/ruta, SHA-256 del contenido exacto, `validation`
+  (`verified|pending|rejected`) y mensaje o `media_item`. RPC `media_provenance_for_video` (candidatos en 1 consulta),
+  `media_provenance_claim`/`settle` (comprobación única de edad para imágenes heredadas, sin duplicados en concurrencia).
+- Registro en el flujo normal (`recordProvenance`, en paralelo): al crear pareja y al enviar foto (visible o bloqueada),
+  con los bytes que el servidor ya tiene. El vídeo descarga la imagen una vez, compara el hash y falla cerrado
+  (409/422/503, sin cobro) si falta, no coincide, está bloqueada, rechazada o en comprobación. Sin sustituciones
+  silenciosas (fotos bloqueadas o sin registro ya no se saltan hacia otra).
+- Se elimina la comprobación de edad por vídeo de `fb4aabb` (−1 llamada de visión por vídeo).
+- **0020 y 0021 NO aplicadas al Supabase real; registro inicial de las 4 imágenes reales NO ejecutado.** Orden
+  obligatorio: migraciones antes de desplegar el código (si no, los vídeos fallan cerrados con 503).
+- Commit local sin publicar (la publicación despliega Preview y no está autorizada).
+
 ## Sesión 4k (2026-12-11): auditoría integral y bloque A (Storage y retratos)
 - Auditoría de solo lectura (informe en el chat). Punto de restauración: etiqueta local `kascai-pre-auditoria` = `b329203`.
 - **Fallo P0:** las políticas `media: insert own` / `media: delete own` (0002, activas en el Supabase real) dejaban al

@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { getSupabaseServerClient, isSupabaseConfigured } from "@/lib/supabase/server";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import type { Character, ChatMessage, CompanionState } from "@/lib/types";
+import { recordProvenance } from "@/lib/server/provenance";
 
 /**
  * Persistencia en Supabase (Postgres + Storage).
@@ -240,7 +241,12 @@ export async function createCharacter(
     await session.db.storage.from(MEDIA_BUCKET).remove([path]).catch(() => undefined);
     throw partnerLimitError(outcome);
   }
-  const { data: character, error } = await session.supabase.from("characters").select(CHARACTER_COLUMNS).eq("id", characterId).single();
+  // Procedencia del retrato (0021), en paralelo con la lectura de la pareja: sin espera añadida. El retrato llega
+  // firmado por el servidor, que solo lo firma tras superar la moderación y el control de edad (companion/portrait).
+  const [, { data: character, error }] = await Promise.all([
+    recordProvenance(session, { characterId, source: "portrait", bucket: MEDIA_BUCKET, path, bytes: input.portrait.bytes, mime: input.portrait.mime }),
+    session.supabase.from("characters").select(CHARACTER_COLUMNS).eq("id", characterId).single(),
+  ]);
   if (error) fail("leer personaje", error);
   return { character: toCharacter(character as CharacterRow), messages: [], memory: [] };
 }
@@ -546,7 +552,7 @@ export async function saveLockedPhoto(
   session: Session,
   characterId: string,
   input: { original: { bytes: Uint8Array; mime: string }; preview: { bytes: Uint8Array; mime: string } },
-): Promise<string> {
+): Promise<{ id: string; originalPath: string }> {
   const originalPath = `${session.userId}/${crypto.randomUUID()}.${extFor(input.original.mime)}`;
   const previewPath = `${session.userId}/${crypto.randomUUID()}.webp`;
   const up = await session.db.storage.from("locked").upload(originalPath, input.original.bytes, { contentType: input.original.mime, upsert: false });
@@ -558,5 +564,5 @@ export async function saveLockedPhoto(
     .select("id")
     .single();
   if (error || !data) fail("guardar foto bloqueada", error);
-  return (data as { id: string }).id;
+  return { id: (data as { id: string }).id, originalPath };
 }

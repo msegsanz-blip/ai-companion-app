@@ -9,6 +9,7 @@ import { composeMediaScene, stripMediaMarkers } from "@/lib/media-intent";
 import { logModeration, moderationContext, resolveChatContext, type ChatContext, type LocalPayload } from "@/lib/server/context";
 import { badRequest, photoContext, readJson, signImage, toDataUrl } from "@/lib/server/http";
 import { getMessage, insertMessages, saveLockedPhoto, saveMediaForCharacter } from "@/lib/server/store";
+import { recordProvenance } from "@/lib/server/provenance";
 import { capture, deliveredMessageId, paymentMessage, release, reserve, reusedKeyMessage, type Reservation } from "@/lib/server/billing";
 import { makeLockedPreview } from "@/lib/media/locked-preview";
 import { logMedia, mediaFailure, MediaStageError, PROVIDER_REJECTED } from "@/lib/server/media-failure";
@@ -180,13 +181,23 @@ export async function POST(request: Request) {
       if (hold?.locked) {
         // Foto de prueba bloqueada: original protegido + vista previa difuminada generada aquí.
         const preview = await makeLockedPreview(bytes);
-        const mediaItemId = await saveLockedPhoto(ctx.session, ctx.character.id, { original: { bytes, mime: image.mime }, preview });
-        messages = await insertMessages(ctx.session, ctx.conversation.id, [...(userMsg ? [userMsg] : []), { ...photoMsg, mediaItemId }]);
+        const saved = await saveLockedPhoto(ctx.session, ctx.character.id, { original: { bytes, mime: image.mime }, preview });
+        const mediaItemId = saved.id;
+        // Procedencia (0021) del original, ya validado (control de edad superado arriba), en paralelo con el mensaje.
+        [messages] = await Promise.all([
+          insertMessages(ctx.session, ctx.conversation.id, [...(userMsg ? [userMsg] : []), { ...photoMsg, mediaItemId }]),
+          recordProvenance(ctx.session, { characterId: ctx.character.id, source: "chat_photo", bucket: "locked", path: saved.originalPath, bytes, mime: image.mime, mediaItemId, ref }),
+        ]);
         await capture(ctx.session, hold.hold_id!, { mediaId: mediaItemId, messageId: photoMsg.id });
       } else {
         const mediaPath = await saveMediaForCharacter(ctx.session, ctx.character.id, bytes, image.mime);
         messages = await insertMessages(ctx.session, ctx.conversation.id, [...(userMsg ? [userMsg] : []), { ...photoMsg, mediaPath }]);
-        if (hold?.hold_id) await capture(ctx.session, hold.hold_id, { messageId: photoMsg.id });
+        // Procedencia (0021) de la foto validada, en paralelo con el cobro (necesita el mensaje ya guardado).
+        const session = ctx.session;
+        await Promise.all([
+          hold?.hold_id ? capture(session, hold.hold_id, { messageId: photoMsg.id }) : Promise.resolve(),
+          recordProvenance(session, { characterId: ctx.character.id, source: "chat_photo", bucket: "media", path: mediaPath, bytes, mime: image.mime, messageId: photoMsg.id, ref }),
+        ]);
       }
     } else {
       photoMsg.mediaUrl = toDataUrl(image.mime, image.base64);
