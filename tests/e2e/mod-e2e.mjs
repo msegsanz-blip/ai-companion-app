@@ -252,6 +252,28 @@ check("respuesta normal -> sin reintento (1 llamada)", c.status === 200 && c.s.c
 c = await chat("Quiero violarte [[reply_refuse]]");
 check("bloqueo legítimo del mensaje del usuario -> aviso de la app (422), sin respuesta del personaje ni reintento", c.status === 422 && c.data.category === "non_consent" && c.s.chat.length === 0);
 
+/* ------------------------------------------------- Control de edad del fotograma del vídeo (0020) */
+console.log("\n== Video frame age check ==");
+const ageVerdict = (v) => fetch(`${FAKE}/__agecheck?verdict=${v}`);
+await reset();
+let vf = await post("/api/chat/video", { character: character(30), history: [photoMsg(30)], memory: [], photos: photoPayload(30), request: "sonríe y saluda", fromChat: true });
+s = await state();
+check("vídeo desde foto del chat: se comprueba la edad del fotograma (1 vez)", vf.status === 200 && s.ageChecks === 1, `${vf.status} checks=${s.ageChecks}`);
+check("el fotograma comprobado es exactamente el que se envía al modelo de vídeo (foto)", s.ageCheckShas[0] === sha(photo) && s.queueShas[0] === sha(photo));
+await reset();
+vf = await post("/api/chat/video", { character: character(30), history: [], memory: [], photos: [], request: "sonríe y saluda", fromChat: true });
+s = await state();
+check("el fotograma comprobado es exactamente el que se envía al modelo de vídeo (retrato)", vf.status === 200 && s.ageCheckShas[0] === sha(portrait) && s.queueShas[0] === sha(portrait));
+await reset(); await ageVerdict("minor");
+vf = await post("/api/chat/video", { character: character(30), history: [], memory: [], photos: [], request: "sonríe y saluda", fromChat: true });
+s = await state();
+check("fotograma con posibles rasgos de menor -> bloqueado (422, age_check), ningún vídeo en cola", vf.status === 422 && vf.data.stage === "age_check" && s.queue.length === 0, `${vf.status} ${vf.data.stage} queue=${s.queue.length}`);
+await reset(); await ageVerdict("down");
+vf = await post("/api/chat/video", { character: character(30), history: [photoMsg(30)], memory: [], photos: photoPayload(30), request: "sonríe y saluda", fromChat: true });
+s = await state();
+check("control de edad no disponible -> no se genera (falla cerrado), ningún vídeo en cola", vf.status >= 500 && s.queue.length === 0, `${vf.status} queue=${s.queue.length}`);
+await reset();
+
 /* ------------------------------------------------------------------- Logs */
 console.log("\n== Logs ==");
 const log = fs.readFileSync(APPLOG, "utf8").split("\n").filter((l) => l.includes('"event":"safety"'));

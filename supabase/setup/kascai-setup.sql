@@ -1,11 +1,11 @@
--- Kascai: configuración completa de la base de datos (19 migraciones: 0001-0019).
+-- Kascai: configuración completa de la base de datos (20 migraciones: 0001-0020).
 -- GENERADO por scripts/build-supabase-setup.mjs a partir de supabase/migrations/. No editar a mano.
 -- Una sola transacción: si algo falla, no se aplica nada. No borra datos.
 begin;
 create schema if not exists supabase_migrations;
 create table if not exists supabase_migrations.schema_migrations (version text primary key, statements text[], name text);
 do $guard$ begin
-  if exists (select 1 from supabase_migrations.schema_migrations where version in ('0001', '0002', '0003', '0004', '0005', '0006', '0007', '0008', '0009', '0010', '0011', '0012', '0013', '0014', '0015', '0016', '0017', '0018', '0019')) then
+  if exists (select 1 from supabase_migrations.schema_migrations where version in ('0001', '0002', '0003', '0004', '0005', '0006', '0007', '0008', '0009', '0010', '0011', '0012', '0013', '0014', '0015', '0016', '0017', '0018', '0019', '0020')) then
     raise exception 'Kascai: estas migraciones ya están aplicadas en este proyecto; no se vuelven a ejecutar.';
   end if;
 end $guard$;
@@ -1773,5 +1773,23 @@ do $$ declare f text; begin
   end loop;
 end $$;
 insert into supabase_migrations.schema_migrations (version, name) values ('0019', 'multi_partner');
+
+-- ===================================================================== 0020_storage_server_writes.sql
+-- 0020 · Storage: solo el servidor escribe en el bucket `media`.
+--
+-- Hasta ahora (0002) cada usuario podía subir y borrar archivos en su carpeta `media/<user_id>/...` con su propia
+-- sesión y la clave pública. Eso permitía sustituir el retrato de una pareja (ruta predecible) por cualquier imagen
+-- sin pasar por la generación firmada, la moderación ni el control de edad, y después usarlo como referencia de fotos
+-- y vídeos. Todas las subidas legítimas ya se hacen desde el servidor, que ahora usa la clave de servicio (que no
+-- depende de estas políticas). Los borrados ya se hacían con la clave de servicio.
+--
+-- Se conserva la lectura de los propios archivos ("media: read own"): el servidor firma URLs y descarga con la sesión
+-- del usuario. No se borra ni se mueve ningún archivo ni dato.
+
+drop policy if exists "media: insert own" on storage.objects;
+drop policy if exists "media: delete own" on storage.objects;
+-- Nunca existió una política de actualización (sobrescritura); se asegura que tampoco la haya.
+drop policy if exists "media: update own" on storage.objects;
+insert into supabase_migrations.schema_migrations (version, name) values ('0020', 'storage_server_writes');
 
 commit;

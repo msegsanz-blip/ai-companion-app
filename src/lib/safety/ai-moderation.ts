@@ -259,7 +259,7 @@ export class AgeCheckError extends VeniceError {
   }
 }
 
-export type AgeCheckSource = "portrait" | "chat_photo" | "user_photo";
+export type AgeCheckSource = "portrait" | "chat_photo" | "user_photo" | "video_frame";
 
 /**
  * Registro de diagnóstico del control de edad: solo metadatos (nunca la imagen,

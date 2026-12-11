@@ -9,7 +9,7 @@ import crypto from "node:crypto";
 
 const PORT = Number(process.argv[2] ?? 3904);
 const RESEND_MS = Number(process.env.FAKE_OTP_RESEND_MS ?? 2000);
-const S = { users: new Map(), codes: new Map(), sessions: new Map(), pkce: new Map(), partners: new Set(), calls: [], googleEmail: "google.user@test.local" };
+const S = { users: new Map(), codes: new Map(), sessions: new Map(), pkce: new Map(), partners: new Set(), calls: [], uploads: [], googleEmail: "google.user@test.local" };
 const b64u = (b) => Buffer.from(b).toString("base64url");
 
 function userFor(email, provider) {
@@ -62,7 +62,7 @@ async function extended(req, res, url, p, raw, body, u, admin) {
     const user = body.user ?? url.searchParams.get("user");
     const portrait = Buffer.from(body.portrait ?? "", "base64");
     const cid = crypto.randomUUID();
-    T.characters.push({ id: cid, user_id: user, name: "Lucy", appearance: "Mujer morena de pelo ondulado y ojos verdes", age: 30, portrait_path: `${user}/${cid}/portrait.webp`, voice_id: "f-calida", created_at: new Date().toISOString() });
+    T.characters.push({ id: cid, user_id: user, name: "Lucy", appearance: "Mujer morena de pelo ondulado y ojos verdes", age: 30, portrait_path: `${user}/${cid}/portrait.webp`, voice_id: "f-calida", active: true, last_used_at: new Date().toISOString(), created_at: new Date().toISOString() });
     T.conversations.push({ id: crypto.randomUUID(), user_id: user, character_id: cid, memory: [], created_at: new Date().toISOString() });
     OBJ.set(`media/${user}/${cid}/portrait.webp`, { bytes: portrait, mime: "image/webp" });
     S.partners.add(user);
@@ -72,6 +72,7 @@ async function extended(req, res, url, p, raw, body, u, admin) {
   if (p === "/__billing") { const b = bill(url.searchParams.get("user")); return json(res, 200, { ...b, holds: [...b.holds.values()] }); }
   if (p === "/__object") { const o = OBJ.get(url.searchParams.get("key")); return o ? json(res, 200, { sha: crypto.createHash("sha256").update(o.bytes).digest("hex"), size: o.bytes.length }) : json(res, 404, {}); }
   if (p === "/__objects") return json(res, 200, [...OBJ.keys()]);
+  if (p === "/__uploads") return json(res, 200, S.uploads);
   // Storage
   const st = p.match(/^\/storage\/v1\/object\/(sign\/|list\/)?([^/]+)\/?(.*)$/);
   if (st) {
@@ -81,8 +82,29 @@ async function extended(req, res, url, p, raw, body, u, admin) {
     if (mode === "list/") return json(res, 200, []);
     if (mode === "sign/" && req.method === "POST") return allowed && OBJ.has(key) ? json(res, 200, { signedURL: `/object/sign/${bucket}/${path}?token=t` }) : json(res, 400, { error: "not_found" });
     if (mode === "sign/" && req.method === "GET") { const o = OBJ.get(key); if (!o) return json(res, 404, {}); res.writeHead(200, { "Content-Type": o.mime }); return res.end(o.bytes); }
-    if (req.method === "POST" || req.method === "PUT") { if (!allowed) return json(res, 403, { error: "Unauthorized" }); OBJ.set(key, { bytes: Buffer.from(raw, "latin1"), mime: req.headers["content-type"] ?? "application/octet-stream" }); return json(res, 200, { Key: key }); }
+    // 0020: solo el servidor (clave de servicio) sube archivos; el usuario conserva la lectura de su carpeta.
+    if (req.method === "POST" || req.method === "PUT") { S.uploads.push({ key, admin }); if (!admin) return json(res, 403, { error: "Unauthorized", message: "new row violates row-level security policy" });
+      if (OBJ.has(key)) return json(res, 409, { error: "Duplicate", message: "The resource already exists" }); OBJ.set(key, { bytes: Buffer.from(raw, "latin1"), mime: req.headers["content-type"] ?? "application/octet-stream" }); return json(res, 200, { Key: key }); }
     if (req.method === "GET") { if (!allowed) return json(res, 400, { error: "not_found" }); const o = OBJ.get(key); if (!o) return json(res, 400, { error: "not_found" }); res.writeHead(200, { "Content-Type": o.mime }); return res.end(o.bytes); }
+  }
+  // Parejas (0019, emulación mínima: plan de prueba con 1 activa; la lógica real está probada en PostgreSQL: tests/db)
+  const prpc = p.match(/^\/rest\/v1\/rpc\/(partners_state|partner_access|partner_can_create|partner_create)$/);
+  if (prpc) {
+    if (!admin) return json(res, 401, { message: "permission denied" });
+    const mine = T.characters.filter((c) => c.user_id === body.p_user);
+    if (prpc[1] === "partner_can_create") return json(res, 200, mine.length >= 1 ? "plan_limit" : "allowed");
+    if (prpc[1] === "partner_create") {
+      if (mine.length >= 1) return json(res, 200, "plan_limit");
+      const now = new Date().toISOString();
+      T.characters.push({ id: body.p_id, user_id: body.p_user, name: body.p_name, appearance: body.p_appearance, age: body.p_age, portrait_path: body.p_portrait_path, voice_id: body.p_voice_id, active: true, last_used_at: now, created_at: now });
+      T.conversations.push({ id: crypto.randomUUID(), user_id: body.p_user, character_id: body.p_id, memory: [], created_at: now });
+      S.partners.add(body.p_user);
+      return json(res, 200, "created");
+    }
+    if (prpc[1] === "partners_state") return json(res, 200, [{ plan_limit: 1, account_max: 3, held: mine.length, active_count: mine.filter((c) => c.active !== false).length }]);
+    const c = mine.find((x) => x.id === body.p_character);
+    if (c && body.p_touch) c.last_used_at = new Date().toISOString();
+    return json(res, 200, !c ? "not_found" : c.active === false ? "blocked" : "active");
   }
   // Funciones de negocio (emulación mínima; la lógica real está probada en PostgreSQL: tests/db)
   const rpc = p.match(/^\/rest\/v1\/rpc\/(billing_\w+)$/);

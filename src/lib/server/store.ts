@@ -169,8 +169,15 @@ export async function listMessageAudio(session: Session, characterId: string): P
   return new Set((data ?? []).map((f) => f.name.match(/^tts-(.+)\.mp3$/)?.[1]).filter((id): id is string => Boolean(id)));
 }
 
+/**
+ * Solo el servidor escribe en Storage (0020: el usuario ya no puede subir ni borrar en su carpeta). Se sube con la
+ * clave de servicio, siempre dentro de la carpeta del propio usuario y sin sobrescribir (upsert: false).
+ */
 export async function uploadMedia(session: Session, path: string, bytes: Uint8Array, mime: string) {
-  const { error } = await session.supabase.storage.from(MEDIA_BUCKET).upload(path, bytes, { contentType: mime, upsert: false });
+  if (!path.startsWith(`${session.userId}/`) || path.split("/").some((p) => p === "" || p === "." || p === "..")) {
+    throw new StoreError("Ruta de archivo no válida.", 400);
+  }
+  const { error } = await session.db.storage.from(MEDIA_BUCKET).upload(path, bytes, { contentType: mime, upsert: false });
   if (error) throw new StoreError(`No se pudo guardar el archivo en Supabase Storage: ${error.message}`);
   return path;
 }

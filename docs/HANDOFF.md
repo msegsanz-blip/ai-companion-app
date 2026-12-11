@@ -2,6 +2,19 @@
 
 **Última sesión:** 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
 
+## Sesión 4k (2026-12-11): auditoría integral y bloque A (Storage y retratos)
+- Auditoría de solo lectura (informe en el chat). Punto de restauración: etiqueta local `kascai-pre-auditoria` = `b329203`.
+- **Fallo P0:** las políticas `media: insert own` / `media: delete own` (0002, activas en el Supabase real) dejaban al
+  usuario borrar y volver a subir su retrato (ruta predecible) con su sesión y la clave pública, y animarlo en vídeo
+  sin control de edad. Datos reales revisados (solo metadatos): los 2 retratos se subieron 0,3-0,4 s antes de crear su
+  pareja y nunca se modificaron; los 6 archivos de `media` están referenciados.
+- Corrección: **0020** quita las políticas de subida y borrado (se mantiene la lectura propia); `uploadMedia` sube con la
+  clave de servicio y solo dentro de `<userId>/`; el vídeo comprueba la edad del fotograma de entrada (falla cerrado,
+  reserva liberada). La API ya exigía retratos firmados por el servidor.
+- **0020 NO aplicada al Supabase real**: pendiente de aprobación. Reversión: recrear las dos políticas de 0002.
+- El Supabase simulado ahora emula 0019 (parejas) y 0020 (solo el servidor escribe); `locked-photo-e2e` estaba roto
+  desde 0019 por esa falta y vuelve a pasar.
+
 ## Sesión 4j (2026-12-10): selector de parejas del chat (iPhone)
 - Fallo en Safari de iPhone: el desplegable se veía pero elegir otra pareja no cambiaba el chat. No reproducible aquí
   (Chromium con iPhone emulado y toques funciona; WebKit no se puede descargar: red de la sesión). Causa más probable:

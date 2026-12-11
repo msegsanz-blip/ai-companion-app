@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { chatCompletion, queueVideo } from "@/lib/venice/client";
-import { mediaDebugEnabled } from "@/lib/venice/config";
-import { moderateContent } from "@/lib/safety/ai-moderation";
+import { mediaDebugEnabled, VeniceError } from "@/lib/venice/config";
+import { assertImageShowsAdult, moderateContent } from "@/lib/safety/ai-moderation";
 import { COMPOSER_REFUSED_REASON, ComposerRefusalError } from "@/lib/safety/refusal";
 import { MAX_MESSAGE_LENGTH } from "@/lib/safety/moderation";
 import { captionMessages, videoPrompt } from "@/lib/persona";
@@ -120,6 +120,14 @@ export async function POST(request: Request) {
     stage = "context";
     const image = chosen ? await chosen.load() : await ctx.loadPortrait();
     const prompt = videoPrompt(scene, ctx.character.age, { fromChatPhoto: Boolean(chosen) });
+
+    // Control de edad del fotograma de entrada (retrato o foto del chat), antes de enviarlo al modelo de vídeo:
+    // ninguna imagen se anima sin verificar que muestra a una persona adulta, venga de donde venga. Si no se puede
+    // verificar, se bloquea y la reserva se libera (catch) sin cobrar.
+    stage = "age_check";
+    await assertImageShowsAdult(image.base64, image.mime, { ref, source: "video_frame" }).catch((e) => {
+      throw e instanceof VeniceError && e.code === "content_policy" ? new MediaStageError("age_check", e.message) : e;
+    });
 
     stage = "generation";
     const [job, caption] = await Promise.all([

@@ -108,6 +108,11 @@ const check = (label, ok, detail = "") => { ok ? pass++ : fail++; console.log(`$
   const stealUnlock = await p2.request.post(BASE + "/api/media/unlock", { data: { mediaItemId: item, confirm: true } });
   check("otro usuario: no ve ni desbloquea la foto ajena", steal.status() === 404 && stealUnlock.status() === 404, `${steal.status()} / ${stealUnlock.status()}`);
 
+  // 0020: todas las subidas a Storage las hace el servidor con la clave de servicio, siempre en la carpeta del usuario.
+  const ups = await sb("/__uploads");
+  check("Storage: todas las subidas las hace el servidor (clave de servicio)", ups.length > 0 && ups.every((u) => u.admin), ups.map((u) => `${u.key.split("/").slice(-1)[0]}:${u.admin ? "servicio" : "usuario"}`).join(", "));
+  check("Storage: ninguna subida fuera de la carpeta de su usuario", ups.every((u) => /^(media|locked)\/[0-9a-f-]{36}\//.test(u.key)));
+
   check("sin errores de JavaScript", errs.length === 0, errs.join(" | "));
   console.log(`\n${pass} passed, ${fail} failed`);
   await b.close();

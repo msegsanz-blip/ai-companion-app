@@ -1,5 +1,18 @@
 # Resultados de pruebas
 
+## 2026-12-11 · Bloque A: Storage solo escribible por el servidor (0020) y edad del fotograma del vídeo
+| Prueba | Resultado | Tipo |
+| --- | --- | --- |
+| `tests/db/storage-writes.test.sql` (nueva; falla sin 0020, pasa con ella) | 12/12 | PostgreSQL local |
+| `npm run test:db` completo | 261 PASS, 0 fallos | PostgreSQL local |
+| Demostración del ataque sin 0020 (`DELETE 1` + `INSERT`) y con 0020 (`DELETE 0` + error RLS) | Reproducido / bloqueado | PostgreSQL local |
+| `tests/e2e/storage-writes-e2e.js` (nueva: retrato, foto y nota de voz del usuario, TTS, vídeo) | 14/14 | **SIMULADO** (Supabase + Venice) |
+| `tests/e2e/locked-photo-e2e.js` (+2 comprobaciones de Storage) | 16/16 | **SIMULADO** |
+| `tests/e2e/mod-e2e.mjs` (+5 del fotograma del vídeo) | 101/101 | Modo local, Venice simulado |
+| `voice-e2e2.js` | 10/10 | Modo local, Venice simulado |
+| `npm test`, `tsc`, `eslint`, `build` | 296/296, OK | — |
+| Supabase real | Solo lectura (políticas y metadatos); 0020 sin aplicar | — |
+
 ## 2026-12-10 · Selector de parejas del chat
 - `partner-switch-e2e.js` (Supabase real + Venice simulado, Chromium con iPhone 13 emulado y toques): 25/25 — 3 vueltas
   Pati ↔ Susan sin recargar (cabecera, retrato, campo de escritura, URL, historial, check, cierre del desplegable, el toque

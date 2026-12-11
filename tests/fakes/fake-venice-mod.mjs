@@ -6,10 +6,11 @@
 // Usage: node fake-venice-mod.mjs <port> <image.webp> <audio.mp3>
 import http from "node:http";
 import fs from "node:fs";
+import crypto from "node:crypto";
 const [PORT, IMG, MP3] = process.argv.slice(2);
 const img = fs.readFileSync(IMG), mp3 = fs.readFileSync(MP3);
 let S;
-const reset = () => (S = { classifier: [], composer: [], plans: [], chat: [], ageChecks: 0, edits: [], generates: [], queue: [], speech: [], transcriptions: 0 });
+const reset = () => (S = { classifier: [], composer: [], plans: [], chat: [], ageChecks: 0, ageCheckShas: [], ageVerdict: "adult", edits: [], generates: [], queue: [], queueShas: [], speech: [], transcriptions: 0 });
 reset();
 const json = (res, status, body, headers = {}) => { res.writeHead(status, { "Content-Type": "application/json", ...headers }); res.end(JSON.stringify(body)); };
 const reply = (content) => ({ choices: [{ message: { content } }] });
@@ -22,6 +23,8 @@ http.createServer(async (req, res) => {
   const path = req.url.replace(/^\/api\/v1/, "");
   if (path === "/__state") return json(res, 200, S);
   if (path === "/__reset") { reset(); return json(res, 200, {}); }
+  // Veredicto del control de edad de imágenes para las siguientes llamadas: adult | minor | down.
+  if (path.startsWith("/__agecheck")) { S.ageVerdict = new URL(path, "http://x").searchParams.get("verdict") ?? "adult"; return json(res, 200, {}); }
   if (path === "/audio/transcriptions") {
     S.transcriptions++;
     // Alucinación típica de Whisper sobre el silencio final.
@@ -56,7 +59,14 @@ http.createServer(async (req, res) => {
       const vmark = ["[[video_reject]]", "[[video_slow]]", "[[queue_fail]]"].filter((m) => current.includes(m)).join(" ");
       return json(res, 200, reply(JSON.stringify({ reference_photo: 99, scene: "smiles and waves gently at the camera" + (vmark ? " " + vmark : ""), feasible: true, limitation: "" })));
     }
-    if (name === "age_check") { S.ageChecks++; return json(res, 200, reply('{"person_present":true,"image_clear":true,"minor_indicators":false,"verdict":"clearly_adult","confidence":"high"}')); }
+    if (name === "age_check") {
+      S.ageChecks++;
+      const img = body.messages.flatMap((m) => (Array.isArray(m.content) ? m.content : [])).find((c) => c.type === "image_url")?.image_url?.url ?? "";
+      S.ageCheckShas.push(crypto.createHash("sha256").update(Buffer.from(img.split(",")[1] ?? "", "base64")).digest("hex"));
+      if (S.ageVerdict === "down") return json(res, 500, { error: "down" });
+      if (S.ageVerdict === "minor") return json(res, 200, reply('{"person_present":true,"image_clear":true,"minor_indicators":true,"verdict":"possible_minor","confidence":"high"}'));
+      return json(res, 200, reply('{"person_present":true,"image_clear":true,"minor_indicators":false,"verdict":"clearly_adult","confidence":"high"}'));
+    }
     if (name === "media_intent") return json(res, 200, reply('{"intent":"none"}'));
     if (name === "memory") return json(res, 200, reply('{"facts":["Le gusta el cine","Le llama nena","Vive en Madrid"]}'));
     if (name === "voice_traits") return json(res, 200, reply('{"gender":"female","tone":"warm"}'));
@@ -91,6 +101,7 @@ http.createServer(async (req, res) => {
   }
   if (path === "/video/queue") {
     S.queue.push(body.prompt);
+    S.queueShas.push(crypto.createHash("sha256").update(Buffer.from((body.image_url ?? "").split(",")[1] ?? "", "base64")).digest("hex"));
     if (body.prompt.includes("[[queue_fail]]")) return json(res, 500, { error: "queue down" });
     const id = `q-${S.queue.length}-${body.prompt.includes("[[video_reject]]") ? "reject" : body.prompt.includes("[[video_slow]]") ? "slow" : "ok"}`;
     return json(res, 200, { queue_id: id, model: body.model });
