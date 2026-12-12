@@ -2,6 +2,11 @@
 
 **Última sesión:** 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
 
+## Sesión 4t (2026-12-12): bloque C CERRADO por el usuario; bloque D en auditoría
+- Bloque C cerrado con C-9 desplegado (`0a9802c`). Riesgos pendientes documentados (M-13, M-14, residual de C-9).
+- Bloque D (memoria): solo auditoría en `docs/AUDITORIA_BLOQUE_D.md`. Hallazgo principal: la memoria deja de
+  actualizarse a partir del turno 28 (D-1). **Nada implementado ni desplegado**; esperando decisiones y autorización.
+
 ## Sesión 4s (2026-12-12): corrección C-9 publicada en la Preview (`0a9802c`)
 - Envío simultáneo del mismo mensaje: sin 500 ni segundo audio, cobro único; 409 controlado si la original no termina.
 - Aislado y real en verde (billing-c-real 34/34). Pendientes: M-13 (foto borrada antes del cobro), M-14 (retratos),
