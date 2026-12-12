@@ -20,7 +20,7 @@ type Pending = null | "text" | "image" | "video" | "voice";
 type SpokenAudio = { messageId: string; status: "ok"; url?: string; base64?: string; mime?: string };
 /** Aviso de la app (nunca de la pareja) cuando una nota de voz no se puede pagar y la respuesta va escrita (bloque C). */
 type VoiceOffer = { status: "unavailable"; reason: "needs_activation" | "no_credits" | "unavailable"; credits: number; autoEnabled: boolean };
-type Sent = { messages: ChatMessage[]; memory?: string[]; media?: { kind: "image" | "video"; request: string }; audio?: SpokenAudio; voice?: VoiceOffer };
+type Sent = { messages: ChatMessage[]; memory?: string[]; memoryCursor?: string; media?: { kind: "image" | "video"; request: string }; audio?: SpokenAudio; voice?: VoiceOffer };
 const VOICE_OFFER_DISMISSED = "kascai.voiceOfferDismissed";
 
 const POLL_MS = 6000;
@@ -51,6 +51,8 @@ export default function ChatPage() {
   const [character, setCharacter] = useState<Character | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [memory, setMemory] = useState<string[]>([]);
+  // Modo local: cursor de la memoria (último mensaje ya incorporado); con Supabase lo guarda el servidor.
+  const memoryCursor = useRef<string | null>(null);
   const [input, setInput] = useState("");
   const [attachment, setAttachment] = useState<string | null>(null);
   const [pending, setPending] = useState<Pending>(null);
@@ -108,6 +110,7 @@ export default function ChatPage() {
           setCharacter(state.character);
           setMessages(state.messages);
           setMemory(state.memory);
+          memoryCursor.current = state.memoryCursor ?? null;
           return;
         }
         const list = res.partners?.partners ?? [];
@@ -293,12 +296,15 @@ export default function ChatPage() {
   const busy = pending !== null;
   const voice = voiceById(character.voiceId);
   const payload = (withPortrait = false, list: ChatMessage[] = messages, withPhotos = false) =>
-    mode === "local" ? localPayload({ character, messages: list, memory }, { withPortrait, withPhotos }) : { partnerId: character.id };
+    mode === "local" ? localPayload({ character, messages: list, memory, memoryCursor: memoryCursor.current }, { withPortrait, withPhotos }) : { partnerId: character.id };
 
-  function applyMemory(next?: string[]) {
+  function applyMemory(next?: string[], cursor?: string) {
     if (!next) return;
     setMemory(next);
-    if (mode === "local") void localStore.saveMemory(next);
+    if (mode === "local") {
+      if (cursor) memoryCursor.current = cursor;
+      void localStore.saveMemory(next, cursor);
+    }
   }
 
   async function pickPhoto(file: File | undefined) {
@@ -355,7 +361,7 @@ export default function ChatPage() {
     if (partnerRef.current !== pid) return setPending(null);
     const list = await withReplyAudio([...base, ...res.messages], res.audio);
     setMessages(list);
-    applyMemory(res.memory);
+    applyMemory(res.memory, res.memoryCursor);
     setPending(null);
     showVoiceOffer(res.voice);
 
@@ -473,7 +479,7 @@ export default function ChatPage() {
     if (mode === "local") await localStore.saveVoiceNote(optimistic.id, note.blob);
     const list = await withReplyAudio([...base, ...saved], res.audio);
     setMessages(list);
-    applyMemory(res.memory);
+    applyMemory(res.memory, res.memoryCursor);
     setPending(null);
     showVoiceOffer(res.voice);
     if (res.media) await generateMedia(res.media.kind, res.media.request, { fromChat: true, list });

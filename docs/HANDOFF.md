@@ -2,6 +2,14 @@
 
 **Última sesión:** 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
 
+## Sesión 4u (2026-12-12): bloque D1 (memoria fiable) implementado SOLO en entorno aislado
+- Detalle completo, pruebas, costes, propuesta D2 y propuesta de personalidad: `docs/BLOQUE_D1_MEMORIA.md`.
+- Memoria por cursor (corrige D-1), con reserva y versión (0023), fallos con espera creciente, actualización después
+  de responder (`after()`), contexto temporal y protección frente a instrucciones en los recuerdos.
+- **0023 solo como archivo** (+ reversión probada). Commits locales sin publicar, incluido `2a8a261`. Sin push.
+- Orden de activación: 0023 en la base ANTES del código (el código D1 lee columnas nuevas).
+- Pendiente de tu aprobación: activación de D1, la propuesta de personalidad (§8) y D2 (§7).
+
 ## Sesión 4t (2026-12-12): bloque C CERRADO por el usuario; bloque D en auditoría
 - Bloque C cerrado con C-9 desplegado (`0a9802c`). Riesgos pendientes documentados (M-13, M-14, residual de C-9).
 - Bloque D (memoria): solo auditoría en `docs/AUDITORIA_BLOQUE_D.md`. Hallazgo principal: la memoria deja de

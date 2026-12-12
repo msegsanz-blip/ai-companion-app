@@ -57,7 +57,7 @@ export const localStore = {
       if ((m.kind === "video" || m.kind === "audio") && m.status !== "pending" && !m.mediaUrl && keys.has(m.id)) m.mediaUrl = await url(m.id);
       if (m.role === "assistant" && keys.has(`tts:${m.id}`)) m.audioUrl = await url(`tts:${m.id}`);
     }
-    return { character, messages, memory: (await get<string[]>(KV, "memory")) ?? [] };
+    return { character, messages, memory: (await get<string[]>(KV, "memory")) ?? [], memoryCursor: (await get<string>(KV, "memoryCursor")) ?? null };
   },
 
   async saveCharacter(character: Character) {
@@ -78,7 +78,10 @@ export const localStore = {
     );
   },
 
-  saveMemory: (memory: string[]) => put(KV, "memory", memory),
+  async saveMemory(memory: string[], cursor?: string) {
+    await put(KV, "memory", memory);
+    if (cursor) await put(KV, "memoryCursor", cursor);
+  },
 
   saveVideo(messageId: string, blob: Blob) {
     return this.saveBlob(messageId, blob);

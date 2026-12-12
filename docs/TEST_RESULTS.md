@@ -1,5 +1,14 @@
 # Resultados de pruebas
 
+## 2026-12-12 · Bloque D1: memoria fiable (solo entorno aislado)
+- Unitarias: 326/326 (21 nuevas de memoria). `tsc`, `eslint`, `next build`: OK.
+- PostgreSQL local (`npm run test:db`): 430 PASS (45 nuevos: memory-d1, memory-concurrency, rollback-0023).
+- Simulado (app + Supabase y Venice simulados): memory-d1 26/26; voice-billing 40, http-security 23,
+  video-provenance 26, storage-writes 14, locked-photo 16, csp-report 8, auth 23.
+- Modo local: mod-e2e 104, video-ref-test 12, voice-e2e2 10, misconfig 14 + 14.
+- Coste y latencia: simulación `tests/sim/memory-cost-sim.ts` (estimación; precio público de Venice, sin llamadas).
+- **No probado en real**: 0023 no aplicada al Supabase real; sin Preview; sin llamadas a Venice.
+
 ## 2026-12-12 · Corrección C-9 publicada en la Preview (`0a9802c`)
 | Prueba | Resultado | Tipo |
 | --- | --- | --- |

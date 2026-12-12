@@ -124,7 +124,17 @@ async function withLockState(session: Session, messages: ChatMessage[]): Promise
 
 const MESSAGE_COLUMNS = "id, role, kind, content, media_path, status, job, scene, notice, media_item_id, created_at";
 
-export type Conversation = { id: string; character: CharacterRow; memory: string[] };
+/** memoryCursor/memoryRetryAt: estado de la memoria (0023); el contenido se sanea al usarlo (src/lib/memory). */
+export type Conversation = { id: string; character: CharacterRow; memory: string[]; memoryCursor: string | null; memoryRetryAt: string | null };
+const CONVERSATION_COLUMNS = `id, memory, memory_cursor, memory_retry_at, character:characters(${CHARACTER_COLUMNS})`;
+type ConversationRow = { id: string; memory: unknown; memory_cursor: string | null; memory_retry_at: string | null; character: CharacterRow | CharacterRow[] };
+const toConversation = (r: ConversationRow): Conversation => ({
+  id: r.id,
+  character: (Array.isArray(r.character) ? r.character[0] : r.character) as CharacterRow,
+  memory: Array.isArray(r.memory) ? (r.memory as string[]) : [],
+  memoryCursor: r.memory_cursor ?? null,
+  memoryRetryAt: r.memory_retry_at ?? null,
+});
 
 /**
  * Conversación de UNA pareja concreta del usuario. Nunca «la más reciente»: siempre se indica la pareja, y la
@@ -134,14 +144,12 @@ export async function getConversation({ supabase, userId }: Session, characterId
   if (!isUuid(characterId)) return null;
   const { data, error } = await supabase
     .from("conversations")
-    .select(`id, memory, character:characters(${CHARACTER_COLUMNS})`)
+    .select(CONVERSATION_COLUMNS)
     .eq("user_id", userId)
     .eq("character_id", characterId)
     .maybeSingle();
   if (error) fail("conversación", error);
-  if (!data) return null;
-  const character = (Array.isArray(data.character) ? data.character[0] : data.character) as CharacterRow;
-  return { id: data.id, character, memory: (data.memory as string[]) ?? [] };
+  return data ? toConversation(data as unknown as ConversationRow) : null;
 }
 
 export async function getMessages(session: Session, conversationId: string, limit = 200): Promise<ChatMessage[]> {
@@ -433,13 +441,11 @@ export async function conversationForMessage(session: Session, messageId: string
   if (!data) return null;
   const { data: conv } = await session.supabase
     .from("conversations")
-    .select(`id, memory, character:characters(${CHARACTER_COLUMNS})`)
+    .select(CONVERSATION_COLUMNS)
     .eq("id", (data as { conversation_id: string }).conversation_id)
     .eq("user_id", session.userId)
     .maybeSingle();
-  if (!conv) return null;
-  const character = (Array.isArray(conv.character) ? conv.character[0] : conv.character) as CharacterRow;
-  return { id: conv.id, character, memory: (conv.memory as string[]) ?? [] };
+  return conv ? toConversation(conv as unknown as ConversationRow) : null;
 }
 
 export async function saveMediaForCharacter(session: Session, characterId: string, bytes: Uint8Array, mime: string) {
@@ -543,11 +549,6 @@ export async function getMessage(session: Session, conversationId: string, messa
     .maybeSingle();
   if (error) fail("leer mensaje", error);
   return data ? ((await withLockState(session, [toMessage(data as MessageRow)]))[0] ?? null) : null;
-}
-
-export async function saveMemory(session: Session, conversationId: string, memory: string[]) {
-  const { error } = await session.db.from("conversations").update({ memory }).eq("id", conversationId).eq("user_id", session.userId);
-  if (error) fail("guardar memoria", error);
 }
 
 export async function readPortrait(session: Session, conv: Conversation) {

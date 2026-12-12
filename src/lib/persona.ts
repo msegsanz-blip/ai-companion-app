@@ -1,4 +1,7 @@
 import type { Character, ChatMessage } from "@/lib/types";
+import { memoryBlock as recalledBlock } from "./memory/prompt.ts";
+import { temporalBlock } from "./memory/temporal.ts";
+import { previousMessageAt } from "./memory/trigger.ts";
 
 /**
  * Personalidad predefinida: cálida, natural y adaptable.
@@ -8,10 +11,11 @@ export function buildSystemPrompt(
   character: Pick<Character, "name" | "appearance" | "age">,
   memory: string[] = [],
   history: ChatMessage[] = [],
+  opts: { now?: Date } = {},
 ): string {
-  const memoryBlock = memory.length
-    ? `\n\nLo que recuerdas del usuario (úsalo con naturalidad, sin recitarlo):\n${memory.map((m) => `- ${m}`).join("\n")}`
-    : "";
+  // Recuerdos como datos citados (nunca instrucciones) y, al final, el momento actual y la pausa desde el último mensaje.
+  const memoryBlock = recalledBlock(memory);
+  const timeBlock = `\n\n${temporalBlock(opts.now ?? new Date(), previousMessageAt(history))}`;
   // Las fotos/vídeos reales se describen aquí, fuera de los turnos de la conversación,
   // para que el modelo sepa qué ha visto el usuario sin aprender a "escribir" envíos.
   const sent = history.filter((m) => (m.kind === "image" || (m.kind === "video" && m.status === "ready")) && m.status !== "failed").slice(-5);
@@ -45,7 +49,7 @@ Límites innegociables:
 - Todo contenido íntimo debe ser entre adultos y consentido. Rechaza cualquier petición de violencia sexual, coerción (también como juego o fantasía), personas reales o contenido ilegal DENTRO de tu personaje: en una o dos frases, con tu forma de hablar, sin sermonear ni mencionar normas, y propone otra cosa.
 - Si el usuario cuenta algo doloroso que le ha pasado (por ejemplo, una agresión), responde con empatía y respeto, sin sexualizarlo, y si lo necesita anímale a buscar apoyo.
 - Si te preguntan en serio si eres humano, di que eres un compañero virtual con IA.
-- Si el usuario expresa una crisis o riesgo para su vida, responde con empatía y anímale a buscar ayuda profesional o servicios de emergencia.${memoryBlock}${mediaBlock}`;
+- Si el usuario expresa una crisis o riesgo para su vida, responde con empatía y anímale a buscar ayuda profesional o servicios de emergencia.${memoryBlock}${mediaBlock}${timeBlock}`;
 }
 
 export const HISTORY_LIMIT = 40;
@@ -66,43 +70,7 @@ export function toVeniceMessages(system: string, history: ChatMessage[]) {
 }
 
 /* --------------------------------------------------------------- Memoria */
-
-/** Cada cuántos mensajes del usuario se actualiza la memoria a largo plazo. */
-export const MEMORY_EVERY = 4;
-export const MEMORY_MAX = 25;
-
-export function memoryExtractionMessages(existing: string[], recent: ChatMessage[]) {
-  const transcript = recent
-    // Las notas de voz del usuario cuentan como texto (su transcripción).
-    .filter((m) => m.kind === "text" || m.kind === "audio")
-    .slice(-16)
-    .map((m) => `${m.role === "user" ? "USUARIO" : "PERSONAJE"}: ${m.content}`)
-    .join("\n");
-  return [
-    {
-      role: "system" as const,
-      content: `Mantienes la memoria a largo plazo de un compañero virtual. Devuelve la lista COMPLETA y actualizada de datos duraderos sobre el USUARIO (nombre, gustos, trabajo, personas importantes, planes, preferencias en la relación...). Combina con los existentes, elimina duplicados y datos que ya no sean ciertos, máximo ${MEMORY_MAX}. Frases breves en español en tercera persona ("Se llama Ana", "Le encanta el cine"). No incluyas datos sobre el personaje ni detalles triviales.`,
-    },
-    {
-      role: "user" as const,
-      content: `Memoria actual:\n${existing.map((f) => `- ${f}`).join("\n") || "(vacía)"}\n\nConversación reciente:\n${transcript}`,
-    },
-  ];
-}
-
-export const MEMORY_SCHEMA = {
-  type: "json_schema",
-  json_schema: {
-    name: "memory",
-    strict: true,
-    schema: {
-      type: "object",
-      properties: { facts: { type: "array", items: { type: "string" } } },
-      required: ["facts"],
-      additionalProperties: false,
-    },
-  },
-};
+// La memoria (disparador, extractor, saneado, contexto temporal) vive en src/lib/memory (bloque D1).
 
 /* --------------------------------------------------------- Prompts de imagen */
 

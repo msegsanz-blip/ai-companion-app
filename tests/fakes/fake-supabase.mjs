@@ -118,6 +118,54 @@ async function extended(req, res, url, p, raw, body, u, admin) {
       if (OBJ.has(key)) return json(res, 409, { error: "Duplicate", message: "The resource already exists" }); OBJ.set(key, { bytes: Buffer.from(raw, "latin1"), mime: req.headers["content-type"] ?? "application/octet-stream" }); return json(res, 200, { Key: key }); }
     if (req.method === "GET") { if (!allowed) return json(res, 400, { error: "not_found" }); if (FAIL.has("download")) return json(res, 500, { error: "storage down" }); const o = OBJ.get(key); if (!o) return json(res, 400, { error: "not_found" }); res.writeHead(200, { "Content-Type": o.mime }); return res.end(o.bytes); }
   }
+  // Memoria (0023, emulación mínima con la misma semántica; la lógica real y su concurrencia están probadas en PostgreSQL).
+  if (p === "/__conversations") return json(res, 200, T.conversations.filter((c) => !url.searchParams.get("user") || c.user_id === url.searchParams.get("user")));
+  if (p === "/__memory-set") { const c = T.conversations.find((x) => x.character_id === body.character); if (!c) return json(res, 404, {}); Object.assign(c, body.patch); return json(res, 200, c); }
+  // Siembra de cientos de mensajes antiguos (con «RECUERDA: …» en las posiciones indicadas), sin llamar a la app.
+  if (p === "/__seed-messages") {
+    const conv = T.conversations.find((c) => c.character_id === body.character);
+    const start = Date.parse(body.start);
+    for (let i = 0; i < body.count; i++) {
+      const fact = body.facts?.[String(i)];
+      T.messages.push({ id: crypto.randomUUID(), conversation_id: conv.id, role: i % 2 ? "assistant" : "user", kind: "text", content: i % 2 ? `respuesta ${i}` : fact ? `RECUERDA: ${fact}` : `mensaje ${i}`, status: "ready", created_at: new Date(start + i * 60_000).toISOString() });
+    }
+    return json(res, 200, { count: body.count });
+  }
+  const mrpc = p.match(/^\/rest\/v1\/rpc\/(memory_claim|memory_save|memory_fail|memory_release)$/);
+  if (mrpc) {
+    if (!admin) return json(res, 401, { message: "permission denied" });
+    S.memoryRpc = [...(S.memoryRpc ?? []), mrpc[1]];
+    if (FAIL.has("memory_rpc")) return json(res, 500, { code: "XX000", message: "db down" });
+    const c = T.conversations.find((x) => x.id === body.p_conversation && x.user_id === body.p_user);
+    const now = Date.now();
+    const st = (c) => ({ memory: c.memory ?? [], version: c.memory_version ?? 0, memory_cursor: c.memory_cursor ?? null, failures: c.memory_failures ?? 0, retry_at: c.memory_retry_at ?? null });
+    if (mrpc[1] === "memory_claim") {
+      if (!c) return json(res, 200, [{ outcome: "not_found", lease: null, memory: null, version: null, memory_cursor: null, failures: null, retry_at: null }]);
+      if (c.memory_lease && Date.parse(c.memory_lease_until) > now) return json(res, 200, [{ outcome: "busy", lease: null, ...st(c) }]);
+      if (c.memory_retry_at && Date.parse(c.memory_retry_at) > now) return json(res, 200, [{ outcome: "backoff", lease: null, ...st(c) }]);
+      c.memory_lease = crypto.randomUUID();
+      c.memory_lease_until = new Date(now + Math.min(300, Math.max(10, body.p_lease_seconds ?? 90)) * 1000).toISOString();
+      return json(res, 200, [{ outcome: "claimed", lease: c.memory_lease, ...st(c) }]);
+    }
+    if (mrpc[1] === "memory_save") {
+      const m = body.p_memory;
+      if (!Array.isArray(m) || m.length > 50 || m.some((f) => typeof f !== "string" || !f.length || f.length > 300) || !body.p_cursor) return json(res, 200, "invalid");
+      if (!c) return json(res, 200, "not_found");
+      if (!body.p_lease || c.memory_lease !== body.p_lease || (c.memory_version ?? 0) !== body.p_expected_version) return json(res, 200, "conflict");
+      Object.assign(c, { memory: m, memory_version: (c.memory_version ?? 0) + 1, memory_cursor: c.memory_cursor && Date.parse(c.memory_cursor) > Date.parse(body.p_cursor) ? c.memory_cursor : body.p_cursor, memory_updated_at: new Date().toISOString(), memory_failures: 0, memory_retry_at: null, memory_lease: null, memory_lease_until: null });
+      return json(res, 200, "saved");
+    }
+    if (mrpc[1] === "memory_fail") {
+      if (!c) return json(res, 200, [{ outcome: "not_found", failures: null, retry_at: null }]);
+      if (!body.p_lease || c.memory_lease !== body.p_lease) return json(res, 200, [{ outcome: "conflict", failures: c.memory_failures ?? 0, retry_at: c.memory_retry_at ?? null }]);
+      c.memory_failures = (c.memory_failures ?? 0) + 1;
+      c.memory_retry_at = new Date(now + Math.min(60, 2 ** Math.min(c.memory_failures - 1, 10)) * 60_000).toISOString();
+      c.memory_lease = null; c.memory_lease_until = null;
+      return json(res, 200, [{ outcome: "recorded", failures: c.memory_failures, retry_at: c.memory_retry_at }]);
+    }
+    if (c && c.memory_lease === body.p_lease) { c.memory_lease = null; c.memory_lease_until = null; return json(res, 200, true); }
+    return json(res, 200, false);
+  }
   // Parejas (0019, emulación mínima: plan de prueba con 1 activa; la lógica real está probada en PostgreSQL: tests/db)
   const prpc = p.match(/^\/rest\/v1\/rpc\/(partners_state|partner_access|partner_can_create|partner_create)$/);
   if (prpc) {

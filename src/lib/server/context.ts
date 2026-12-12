@@ -13,6 +13,7 @@ import {
 } from "@/lib/server/store";
 import { MAX_APPEARANCE_LENGTH, moderateText } from "@/lib/safety/moderation";
 import { isValidCharacterAge } from "@/lib/persona";
+import { sanitizeFacts } from "@/lib/memory";
 import type { ChatMessage, ModerationCategory, StorageMode } from "@/lib/types";
 
 /**
@@ -24,7 +25,12 @@ export type ChatContext = {
   mode: StorageMode;
   character: { id: string; name: string; appearance: string; age?: number; voiceId?: string };
   history: ChatMessage[];
+  /** Memoria ya saneada (sin datos con forma de instrucción): es lo único que llega al prompt del personaje. */
   memory: string[];
+  /** Último mensaje ya incorporado a la memoria (0023 o, en modo local, el navegador). */
+  memoryCursor: string | null;
+  /** En espera tras un fallo de la memoria hasta esta fecha (solo Supabase). */
+  memoryRetryAt: string | null;
   session?: Session;
   conversation?: Conversation;
   /** Carga el retrato (imagen de referencia) solo cuando hace falta. */
@@ -37,6 +43,7 @@ export type LocalPayload = {
   character?: { id?: string; name?: string; appearance?: string; age?: number; voiceId?: string; portraitUrl?: string; portraitToken?: string };
   history?: ChatMessage[];
   memory?: string[];
+  memoryCursor?: string;
 };
 
 export const storageMode = (): StorageMode => (isSupabaseConfigured() ? "supabase" : "local");
@@ -55,7 +62,9 @@ export async function resolveChatContext(body: LocalPayload | null): Promise<Cha
       conversation,
       character: { id: c.id, name: c.name, appearance: c.appearance, age: c.age ?? undefined, voiceId: c.voice_id ?? undefined },
       history: await getMessages(session, conversation.id, 60),
-      memory: conversation.memory,
+      memory: sanitizeFacts(conversation.memory).facts,
+      memoryCursor: conversation.memoryCursor,
+      memoryRetryAt: conversation.memoryRetryAt,
       loadPortrait: async () => {
         const { bytes, mime } = await readPortrait(session, conversation);
         const base64 = Buffer.from(bytes).toString("base64");
@@ -80,13 +89,17 @@ export async function resolveChatContext(body: LocalPayload | null): Promise<Cha
   if (age !== undefined && !isValidCharacterAge(age)) throw new StoreError("Edad del personaje no válida.", 400);
 
   const history = sanitizeHistory(body?.history);
-  const memory = Array.isArray(body?.memory) ? body.memory.filter((m) => typeof m === "string").slice(0, 30).map((m) => m.slice(0, 200)) : [];
+  // La memoria del navegador puede estar manipulada: se sanea igual que la del servidor.
+  const memory = sanitizeFacts(Array.isArray(body?.memory) ? body.memory.slice(0, 50) : []).facts;
+  const memoryCursor = typeof body?.memoryCursor === "string" && body.memoryCursor.length <= 40 && Number.isFinite(Date.parse(body.memoryCursor)) ? body.memoryCursor : null;
 
   return {
     mode: "local",
     character: { id: ch?.id ?? "local", name, appearance, age, voiceId: typeof ch?.voiceId === "string" ? ch.voiceId.slice(0, 40) : undefined },
     history,
     memory,
+    memoryCursor,
+    memoryRetryAt: null,
     loadPortrait: async () => {
       const img = decodeImageDataUrl(ch?.portraitUrl);
       if (!img || !(await verifyImageSignature(img.bytes, portraitContext(name, appearance, age), ch?.portraitToken))) {

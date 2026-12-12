@@ -52,6 +52,8 @@ export type CompanionState = {
   character: Character;
   messages: ChatMessage[];
   memory: string[];
+  /** Solo modo local: último mensaje ya incorporado a la memoria (con Supabase lo guarda la base, 0023). */
+  memoryCursor?: string | null;
 };
 
 export type StorageMode = "supabase" | "local";

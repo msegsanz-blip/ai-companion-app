@@ -105,7 +105,7 @@ export const VIDEO_REFERENCE_PHOTOS = 6;
 
 /** Datos que el navegador envía en modo local (sin Supabase). */
 export function localPayload(state: CompanionState, opts: { withPortrait: boolean; withPhotos?: boolean }) {
-  const { character, messages, memory } = state;
+  const { character, messages, memory, memoryCursor } = state;
   return {
     character: {
       id: character.id,
@@ -121,6 +121,7 @@ export function localPayload(state: CompanionState, opts: { withPortrait: boolea
       .filter((m) => m.status !== "pending")
       .map((m) => ({ id: m.id, role: m.role, kind: m.kind, content: m.content, status: m.status, scene: m.scene, createdAt: m.createdAt })),
     memory,
+    ...(memoryCursor ? { memoryCursor } : {}),
     // Vídeo: las últimas fotos firmadas de la pareja, para que el servidor elija el primer fotograma.
     ...(opts.withPhotos
       ? {

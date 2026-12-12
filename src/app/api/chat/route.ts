@@ -1,18 +1,13 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { chatCompletion, transcribeAudio, type ChatMessageInput } from "@/lib/venice/client";
-import { VeniceError, veniceModels, voiceLimits, voiceProvider } from "@/lib/venice/config";
+import { VeniceError, voiceLimits, voiceProvider } from "@/lib/venice/config";
 import { AgeCheckError, assertImageShowsAdult, moderateContent } from "@/lib/safety/ai-moderation";
 import { looksLikeModelRefusal } from "@/lib/safety/refusal";
 import { categoryDecline, refusalRetryInstruction, softDecline } from "@/lib/safety/chat-refusal";
-import {
-  buildSystemPrompt,
-  MEMORY_EVERY,
-  MEMORY_MAX,
-  MEMORY_SCHEMA,
-  memoryExtractionMessages,
-  toVeniceMessages,
-} from "@/lib/persona";
-import { MAX_MESSAGE_LENGTH, scanText } from "@/lib/safety/moderation";
+import { buildSystemPrompt, toVeniceMessages } from "@/lib/persona";
+import { MAX_MESSAGE_LENGTH } from "@/lib/safety/moderation";
+import { memoryDue } from "@/lib/memory";
+import { refreshConversationMemory, updateLocalMemory } from "@/lib/server/memory";
 import {
   detectMediaIntent,
   mediaKindFromText,
@@ -28,7 +23,7 @@ import { recordUsage } from "@/lib/server/usage";
 import { logVoice, SPOKEN_REPLY_MAX_TOKENS, SPOKEN_REPLY_RULE, synthesizeReply, type SpokenReply } from "@/lib/voice/server";
 import { cleanTranscript, toSpokenText, voiceFailureNotice } from "@/lib/voice/text";
 import { wantsSpokenReply } from "@/lib/voice/intent";
-import { DuplicateMessageError, insertMessages, listMessageAudio, messageAudioPath, replayMessage, saveMediaForCharacter, saveMemory, uploadMedia, type Session } from "@/lib/server/store";
+import { DuplicateMessageError, insertMessages, listMessageAudio, messageAudioPath, replayMessage, saveMediaForCharacter, uploadMedia, type Session } from "@/lib/server/store";
 import { captureDelivered, chatMessage, chatRefund, release, reserveVoice, type VoiceReservation } from "@/lib/server/billing";
 import type { ChatMessage, ModerationResult } from "@/lib/types";
 
@@ -271,9 +266,10 @@ export async function POST(request: Request) {
     // emojis ni formato y sin pasar del límite del TTS). También la frase de la moderación se dice en voz.
     const spokenText = speak ? toSpokenText(reply.content, voiceLimits.ttsMaxChars) : "";
 
-    // Memoria (cada MEMORY_EVERY mensajes del usuario): empieza ya, en paralelo con la reserva y el audio.
-    const userCount = history.filter((m) => m.role === "user").length;
-    const memoryPromise = userCount % MEMORY_EVERY === 0 ? updateMemory(ctx.memory, [...history, speak ? { ...reply, content: spokenText } : reply]) : Promise.resolve(undefined);
+    // Memoria en modo local (el navegador la guarda): empieza ya, en paralelo con el audio. Con Supabase se actualiza
+    // DESPUÉS de responder (más abajo, con after), sin añadir latencia a la respuesta.
+    const localMemoryPromise =
+      ctx.mode === "local" ? updateLocalMemory(ctx.memory, [...history, speak ? { ...reply, content: spokenText } : reply], ctx.memoryCursor, ref) : Promise.resolve(null);
 
     // Bloque C: la nota de voz se reserva ANTES de sintetizarla (cuota de Premium → créditos solo si el usuario los
     // autorizó una vez para voz). Sin derecho, no se llama al TTS: la respuesta queda escrita tal cual y la app muestra
@@ -298,8 +294,8 @@ export async function POST(request: Request) {
     if (speak) reply.content = spokenText;
 
     // El audio: una sola llamada, sin reintentos.
-    const [memory, synthesized] = await Promise.all([
-      memoryPromise,
+    const [localMemory, synthesized] = await Promise.all([
+      localMemoryPromise,
       speak ? synthesizeReply({ ref, text: reply.content, character: ctx.character }) : Promise.resolve(null),
     ]);
     let spoken: SpokenReply | null = synthesized;
@@ -351,14 +347,18 @@ export async function POST(request: Request) {
         if (e instanceof DuplicateMessageError) return await concurrentDuplicate();
         throw e;
       }
-      // Nota entregada (audio y mensaje guardados): se cobra, en paralelo con la memoria. Si el cobro falla, nunca se
-      // libera (0022 lo cobra al caducar).
+      // Nota entregada (audio y mensaje guardados): se cobra. Si el cobro falla, nunca se libera (0022 lo cobra al caducar).
       const held = voiceHold;
       voiceHold = null;
-      await Promise.all([
-        held ? captureDelivered(held.session, held.id, { messageId: reply.id, ref }) : Promise.resolve(),
-        memory && !voiceFailed ? saveMemory(ctx.session, ctx.conversation.id, memory) : Promise.resolve(),
-      ]);
+      if (held) await captureDelivered(held.session, held.id, { messageId: reply.id, ref });
+      // Memoria (bloque D1): si hay al menos MEMORY_EVERY mensajes nuevos del usuario desde el cursor y no está en espera
+      // tras un fallo, se actualiza después de responder. La reserva de 0023 evita dos actualizaciones a la vez.
+      const waiting = ctx.memoryRetryAt !== null && Date.parse(ctx.memoryRetryAt) > Date.now();
+      if (!waiting && memoryDue([...history, answer], ctx.memoryCursor).due) {
+        const session = ctx.session;
+        const conversationId = ctx.conversation.id;
+        after(() => refreshConversationMemory(session, conversationId, ref));
+      }
       if (audioUrl) messages = messages.map((m) => (m.id === reply.id ? { ...m, audioUrl } : m));
     }
     if (photo && ctx.mode === "local") messages = [{ ...userMsg, mediaUrl: photo.dataUrl }, answer];
@@ -371,7 +371,9 @@ export async function POST(request: Request) {
         // Modo local: el audio viaja en la respuesta y el navegador lo guarda en IndexedDB.
         ...(audioUrl ? { url: audioUrl } : { mime: spoken.mime, base64: Buffer.from(spoken.bytes).toString("base64") }),
       });
-    return NextResponse.json({ messages, ...(voiceFailed ? {} : { memory }), ...(audioResult ? { audio: audioResult } : {}), ...(voiceNotice ? { voice: voiceNotice } : {}) });
+    // Modo local: memoria y cursor nuevos para el navegador (si la nota de voz falló, no se guarda memoria de ese turno).
+    const memoryOut = localMemory && !voiceFailed ? { memory: localMemory.memory, memoryCursor: localMemory.cursor } : {};
+    return NextResponse.json({ messages, ...memoryOut, ...(audioResult ? { audio: audioResult } : {}), ...(voiceNotice ? { voice: voiceNotice } : {}) });
   } catch (e) {
     // La respuesta no se generó: el mensaje no cuenta para la prueba ni para el uso diario, y la nota no se cobra.
     if (chatCounted) await chatRefund(chatCounted).catch(() => {});
@@ -405,28 +407,6 @@ type VoiceNotice = { status: "unavailable"; reason: "needs_activation" | "no_cre
 function voiceUnavailable(r: VoiceReservation): VoiceNotice {
   const reason = r.outcome === "confirmation_required" ? "needs_activation" : r.outcome === "insufficient_credits" ? "no_credits" : "unavailable";
   return { status: "unavailable", reason, credits: r.credits, autoEnabled: r.auto_enabled };
-}
-
-async function updateMemory(existing: string[], history: ChatMessage[]): Promise<string[] | undefined> {
-  try {
-    const raw = await chatCompletion({
-      model: veniceModels.moderation,
-      temperature: 0.2,
-      maxTokens: 600,
-      responseFormat: MEMORY_SCHEMA,
-      messages: memoryExtractionMessages(existing, history),
-    });
-    const facts = (JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1)) as { facts: unknown }).facts;
-    if (!Array.isArray(facts)) return undefined;
-    return facts
-      // Memoria: solo datos sin ninguna coincidencia (ni ambigua): sin coste y conservador.
-      .filter((f): f is string => typeof f === "string" && f.trim().length > 0 && scanText(f).verdict === "allow")
-      .map((f) => f.trim().slice(0, 200))
-      .slice(0, MEMORY_MAX);
-  } catch {
-    // La memoria es secundaria: si falla, la conversación sigue y se reintenta más adelante.
-    return undefined;
-  }
 }
 
 const isUuid = (v: unknown): v is string =>
