@@ -17,8 +17,6 @@ const rpc = async (fn, body) => { const r = await admin(`/rest/v1/rpc/${fn}`, { 
 const fake = async (p) => (await fetch(`${FAKE}${p}`)).json();
 let pass = 0, fail = 0, defects = 0;
 const check = (label, ok, detail = "") => { ok ? pass++ : fail++; console.log(`${ok ? "PASS" : "FAIL"} ${label}${detail ? `  [${detail}]` : ""}`); };
-// Defecto real conocido: se comprueba el comportamiento CORRECTO; si no se cumple se registra como DEFECTO (no es un PASS).
-const expectFixed = (label, ok, detail = "") => { if (ok) pass++; else defects++; console.log(`${ok ? "PASS" : "DEFECTO"} ${label}${detail ? `  [${detail}]` : ""}`); };
 const ANON = process.env.SUPABASE_ANON_KEY;
 
 let userId = null;
@@ -125,20 +123,39 @@ let userId = null;
     x = await step(async () => (await send(A.id, "Mándame un audio [[reply_emoji]]", idA)).status());
     check("reintento del mismo mensaje: sin TTS nuevo ni cobro (Δ0)", x.out === 200 && x.d === 0 && (await fake("/__state")).speech.length === 1 && JSON.stringify(await net(hA.id)) === "[-1,0]", `Δ${x.d}`);
 
-    // Defecto real (se mantiene): dos envíos SIMULTÁNEOS del mismo mensaje de voz.
+    // Defecto C-9 (corregido): dos envíos SIMULTÁNEOS del mismo mensaje de voz. Se reproduce la carrera (TTS lento).
     await credit(5); await fake("/__reset");
     const idD = crypto.randomUUID();
-    x = await step(async () => { const rs = await Promise.all([send(A.id, "Mándame un audio [[reply_emoji]]", idD), send(A.id, "Mándame un audio [[reply_emoji]]", idD)]); return Promise.all(rs.map(async (q) => ({ s: q.status(), j: await q.json().catch(() => ({})) }))); });
+    x = await step(async () => { const rs = await Promise.all([send(A.id, "Mándame un audio [[tts_slow]]", idD), new Promise((ok) => setTimeout(ok, 150)).then(() => send(A.id, "Mándame un audio [[tts_slow]]", idD))]); return Promise.all(rs.map(async (q) => ({ s: q.status(), j: await q.json().catch(() => ({})) }))); });
     const dHolds = (await holds()).filter((h) => h.idempotency_key === `voice-${idD}`);
     const tts = (await fake("/__state")).speech.length;
     const delivered = x.out.filter((o) => o.j.audio?.status === "ok").length;
     const stored = await (await admin(`/rest/v1/messages?id=eq.${idD}&select=id`)).json();
     console.log(`  · simultáneos: estados ${x.out.map((o) => o.s)}, TTS=${tts}, audios entregados=${delivered}, Δsaldo=${x.d}, reservas=${dHolds.map((h) => h.status)}`);
-    check("simultáneos: nunca cobro doble ni cobro sin entrega (Δ = −audios entregados, a lo sumo 1)", -x.d === delivered && delivered <= 1 && x.reserved === 0 && dHolds.length === 1, `Δ${x.d} entregados=${delivered}`);
+    check("simultáneos: nunca cobro doble ni cobro sin entrega (una reserva, nada retenido)", x.d >= -1 && x.reserved === 0 && dHolds.length === 1 && (x.d === 0 || delivered >= 1), `Δ${x.d} entregados=${delivered}`);
     check("simultáneos: el mensaje del usuario se guarda una sola vez", stored.length === 1);
-    expectFixed("simultáneos: ninguna respuesta 500 (error controlado o reintento)", x.out.every((o) => o.s !== 500), `${x.out.map((o) => o.s)}`);
-    expectFixed("simultáneos: si se paga una síntesis, su audio se entrega (sin coste de Venice desperdiciado)", tts === delivered, `TTS=${tts} entregados=${delivered}`);
+    const urlsD = x.out.map((o) => o.j.audio?.url ?? o.j.messages?.find((m) => m.role === "assistant")?.audioUrl);
+    check("simultáneos (C-9): ninguna respuesta 500, las dos 200", x.out.every((o) => o.s === 200), `${x.out.map((o) => o.s)}`);
+    check("simultáneos (C-9): un solo audio pagado, entregado a las dos respuestas y cobrado una vez (Δ−1)", tts === 1 && urlsD[0] && urlsD[0] === urlsD[1] && x.d === -1 && dHolds[0]?.status === "captured", `TTS=${tts} Δ${x.d} ${urlsD}`);
 
+    // Dos mensajes DISTINTOS casi a la vez: no se confunden ni se bloquean (dos audios, dos cobros).
+    await fake("/__reset");
+    const id1 = crypto.randomUUID(), id2 = crypto.randomUUID();
+    x = await step(async () => { const rs = await Promise.all([send(A.id, "Mándame un audio [[tts_slow]]", id1), new Promise((ok) => setTimeout(ok, 100)).then(() => send(B.id, "Mándame otro audio [[reply_emoji]]", id2))]); return Promise.all(rs.map(async (q) => ({ s: q.status(), j: await q.json().catch(() => ({})) }))); });
+    check("dos mensajes distintos a la vez: los dos 200, cada uno con su respuesta y su audio, dos cobros (Δ−2)",
+      x.out.every((o) => o.s === 200 && !o.j.replay && o.j.audio?.status === "ok") && x.out[0].j.messages?.[0]?.id === id1 && x.out[1].j.messages?.[0]?.id === id2 && x.out[0].j.audio.url !== x.out[1].j.audio.url && (await fake("/__state")).speech.length === 2 && x.d === -2 && x.reserved === 0,
+      `${x.out.map((o) => o.s)} TTS=${(await fake("/__state")).speech.length} Δ${x.d}`);
+    // Petición original que nunca guarda (reserva de la misma clave sin terminar): 409 controlado, sin audio ni créditos.
+    const idO = crypto.randomUUID();
+    const orphan = (await rpc("billing_reserve_voice", { p_user: userId, p_chars: 30, p_idempotency_key: `voice-${idO}`, p_message: null }))[0];
+    await fake("/__reset");
+    const tO = Date.now();
+    x = await step(async () => { const q = await send(A.id, "Mándame un audio [[reply_emoji]]", idO); return { s: q.status(), j: await q.json().catch(() => ({})) }; });
+    check("original sin terminar: 409 controlado tras la espera (~50 s), sin detalles internos, 0 TTS y sin cobro",
+      orphan?.outcome === "reserved" && x.out.s === 409 && x.out.j.code === "in_progress" && !/23505|duplicate|stack|P0001/i.test(JSON.stringify(x.out.j)) && Date.now() - tO >= 45000 && (await fake("/__state")).speech.length === 0 && x.d === 0,
+      `${orphan?.outcome} ${x.out.s} ${x.out.j.code} ${((Date.now() - tO) / 1000).toFixed(0)}s Δ${x.d}`);
+    await rpc("billing_release", { p_user: userId, p_hold: orphan.hold_id, p_reason: "failed" });
+    check("   la reserva huérfana se libera sin coste (movimientos netos 0)", JSON.stringify(await net(orphan.hold_id)) === "[0,0]" && (await bal()).reserved === 0);
     x = await step(async () => { const q = await send(A.id, "Mándame un audio largo [[reply_long]]"); return { s: q.status(), j: await q.json() }; });
     const longHold = (await holds()).filter((h) => h.kind === "audio_long").at(-1);
     check("nota larga: exactamente 2 créditos, cobrada una vez", x.out.s === 200 && x.out.j.audio?.status === "ok" && longHold?.status === "captured" && longHold?.credits === 2 && x.d === -2 && x.reserved === 0 && JSON.stringify(await net(longHold.id)) === "[-2,0]", `Δ${x.d} ${longHold?.status}`);

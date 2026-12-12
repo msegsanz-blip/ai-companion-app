@@ -27,6 +27,16 @@ export class StoreError extends Error {
 }
 
 /**
+ * El mensaje del usuario ya lo guardó OTRA petición simultánea (mismo id, otra respuesta). No es un fallo: quien llama
+ * devuelve lo guardado por la otra petición en lugar de un error 500.
+ */
+export class DuplicateMessageError extends StoreError {
+  constructor() {
+    super("Este mensaje ya se está guardando.", 409);
+  }
+}
+
+/**
  * supabase: cliente con la sesión del usuario (lecturas, protegidas por RLS).
  * db: cliente de servicio para las escrituras autorizadas por el servidor (siempre filtradas por userId).
  */
@@ -496,6 +506,8 @@ export async function insertMessages(
         .eq("conversation_id", conversationId)
         .in("id", rows.map((r) => r.id));
       if (!readError && existing && existing.length === rows.length) return (existing as MessageRow[]).map(toMessage);
+      // Envío simultáneo del mismo mensaje: el del usuario ya está guardado, pero con la respuesta de la otra petición.
+      if (!readError && existing?.some((r) => (r as MessageRow).id === rows[0].id)) throw new DuplicateMessageError();
     }
     fail("guardar mensajes", error);
   }

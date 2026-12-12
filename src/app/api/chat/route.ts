@@ -28,7 +28,7 @@ import { recordUsage } from "@/lib/server/usage";
 import { logVoice, SPOKEN_REPLY_MAX_TOKENS, SPOKEN_REPLY_RULE, synthesizeReply, type SpokenReply } from "@/lib/voice/server";
 import { cleanTranscript, toSpokenText, voiceFailureNotice } from "@/lib/voice/text";
 import { wantsSpokenReply } from "@/lib/voice/intent";
-import { insertMessages, listMessageAudio, messageAudioPath, replayMessage, saveMediaForCharacter, saveMemory, uploadMedia, type Session } from "@/lib/server/store";
+import { DuplicateMessageError, insertMessages, listMessageAudio, messageAudioPath, replayMessage, saveMediaForCharacter, saveMemory, uploadMedia, type Session } from "@/lib/server/store";
 import { captureDelivered, chatMessage, chatRefund, release, reserveVoice, type VoiceReservation } from "@/lib/server/billing";
 import type { ChatMessage, ModerationResult } from "@/lib/types";
 
@@ -51,6 +51,7 @@ export async function POST(request: Request) {
   if ((!text && !photo && !audio) || text.length > MAX_MESSAGE_LENGTH) return badRequest("Mensaje no válido.");
 
   const ref = crypto.randomUUID().slice(0, 8);
+  const startedAt = Date.now();
   let chatCounted: Session | null = null;
   // Reserva de la nota de voz (bloque C): se cobra al entregarla o se libera si no llega.
   let voiceHold: { session: Session; id: string } | null = null;
@@ -68,12 +69,7 @@ export async function POST(request: Request) {
     // sin volver a generar ni a contarlo en la prueba gratuita o en el uso diario.
     if (ctx.mode === "supabase" && ctx.session && ctx.conversation && isUuid(body?.message?.id)) {
       const replay = await replayMessage(ctx.session, ctx.conversation.id, body!.message!.id!);
-      if (replay) {
-        // La respuesta hablada se devuelve con su audio (ya generado): nunca se vuelve a sintetizar.
-        const voiced = replay.some((m) => m.role === "assistant") ? await listMessageAudio(ctx.session, ctx.character.id) : new Set<string>();
-        const messages = replay.map((m) => (voiced.has(m.id) ? { ...m, audioUrl: `/api/media/${messageAudioPath(ctx.session!, ctx.character.id, m.id)}` } : m));
-        return NextResponse.json({ messages, replay: true });
-      }
+      if (replay) return await replayResponse(ctx.session, ctx.character.id, replay);
     }
 
     // Cuentas: prueba gratuita (mensajes) o uso razonable con plan. Se cuenta ANTES de cualquier llamada de pago
@@ -158,6 +154,20 @@ export async function POST(request: Request) {
       createdAt: new Date(now).toISOString(),
     };
     const history = [...ctx.history, userMsg];
+
+    // Envío simultáneo del MISMO mensaje (doble envío, reintento de red mientras el primero sigue en curso): esta
+    // petición no genera ni guarda una segunda respuesta. Devuelve su recuento y su reserva, espera (con tope) a que la
+    // otra guarde la suya y la devuelve como un reintento; si no llega a tiempo, error controlado 409 (nunca 500).
+    const concurrentDuplicate = async () => {
+      if (chatCounted) await chatRefund(chatCounted).catch(() => {});
+      chatCounted = null;
+      if (voiceHold) await release(voiceHold.session, voiceHold.id).catch(() => {});
+      voiceHold = null;
+      const replay = ctx.session && ctx.conversation ? await awaitConcurrent(ctx.session, ctx.conversation.id, userMsg.id, startedAt + CONCURRENT_WAIT_MS) : null;
+      console.info(JSON.stringify({ event: "chat", ref, outcome: "duplicate_concurrent", replayed: !!replay }));
+      if (replay && ctx.session) return await replayResponse(ctx.session, ctx.character.id, replay);
+      return NextResponse.json({ error: "Este mensaje ya se está enviando. Espera un momento y vuelve a abrir la conversación.", code: "in_progress", ref }, { status: 409 });
+    };
 
     // La grabación se guarda (Supabase) junto al mensaje; en modo local la guarda el navegador.
     const userMediaPath = async () =>
@@ -274,6 +284,11 @@ export async function POST(request: Request) {
       if (r.outcome === "reserved") {
         voiceHold = { session: ctx.session, id: r.hold_id! };
         logVoice({ ref, op: "billing", outcome: "reserved", source: r.source, kind: r.kind, credits: r.credits });
+      } else if (r.outcome === "in_progress" || r.outcome === "completed") {
+        // La misma clave (`voice-<id del mensaje>`) ya está reservada o cobrada: otra petición simultánea con este mismo
+        // mensaje genera (o ya entregó) la nota. No se sintetiza otra vez ni se guarda una respuesta escrita que le gane.
+        logVoice({ ref, op: "billing", outcome: r.outcome, kind: r.kind, duplicate: true });
+        return await concurrentDuplicate();
       } else {
         speak = false;
         voiceNotice = voiceUnavailable(r);
@@ -329,7 +344,13 @@ export async function POST(request: Request) {
 
     let messages: ChatMessage[] = [userMsg, answer];
     if (ctx.mode === "supabase" && ctx.session && ctx.conversation) {
-      messages = await insertMessages(ctx.session, ctx.conversation.id, [{ ...userMsg, mediaPath: await userMediaPath() }, answer]);
+      try {
+        messages = await insertMessages(ctx.session, ctx.conversation.id, [{ ...userMsg, mediaPath: await userMediaPath() }, answer]);
+      } catch (e) {
+        // Otra petición simultánea guardó antes este mismo mensaje: la respuesta de esta no se entrega ni se cobra.
+        if (e instanceof DuplicateMessageError) return await concurrentDuplicate();
+        throw e;
+      }
       // Nota entregada (audio y mensaje guardados): se cobra, en paralelo con la memoria. Si el cobro falla, nunca se
       // libera (0022 lo cobra al caducar).
       const held = voiceHold;
@@ -357,6 +378,26 @@ export async function POST(request: Request) {
     if (voiceHold) await release(voiceHold.session, voiceHold.id).catch(() => {});
     return errorResponse(e);
   }
+}
+
+/** Tope de espera a la petición simultánea del mismo mensaje (la ruta tiene 60 s; TTS 25 s + guardado). */
+const CONCURRENT_WAIT_MS = 50_000;
+
+/** Respuesta de un mensaje ya guardado: la respuesta hablada se devuelve con su audio (nunca se vuelve a sintetizar). */
+async function replayResponse(session: Session, characterId: string, replay: ChatMessage[]) {
+  const voiced = replay.some((m) => m.role === "assistant") ? await listMessageAudio(session, characterId) : new Set<string>();
+  const messages = replay.map((m) => (voiced.has(m.id) ? { ...m, audioUrl: `/api/media/${messageAudioPath(session, characterId, m.id)}` } : m));
+  return NextResponse.json({ messages, replay: true });
+}
+
+/** Espera, consultando cada 0,5 s y como mucho hasta `deadline`, a que otra petición guarde la respuesta de este mensaje. */
+async function awaitConcurrent(session: Session, conversationId: string, messageId: string, deadline: number) {
+  while (Date.now() < deadline) {
+    const replay = await replayMessage(session, conversationId, messageId);
+    if (replay?.some((m) => m.role === "assistant")) return replay;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  return null;
 }
 
 /** Aviso de la app (no de la pareja) cuando una nota de voz no se puede pagar: la respuesta va escrita. */

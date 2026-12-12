@@ -240,6 +240,46 @@ const wallet = async (uid) => { const b = await sb(`/__billing?user=${uid}`); re
   check("texto simultáneo: ninguna respuesta 500 y las dos muestran la MISMA respuesta guardada", pair.every((x) => x.status() === 200) && answers[0] && answers[0] === answers[1], `${pair.map((x) => x.status())} ${answers}`);
   check("texto simultáneo: el mensaje cuenta una vez y se guarda una vez", aD.chatCount === bD.chatCount + 1 && msgs.filter((m) => m.id === idT).length === 1 && msgs.filter((m) => m.role === "assistant").length === 2, `cuenta neta ${bD.chatCount}→${aD.chatCount} mensajes=${msgs.length}`);
   console.log(`  · texto simultáneo: llamadas de texto a Venice = ${(await ven("/__state")).chat.length} (residual conocido: la segunda petición genera texto antes de detectar el duplicado)`);
+  // Dos mensajes DISTINTOS casi a la vez (voz): no se confunden ni se bloquean; cada uno su audio y su cobro.
+  await fetch(`${VEN}/__reset`);
+  bD = await sb(`/__billing?user=${D.uid}`);
+  const id1 = crypto.randomUUID(), id2 = crypto.randomUUID();
+  pair = await Promise.all([dsend("Mándame un audio [[tts_slow]]", id1), new Promise((ok) => setTimeout(ok, 100)).then(() => dsend("Mándame otro audio [[reply_emoji]]", id2))]);
+  bodies = await Promise.all(pair.map((x) => x.json().catch(() => ({}))));
+  aD = await sb(`/__billing?user=${D.uid}`);
+  msgs = await dstate();
+  const own = (b, id) => b.messages?.[0]?.id === id && b.messages?.[1]?.role === "assistant" && !b.replay;
+  check("dos mensajes distintos a la vez: los dos 200, cada uno con SU respuesta y su audio, ninguno tratado como duplicado",
+    pair.every((x) => x.status() === 200) && own(bodies[0], id1) && own(bodies[1], id2) && bodies[0].audio?.url && bodies[1].audio?.url && bodies[0].audio.url !== bodies[1].audio.url && (await ven("/__state")).speech.length === 2,
+    `${pair.map((x) => x.status())} TTS=${(await ven("/__state")).speech.length}`);
+  check("dos mensajes distintos: dos cobros (2 → 0), cuentan dos mensajes y se guardan los cuatro", `${aD.balance}/${aD.reserved}` === "0/0" && aD.chatCount === bD.chatCount + 2 && [id1, id2].every((id) => msgs.some((m) => m.id === id)), `${aD.balance}/${aD.reserved} cuenta ${bD.chatCount}→${aD.chatCount}`);
+  // Mixto: un duplicado espera la respuesta de X mientras otro mensaje Y (rápido) se responde antes. Debe recibir la de X.
+  await fetch(`${SB}/__credits?user=${D.uid}&n=2`);
+  await fetch(`${VEN}/__reset`);
+  const idX = crypto.randomUUID(), idY = crypto.randomUUID();
+  const trio = await Promise.all([
+    dsend("Mándame un audio [[tts_slow]]", idX),
+    new Promise((ok) => setTimeout(ok, 150)).then(() => dsend("Mándame un audio [[tts_slow]]", idX)),
+    new Promise((ok) => setTimeout(ok, 300)).then(() => dsend("¿Y tú qué has hecho hoy?", idY)),
+  ]);
+  const tb = await Promise.all(trio.map((x) => x.json().catch(() => ({}))));
+  const ansX = tb[0].messages?.find((m) => m.role === "assistant")?.id;
+  check("duplicado con otro mensaje en medio: recibe la respuesta de SU mensaje, no la del otro",
+    trio.every((x) => x.status() === 200) && ansX && tb[1].messages?.[0]?.id === idX && tb[1].messages?.find((m) => m.role === "assistant")?.id === ansX && tb[2].messages?.[0]?.id === idY,
+    `${trio.map((x) => x.status())} X=${ansX} dup=${tb[1].messages?.map((m) => m.id)}`);
+  // Petición original que nunca guarda (reserva huérfana de la misma clave): error controlado 409 tras la espera, sin
+  // audio ni créditos extra, y el mensaje no cuenta.
+  const idO = crypto.randomUUID();
+  await fetch(`${SB}/__hold?user=${D.uid}&key=voice-${idO}`);
+  await fetch(`${VEN}/__reset`);
+  bD = await sb(`/__billing?user=${D.uid}`);
+  const tO = Date.now();
+  const rO = await D.api.post("/api/chat", { data: { partnerId: D.pid, message: { id: idO, content: "Mándame un audio [[reply_emoji]]" } }, timeout: 70000 });
+  const jO = await rO.json().catch(() => ({}));
+  aD = await sb(`/__billing?user=${D.uid}`);
+  check("original que nunca guarda: 409 controlado (sin detalles internos) tras ~50 s, 0 TTS, saldo igual y el mensaje no cuenta",
+    rO.status() === 409 && jO.code === "in_progress" && !/23505|duplicate|stack|supabase/i.test(JSON.stringify(jO)) && (Date.now() - tO) >= 45000 && (await ven("/__state")).speech.length === 0 && aD.balance === bD.balance && aD.chatCount === bD.chatCount && !(await dstate()).some((m) => m.id === idO),
+    `${rO.status()} ${jO.code} ${((Date.now() - tO) / 1000).toFixed(0)}s TTS=${(await ven("/__state")).speech.length}`);
 
   // 16. Interfaz: aviso discreto de Kascai en el chat (iPhone emulado) con «Activar notas de voz con créditos».
   const U = await account(3);

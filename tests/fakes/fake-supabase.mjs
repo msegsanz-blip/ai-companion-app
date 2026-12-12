@@ -76,6 +76,8 @@ async function extended(req, res, url, p, raw, body, u, admin) {
   if (p === "/__credits") { bill(url.searchParams.get("user")).balance += Number(url.searchParams.get("n")); return json(res, 200, bill(url.searchParams.get("user"))); }
   // Bloque C: notas de voz incluidas (Premium) restantes y límite de mensajes de la prueba.
   if (p === "/__voice") { const b = bill(url.searchParams.get("user")); if (url.searchParams.has("plan")) b.audioPlan = Number(url.searchParams.get("plan")); if (url.searchParams.has("auto")) b.voiceAuto = url.searchParams.get("auto") === "1"; return json(res, 200, { ...b, holds: [...b.holds.values()] }); }
+  // Reserva de voz huérfana (petición anterior cortada antes de guardar): la clave queda «en curso» hasta caducar.
+  if (p === "/__hold") { const b = bill(url.searchParams.get("user")); const h = { id: crypto.randomUUID(), key: url.searchParams.get("key"), kind: "audio", source: "credits", credits: 1, status: "reserved" }; b.holds.set(h.key, h); return json(res, 200, h); }
   if (p === "/__chatlimit") { const b = bill(url.searchParams.get("user")); b.chatLimit = url.searchParams.get("on") === "1"; return json(res, 200, { chatLimit: b.chatLimit }); }
   if (p === "/__billing") { const b = bill(url.searchParams.get("user")); return json(res, 200, { ...b, holds: [...b.holds.values()] }); }
   if (p === "/__object") { const o = OBJ.get(url.searchParams.get("key")); return o ? json(res, 200, { sha: crypto.createHash("sha256").update(o.bytes).digest("hex"), size: o.bytes.length }) : json(res, 404, {}); }
