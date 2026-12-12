@@ -208,6 +208,39 @@ const wallet = async (uid) => { const b = await sb(`/__billing?user=${uid}`); re
   r = await photo(crypto.randomUUID(), { confirmCredits: true });
   check("foto normal con créditos: cobrada al entregar (3 → 2)", r.status() === 200 && (await wallet(P.uid)) === "2/1", await wallet(P.uid));
 
+  // 15b. Envío SIMULTÁNEO del mismo mensaje (doble envío / reintento con el primero en curso). Defecto real visto en el
+  // Supabase real: un 500 y una síntesis pagada sin entregar. Correcto: ningún 500, un solo TTS, el audio llega a ambas
+  // respuestas y se cobra una vez; el mensaje cuenta una vez.
+  const D = await account(4);
+  await fetch(`${SB}/__credits?user=${D.uid}&n=3`);
+  await D.api.post("/api/account/voice-credits", { data: { enabled: true } });
+  const dsend = (content, id) => D.api.post("/api/chat", { data: { partnerId: D.pid, message: { id, content } } });
+  const dstate = async () => (await (await D.api.get(`/api/companion?partner=${D.pid}`)).json()).state?.messages ?? [];
+  await fetch(`${VEN}/__reset`);
+  let bD = await sb(`/__billing?user=${D.uid}`);
+  const idV = crypto.randomUUID();
+  let pair = await Promise.all([dsend("Mándame un audio [[tts_slow]]", idV), new Promise((ok) => setTimeout(ok, 150)).then(() => dsend("Mándame un audio [[tts_slow]]", idV))]);
+  let bodies = await Promise.all(pair.map((x) => x.json().catch(() => ({}))));
+  let aD = await sb(`/__billing?user=${D.uid}`);
+  let msgs = await dstate();
+  const urls = bodies.map((b) => b.audio?.url ?? b.messages?.find((m) => m.role === "assistant")?.audioUrl);
+  check("voz simultánea: ninguna respuesta 500 (las dos 200)", pair.every((x) => x.status() === 200), `${pair.map((x) => x.status())}`);
+  check("voz simultánea: un solo TTS pagado y su audio llega a las dos respuestas", (await ven("/__state")).speech.length === 1 && urls[0] && urls[0] === urls[1], `TTS=${(await ven("/__state")).speech.length} ${urls}`);
+  check("voz simultánea: cobrada una vez (3 → 2), nada retenido y una sola reserva", `${aD.balance}/${aD.reserved}` === "2/0" && aD.holds.filter((h) => h.key === `voice-${idV}` || h.idempotency_key === `voice-${idV}`).length <= 1, `${aD.balance}/${aD.reserved}`);
+  check("voz simultánea: el mensaje cuenta una vez y se guarda una vez con una sola respuesta", aD.chatCount === bD.chatCount + 1 && msgs.filter((m) => m.id === idV).length === 1 && msgs.filter((m) => m.role === "assistant").length === 1, `cuenta neta ${bD.chatCount}→${aD.chatCount} mensajes=${msgs.length}`);
+  // Solo texto: las dos piden la respuesta (llamada de texto duplicada, coste residual mínimo), pero ningún 500.
+  await fetch(`${VEN}/__reset`);
+  bD = aD;
+  const idT = crypto.randomUUID();
+  pair = await Promise.all([dsend("¿Qué tal tu día?", idT), dsend("¿Qué tal tu día?", idT)]);
+  bodies = await Promise.all(pair.map((x) => x.json().catch(() => ({}))));
+  aD = await sb(`/__billing?user=${D.uid}`);
+  msgs = await dstate();
+  const answers = bodies.map((b) => b.messages?.find((m) => m.role === "assistant")?.id);
+  check("texto simultáneo: ninguna respuesta 500 y las dos muestran la MISMA respuesta guardada", pair.every((x) => x.status() === 200) && answers[0] && answers[0] === answers[1], `${pair.map((x) => x.status())} ${answers}`);
+  check("texto simultáneo: el mensaje cuenta una vez y se guarda una vez", aD.chatCount === bD.chatCount + 1 && msgs.filter((m) => m.id === idT).length === 1 && msgs.filter((m) => m.role === "assistant").length === 2, `cuenta neta ${bD.chatCount}→${aD.chatCount} mensajes=${msgs.length}`);
+  console.log(`  · texto simultáneo: llamadas de texto a Venice = ${(await ven("/__state")).chat.length} (residual conocido: la segunda petición genera texto antes de detectar el duplicado)`);
+
   // 16. Interfaz: aviso discreto de Kascai en el chat (iPhone emulado) con «Activar notas de voz con créditos».
   const U = await account(3);
   await fetch(`${SB}/__credits?user=${U.uid}&n=2`);

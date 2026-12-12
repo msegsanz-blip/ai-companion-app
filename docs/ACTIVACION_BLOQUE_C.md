@@ -134,3 +134,45 @@ Revisado sin defectos:
 | 5. Aviso de voz | No se guarda: el servidor inserta solo el mensaje del usuario y la respuesta; el aviso es un campo JSON de la respuesta HTTP. Comprobado al recargar la conversación (E2E). La autorización empieza en `false`. |
 | 6. Conservación de datos | Prueba con datos previos: saldos, libro, contadores, prueba gratuita, reservas cerradas, suscripciones, precios y planes idénticos. Solo se añaden 2 ajustes y la caducidad de las fotos abiertas. |
 | 7. Retratos ilimitados al borrar y recrear parejas | Pendiente de decisión comercial; sin cambios. |
+
+## 10. Activación real (2026-12-12, autorizada)
+
+| Paso | Resultado |
+| --- | --- |
+| Commits `9e362a0` y `da82550` | Solo archivos del bloque C; 0020/0021, seguridad HTTP, moderación, edad, procedencia y foto bloqueada intactas |
+| Compatibilidad del código desplegado (`0f1c4be`) con 0022 | 9/9 en base aislada (foto, cobro tardío, vídeo, chat); `main` no usa las funciones de cobro |
+| Instantánea del Supabase real | Solo lectura: recuentos, huellas por tabla, copia de las tablas de cobro, esquema, permisos y definiciones reemplazadas (SHA-256) |
+| Reversión | Base aislada idéntica al real (columnas, disparadores, RLS y las 47 funciones); 0022 + reversión vuelve al estado actual |
+| Reconsulta inmediatamente antes | Idéntica (0 reservas abiertas, cartera 45/0) |
+| 0022 en el real | Una transacción, registrada como `0022`. Solo cambió lo previsto; funciones idénticas byte a byte a las probadas; permisos solo `service_role` |
+| Preview | `da82550`, READY (solo Preview). Comprobación 17/17 con cabeceras del bloque B y autorización de voz |
+
+## 11. Validación posterior (pruebas reales con cuentas temporales)
+
+| Prueba | Resultado |
+| --- | --- |
+| `real-supabase` (expectativa corregida: reserva creada y liberada, saldo final, nada retenido y movimientos netos 0) | 90/90 |
+| `billing-c-real` (cada paso mide su propio movimiento) | 29 PASS, 0 FAIL, **2 DEFECTOS** (C-9) |
+| `provenance-real` / `multi-partner` / `partner-switch` / `stripe` / `account-deletion` / `voice-supabase` | 14 / 31 / 25 / 65 / 31 / 16, sin fallos |
+| Acceso directo desde el navegador a las funciones de 0022 | 403 en las 4; nada cambia |
+| Reserva de otra cuenta (servidor) | `hold_not_found` (P0001) sin datos de la reserva; la app lo traduce a un 503 genérico y no acepta ids de reserva del navegador (el de vídeo va en un token firmado) |
+| Tu cuenta tras las pruebas | Saldo, movimientos, cuotas, suscripción, reservas, conversaciones (2/20 mensajes) y archivos idénticos. Solo quedan estadísticas de moderación anónimas y registros de cuentas temporales eliminadas |
+
+### Defecto C-9: envío simultáneo del mismo mensaje
+
+- **Reproducido en real** con el código desplegado: dos peticiones con el mismo id de mensaje. Una reserva y sintetiza la nota; la otra recibe `in_progress`, responde por escrito y guarda primero. La primera choca al guardar (`23505`, el id de su respuesta es distinto) y devuelve **500**. La nota se pagó a Venice y no se entregó; al usuario no se le cobra.
+- También en solo texto: la petición que pierde la carrera devuelve 500.
+- **Corrección propuesta** (`docs/propuestas/C-9-envio-simultaneo.patch`, sin migración, **no aplicada ni publicada**):
+  1. Si la reserva de voz devuelve `in_progress` o `completed`, la petición no sintetiza ni guarda: devuelve su recuento, espera (máx. 50 s) a que la otra guarde y devuelve lo guardado como reintento; si no llega, 409 controlado.
+  2. Si al guardar el mensaje del usuario ya existe con otra respuesta (`DuplicateMessageError`), lo mismo en lugar de un 500.
+- **Probada solo en aislado**: con el código actual, los casos nuevos de `voice-billing-e2e` fallan 6/6; con el parche, 36/36. Regresión 23/26/14/16/8/23, `npm test` 305/305, `tsc`, `eslint`, `build` OK.
+- **Residual**: la segunda petición sigue haciendo la llamada de texto antes de detectar el duplicado (fracción de céntimo). Evitarla del todo exige reclamar el id del mensaje antes de llamar a Venice, lo que necesita una migración.
+
+### Pruebas mal planteadas (corregidas)
+
+| Prueba | Problema | Corrección |
+| --- | --- | --- |
+| `real-supabase`: fotos bloqueadas | Exigía que no existiera ninguna reserva; desde el bloque C se reserva antes de componer y se libera | Exige saldo igual, nada retenido, a lo sumo una reserva liberada y movimientos netos 0 |
+| `billing-c-real` (1.ª versión) | Saldos absolutos que arrastraban el efecto de un paso anterior | Cada paso mide su propio movimiento y el neto de su reserva |
+| `billing-c-real`: reserva ajena | Esperaba una respuesta y la función lanza una excepción | Exige rechazo `hold_not_found` sin datos de la reserva y reserva intacta |
+| Simulador de Supabase | Ignoraba `gt` y `order` y no listaba Storage | Emulación ampliada (como el real) |

@@ -2,6 +2,13 @@
 
 **Última sesión:** 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
 
+## Sesión 4r (2026-12-12): bloque C ACTIVADO (0022 en el Supabase real, Preview `da82550`), no cerrado
+- 0022 aplicada con instantánea, reversión probada y verificación (solo cambió lo previsto). Preview READY, 17/17.
+- E2E reales: 90/90, 14/31/25/65/31/16 y `billing-c-real` 29 PASS + **2 DEFECTOS (C-9, M-15)**: envío simultáneo del
+  mismo mensaje → 500 y nota pagada a Venice sin entregar (sin cobro al usuario).
+- Corrección propuesta en `docs/propuestas/C-9-envio-simultaneo.patch` (probada solo en aislado, **no aplicada ni
+  publicada**). Pendientes: aprobación de C-9, M-13 (foto borrada antes del cobro) y M-14 (retratos). Bloque D no iniciado.
+
 ## Sesión 4q (2026-12-12): bloque C (costes, créditos y consumos), solo en entorno aislado
 - Notas de voz de la pareja: ya no son gratis. Primero la cuota de Premium (30 al mes); después, créditos (1, o 2 a
   partir de 600 caracteres), solo si el usuario los autorizó una vez (aviso de Kascai en el chat con «Activar notas de

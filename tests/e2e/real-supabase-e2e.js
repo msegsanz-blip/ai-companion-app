@@ -162,7 +162,14 @@ const accessToken = async (api) => {
       const key = "e2e-fail-" + crypto.randomUUID();
       const r = await paidPhoto(req, key);
       const w = await walletA();
-      check(`${label}: 422, sin cobro ni reserva`, r.status === 422 && ok(r) && w.balance === base.balance && w.reserved === 0 && (await holdOf(key)).length === 0, `${r.status} ${r.data.stage}/${r.data.rule} saldo ${base.balance}->${w.balance} reservado ${w.reserved}`);
+      // Bloque C: la reserva se crea ANTES de componer (sin derecho no se llama a Venice) y se libera al bloquearse.
+      // Se comprueba: saldo final igual, nada retenido, a lo sumo una reserva y liberada, y movimientos con suma cero.
+      const hs = await holdOf(key);
+      const mov = hs.length ? await (await admin(`/rest/v1/wallet_ledger?hold_id=eq.${hs[0].id}&select=balance_delta,reserved_delta`)).json() : [];
+      const net = mov.reduce((a, m) => [a[0] + m.balance_delta, a[1] + m.reserved_delta], [0, 0]);
+      check(`${label}: 422, sin cobro, reserva liberada y movimientos netos 0`,
+        r.status === 422 && ok(r) && w.balance === base.balance && w.reserved === 0 && hs.length <= 1 && hs.every((h) => h.status === "released") && net[0] === 0 && net[1] === 0,
+        `${r.status} ${r.data.stage}/${r.data.rule} saldo ${base.balance}->${w.balance} reservado ${w.reserved} reservas=${hs.map((h) => h.status)} neto=${net} movimientos=${mov.length}`);
     }
     const rejKey = "e2e-rej-" + crypto.randomUUID();
     const rej = await paidPhoto("una foto en el sofá [[provider_reject]]", rejKey);

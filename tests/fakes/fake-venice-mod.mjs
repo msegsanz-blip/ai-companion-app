@@ -1,7 +1,7 @@
 // Fake Venice for free moderation / visual-age tests. Records what every model receives.
 // Markers in the texts drive the fake decisions: [[minor]] [[uncertain]] [[down]] [[composer_girl]]
 // [[provider_reject]] [[blur]] [[reply_affection]] [[reply_minor]] [[tts_reject]]
-// Voz: [[tts_prohibited]] [[tts_500]] [[tts_timeout]] [[reply_long]] [[reply_emoji]]; nota de voz con «HALLUCINATE» en los bytes.
+// Voz: [[tts_prohibited]] [[tts_500]] [[tts_timeout]] [[tts_slow]] (1,5 s) [[reply_long]] [[reply_emoji]]; nota de voz con «HALLUCINATE» en los bytes.
 // [[composer_refuse]] [[composer_refuse_raw]] [[scene_block]] [[plan_refuse]] [[plan_refuse_raw]] (negativas del compositor, ref. 1c490fd0).
 // Usage: node fake-venice-mod.mjs <port> <image.webp> <audio.mp3>
 import http from "node:http";
@@ -85,6 +85,7 @@ http.createServer(async (req, res) => {
     if (lastUser.includes("[[tts_prohibited]]")) return json(res, 200, reply("Respuesta sensual que Gemini bloquea TTSPROHIBITED."));
     if (lastUser.includes("[[tts_500]]")) return json(res, 200, reply("Respuesta normal TTS500."));
     if (lastUser.includes("[[tts_timeout]]")) return json(res, 200, reply("Respuesta normal TTSSLOW."));
+    if (lastUser.includes("[[tts_slow]]")) return json(res, 200, reply("Respuesta normal TTSDELAY."));
     // Venice no responde (bloque C, IA-3): la app debe cortar por su tiempo máximo y devolver el mensaje contado.
     if (lastUser.includes("[[chat_hang]]") && !name) { S.hangs = (S.hangs ?? 0) + 1; await new Promise((r) => setTimeout(r, 45000)); return json(res, 200, reply("tarde")); }
     if (lastUser.includes("[[reply_long]]")) return json(res, 200, reply(Array.from({ length: 40 }, (_, i) => `Esta es la frase número ${i + 1} de una respuesta demasiado larga.`).join(" ")));
@@ -122,6 +123,7 @@ http.createServer(async (req, res) => {
     if (body.input.includes("TTSREJECT")) return json(res, 400, { error: "The request was rejected due to content policy violations." });
     if (body.input.includes("TTSPROHIBITED")) return json(res, 400, { error: { message: "Generation blocked: PROHIBITED_CONTENT" } });
     if (body.input.includes("TTS500")) return json(res, 500, { error: "Internal server error" });
+    if (body.input.includes("TTSDELAY")) await new Promise((r) => setTimeout(r, 1500));
     if (body.input.includes("TTSSLOW")) { await new Promise((r) => setTimeout(r, 8000)); res.writeHead(200, { "Content-Type": "audio/mpeg" }); return res.end(mp3); }
     res.writeHead(200, { "Content-Type": "audio/mpeg" });
     return res.end(mp3);

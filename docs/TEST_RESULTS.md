@@ -1,5 +1,16 @@
 # Resultados de pruebas
 
+## 2026-12-12 · Bloque C activado (0022 en real, Preview `da82550`) y validación
+| Prueba | Resultado | Tipo |
+| --- | --- | --- |
+| Comprobación de la Preview (bloques B y C) | 17/17 | Preview real |
+| `real-supabase` (corregida) / `billing-c-real` (nueva) | 90/90 / 29 PASS + **2 DEFECTOS (C-9)** | Supabase REAL + Venice simulado |
+| `provenance-real` / `multi-partner` / `partner-switch` | 14/14 / 31/31 / 25/25 | Supabase REAL + Venice simulado |
+| `stripe` / `account-deletion` / `voice-supabase` | 65/65 / 31/31 / 16/16 | Supabase REAL + Stripe TEST + Venice simulado |
+| Corrección C-9 (solo aislado, no publicada): `voice-billing-e2e` sin / con parche | 30/36 / 36/36 | **SIMULADO** |
+| Regresión aislada con parche: `http-security` / `video-provenance` / `storage-writes` / `locked-photo` / `csp-report` / `auth` | 23 / 26 / 14 / 16 / 8 / 23 | **SIMULADO** |
+| Integridad de la cuenta real tras las pruebas | Idéntica | Supabase REAL (solo lectura) |
+
 ## 2026-12-12 · Bloque C: verificación previa a la activación
 | Prueba | Resultado | Tipo |
 | --- | --- | --- |

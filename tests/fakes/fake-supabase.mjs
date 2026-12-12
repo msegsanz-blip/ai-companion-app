@@ -50,7 +50,11 @@ function filterRows(rows, url) {
     if (["select", "order", "limit", "offset", "on_conflict", "columns"].includes(k)) continue;
     if (v.startsWith("eq.")) out = out.filter((r) => String(r[k]) === v.slice(3));
     else if (v.startsWith("in.(")) { const set = v.slice(4, -1).split(",").map((x) => x.replace(/"/g, "")); out = out.filter((r) => set.includes(String(r[k]))); }
+    // Comparaciones (fechas ISO y números) como PostgREST: gt. gte. lt. lte. neq.
+    else { const m = v.match(/^(gt|gte|lt|lte|neq)\.(.*)$/); if (m) { const cmp = (a) => (typeof a === "number" ? a - Number(m[2]) : String(a ?? "").localeCompare(m[2])); out = out.filter((r) => ({ gt: cmp(r[k]) > 0, gte: cmp(r[k]) >= 0, lt: cmp(r[k]) < 0, lte: cmp(r[k]) <= 0, neq: String(r[k]) !== m[2] })[m[1]]); } }
   }
+  const order = url.searchParams.get("order");
+  if (order) { const [col, dir] = order.split("."); out = [...out].sort((a, b) => String(a[col] ?? "").localeCompare(String(b[col] ?? "")) * (dir === "desc" ? -1 : 1)); }
   const limit = Number(url.searchParams.get("limit"));
   return limit ? out.slice(0, limit) : out;
 }
@@ -98,7 +102,13 @@ async function extended(req, res, url, p, raw, body, u, admin) {
     const [, mode, bucket, path] = st;
     const key = `${bucket}/${decodeURIComponent(path)}`;
     const allowed = admin || (bucket === "media" && uid && decodeURIComponent(path).startsWith(uid + "/")); // `locked`: solo servicio
-    if (mode === "list/") return json(res, 200, []);
+    // Listado de una carpeta (un nivel), con `search` sobre el nombre, como Storage.
+    if (mode === "list/") {
+      const prefix = `${bucket}/${String(body?.prefix ?? "").replace(/\/$/, "")}/`;
+      if (!admin && !(bucket === "media" && uid && prefix.startsWith(`media/${uid}/`))) return json(res, 200, []);
+      const names = [...OBJ.keys()].filter((k) => k.startsWith(prefix) && !k.slice(prefix.length).includes("/")).map((k) => k.slice(prefix.length));
+      return json(res, 200, names.filter((n) => !body?.search || n.includes(body.search)).slice(0, body?.limit ?? 100).map((name) => ({ id: name, name })));
+    }
     if (mode === "sign/" && req.method === "POST") return allowed && OBJ.has(key) ? json(res, 200, { signedURL: `/object/sign/${bucket}/${path}?token=t` }) : json(res, 400, { error: "not_found" });
     if (mode === "sign/" && req.method === "GET") { const o = OBJ.get(key); if (!o) return json(res, 404, {}); res.writeHead(200, { "Content-Type": o.mime }); return res.end(o.bytes); }
     // 0020: solo el servidor (clave de servicio) sube archivos; el usuario conserva la lectura de su carpeta.
