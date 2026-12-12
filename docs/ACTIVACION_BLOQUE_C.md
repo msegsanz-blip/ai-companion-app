@@ -49,7 +49,7 @@ Revisado sin defectos:
 | Reserva de voz | `billing_reserve_voice(p_user, p_chars, p_key, p_message)`: en una sola llamada libera las reservas caducadas, elige `audio` o `audio_long` según `audio.long_threshold_chars` y usa la autorización como confirmación. Reutiliza `billing_reserve` (0015) sin cambiarla. |
 | Mensaje anotado | `generation_holds.pending_message_id` y `billing_bind_message`, que rechaza el vídeo y las reservas ajenas. |
 | Caducidad | Fotos 10 min y audio 5 min (`app_settings`). Las reservas de foto abiertas reciben su caducidad. |
-| Cierre de reservas caducadas | `billing_expire_holds`: una foto o audio caducado con su mensaje guardado se cobra; si no hay mensaje, se libera. El vídeo no cambia. |
+| Cierre de reservas caducadas | `billing_expire_holds`: una foto o audio caducado se cobra solo si su mensaje anotado existe, es de la pareja (`assistant`) y está en una conversación del mismo usuario; en cualquier otro caso se libera. El vídeo no cambia. |
 | Permisos | Funciones nuevas solo para `service_role`. |
 | Reversión | `supabase/rollback/0022_rollback.sql`, probada: esquema idéntico a 0021 y saldos intactos. |
 
@@ -60,8 +60,10 @@ Revisado sin defectos:
 | `tests/db/voice-billing.test.sql` (nueva) | 30/30 |
 | `tests/db/voice-concurrency.test.sh` (nueva): 15 notas simultáneas con 4 créditos, 15 de un Premium con 2 notas de cuota, 10 cobros simultáneos, y caducidad y cobro a la vez | 4/4 |
 | `tests/db/rollback-0022.test.sh` (nueva) | 3/3 |
-| `npm run test:db` completo, con el 0016 adaptado: las fotos ahora caducan | 361 PASS, 0 fallos |
-| `voice-billing-e2e.js` (nueva, SIMULADO): las 3 situaciones de saldo, autorización, 1 y 2 créditos, reintento, fallo del TTS, cobro fallido, cuota de Premium, revocación, cuota antes de Whisper, Venice colgado, fotos sin derecho, foto con cobro fallido y aviso en iPhone emulado | 29/29 |
+| `tests/db/bloque-c-checks.test.sql` (verificación previa): evidencia de entrega, doble cobro, cuotas por cuenta y ciclo, autorización | 19/19 |
+| `tests/db/migration-0022-data.test.sh` (verificación previa): esquema hasta 0021 con datos, aplicar 0022 y comparar | 5/5 |
+| `npm run test:db` completo, con el 0016 adaptado: las fotos ahora caducan | 385 PASS, 0 fallos |
+| `voice-billing-e2e.js` (nueva, SIMULADO): las 3 situaciones de saldo, autorización, 1 y 2 créditos, reintento, fallo del TTS, cobro fallido, cuota de Premium, revocación, cuota antes de Whisper, Venice colgado, fotos sin derecho, foto con cobro fallido y aviso en iPhone emulado | 30/30 |
 | Regresión simulada: `http-security` / `video-provenance` / `storage-writes` / `locked-photo` / `csp-report` / `auth` | 23 / 26 / 14 / 16 / 8 / 23 |
 | Regresión en modo local: `mod-e2e` / `video-ref-test` / `voice-e2e2` / `misconfig` ×2 | 101 / 12 / 10 / 14 / 14 |
 | `npm test`, `tsc`, `eslint`, `build` | 305/305, OK |
@@ -99,7 +101,9 @@ Revisado sin defectos:
 | Vídeo sin precomprobación (C-8) | Coste bajo; queda para otro bloque. |
 | Caducidad con un cobro fallido | Si falla el cobro tras entregar, el cobro se aplaza hasta la caducidad (≤10 min) y el saldo disponible queda retenido mientras tanto. |
 | Tiempos máximos | Una llamada de Venice cortada por tiempo puede cobrarla Venice igualmente; no ahorra dinero, pero devuelve la reserva y el mensaje. |
-| Reservas de foto abiertas en el real | Al activar, las que haya se cerrarán por caducidad. Hay que revisarlas antes con una consulta de solo lectura. |
+| Reservas de foto abiertas en el real | Consulta de solo lectura del 2026-12-12: 0 abiertas. Repetir la consulta justo antes de aplicar 0022. |
+| Mensaje borrado antes de caducar | Si el cobro tras la entrega falla dos veces y el usuario borra la conversación antes de la caducidad, la foto se libera sin cobrar (pérdida pequeña para Kascai, nunca un cobro indebido). |
+| Venice cobra y Kascai no entrega | Kascai asume el coste del proveedor; el usuario no paga. Sin reintentos automáticos de operaciones de pago. |
 
 ## 8. Secuencia de activación propuesta (solo con aprobación expresa)
 
@@ -117,3 +121,16 @@ Revisado sin defectos:
 **Reversión**:
 1. Volver a desplegar el código anterior.
 2. Aplicar `supabase/rollback/0022_rollback.sql`.
+
+## 9. Verificación previa a la activación (2026-12-12)
+
+| Punto | Resultado |
+| --- | --- |
+| 1. Cobro automático al caducar una foto | Solo con evidencia: el mensaje anotado existe, es `assistant` y es de una conversación del mismo usuario. Sin mensaje, mensaje ajeno, mensaje del usuario o mensaje borrado: se libera. `billing_capture` y `billing_release` solo actúan sobre `status = 'reserved'` con la cartera bloqueada, así que repetir caducidad, cobro o liberación no cobra dos veces (probado: 1 asiento en el libro, saldo 19/0). |
+| 2. Tiempos y reintentos de Venice | Texto 35 s, imagen 90 s, Whisper 30 s, TTS 25 s (ya existía), vídeo sin cambio. El cliente no reintenta nada. Solo se repite, por diseño, la llamada de texto (corrección de envío simulado y un reintento por negativa), que es la más barata. TTS, imagen y Whisper no se reintentan. Las claves de idempotencia y el id del mensaje impiden una segunda generación; un chat duplicado simultáneo obtiene `in_progress` en la reserva de voz y no llama al TTS. |
+| 2b. Venice cobra y Kascai no entrega | Corte por tiempo, error o cierre: la reserva se libera, el usuario no paga, recibe respuesta escrita o un error, y Kascai asume el coste de esa llamada. No hay reintento automático que genere un segundo coste. |
+| 3. Reservas abiertas en el Supabase real (solo lectura) | 0 reservas abiertas. Histórico: 9 fotos y 1 vídeo de 5 s, todos cobrados. 1 cartera (saldo 45, reservado 0). 0022 no afecta a ninguna reserva existente. |
+| 4. Cuota Premium y créditos | `usage_counters` es por `(user_id, period_start, kind)`, sin pareja: 30 notas por cuenta y ciclo, y la renovación empieza en 1. Los créditos solo se usan con `voice_auto_credits = true`; sin ella, `confirmation_required`. La autorización de voz no sirve para fotos ni vídeos. |
+| 5. Aviso de voz | No se guarda: el servidor inserta solo el mensaje del usuario y la respuesta; el aviso es un campo JSON de la respuesta HTTP. Comprobado al recargar la conversación (E2E). La autorización empieza en `false`. |
+| 6. Conservación de datos | Prueba con datos previos: saldos, libro, contadores, prueba gratuita, reservas cerradas, suscripciones, precios y planes idénticos. Solo se añaden 2 ajustes y la caducidad de las fotos abiertas. |
+| 7. Retratos ilimitados al borrar y recrear parejas | Pendiente de decisión comercial; sin cambios. |

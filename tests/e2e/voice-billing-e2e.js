@@ -47,6 +47,10 @@ const wallet = async (uid) => { const b = await sb(`/__billing?user=${uid}`); re
     `${r.status()} ${JSON.stringify(j.voice)} tts=${st.speech.length}`);
   check("el aviso no es un mensaje de la pareja (no está en el historial ni cambia la respuesta)",
     j.messages.length === 2 && !/crédito|nota de voz/i.test(j.messages.at(-1).content) && j.messages.at(-1).content.includes("Claro que sí"));
+  const stored = (await (await A.api.get(`/api/companion?partner=${A.pid}`)).json()).state?.messages ?? [];
+  check("el aviso no se guarda: la conversación recargada solo tiene el mensaje y la respuesta, sin texto del aviso",
+    stored.length === 2 && stored.every((m) => !/Activar notas de voz|Respuesta por escrito|créditos/i.test(m.content ?? "")) && stored.at(-1).role === "assistant",
+    `${stored.length} ${JSON.stringify(stored.map((m) => m.role))}`);
   check("la respuesta escrita conserva su formato (no se recorta como si fuera a hablarse)", j.messages.at(-1).content.includes("😘"), j.messages.at(-1).content);
 
   // 2. Con créditos pero sin autorización: no se usa ningún crédito.

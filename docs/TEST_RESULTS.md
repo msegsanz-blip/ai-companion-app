@@ -1,5 +1,14 @@
 # Resultados de pruebas
 
+## 2026-12-12 · Bloque C: verificación previa a la activación
+| Prueba | Resultado | Tipo |
+| --- | --- | --- |
+| `bloque-c-checks.test.sql` / `migration-0022-data.test.sh` (nuevas) | 19/19 / 5/5 | PostgreSQL local |
+| `npm run test:db` completo | 385 PASS, 0 fallos | PostgreSQL local |
+| `voice-billing-e2e.js` (con comprobación del aviso no guardado) | 30/30 | **SIMULADO** |
+| `npm test`, `tsc`, `eslint`, `build` | 305/305, OK | — |
+| Reservas abiertas en el Supabase real | 0 | Consulta de solo lectura |
+
 ## 2026-12-12 · Bloque C: costes, créditos y consumos (entorno aislado)
 | Prueba | Resultado | Tipo |
 | --- | --- | --- |

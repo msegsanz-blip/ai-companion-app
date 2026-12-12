@@ -105,7 +105,7 @@ end $$;
 
 /*
  * Como 0016, con una diferencia para foto y audio: si la reserva caducada tiene un mensaje anotado y ese mensaje
- * existe, el contenido se entregó y lo que falló fue el cobro, así que se cobra (una sola vez) en lugar de liberarse.
+ * existe (de la pareja, en una conversación del mismo usuario), el contenido se entregó y lo que falló fue el cobro, así que se cobra (una sola vez) en lugar de liberarse.
  * outcome por reserva: released | captured (cobrada ahora o ya cerrada) | active (aún vigente)
  */
 create or replace function public.billing_expire_holds(p_user uuid default null, p_limit integer default 50)
@@ -129,8 +129,10 @@ begin
       hold_id := c.id; user_id := c.user_id; outcome := 'active'; return next; continue;
     end if;
     hold_id := c.id; user_id := c.user_id;
+    -- Evidencia de entrega: el mensaje anotado existe, es de la pareja y está en una conversación de ESTE usuario.
     if h.kind not like 'video%' and h.pending_message_id is not null
-       and exists (select 1 from public.messages m where m.id = h.pending_message_id) then
+       and exists (select 1 from public.messages m join public.conversations cv on cv.id = m.conversation_id
+                    where m.id = h.pending_message_id and m.role = 'assistant' and cv.user_id = h.user_id) then
       outcome := public.billing_capture(c.user_id, c.id, null, h.pending_message_id);
     else
       outcome := public.billing_release(c.user_id, c.id, 'expired');
