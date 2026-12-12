@@ -176,3 +176,17 @@ Revisado sin defectos:
 | `billing-c-real` (1.ª versión) | Saldos absolutos que arrastraban el efecto de un paso anterior | Cada paso mide su propio movimiento y el neto de su reserva |
 | `billing-c-real`: reserva ajena | Esperaba una respuesta y la función lanza una excepción | Exige rechazo `hold_not_found` sin datos de la reserva y reserva intacta |
 | Simulador de Supabase | Ignoraba `gt` y `order` y no listaba Storage | Emulación ampliada (como el real) |
+
+## 12. Corrección C-9 publicada (2026-12-12, autorizada) · commit `0a9802c`
+
+- Aplicado exactamente `docs/propuestas/C-9-envio-simultaneo.patch` (2 archivos; comprobado línea a línea).
+- **Aislado**: `voice-billing-e2e` 40/40 (duplicado de voz y de texto, dos mensajes distintos a la vez, duplicado con
+  otro mensaje en medio, original que nunca guarda → 409 a los ~50 s sin TTS ni cobro); regresión 23/26/14/16/8/23,
+  modo local 101/12/10/14/14, `test:db` 385, `npm test` 305/305, `tsc`, `eslint`, `build` OK.
+- **Preview** `0a9802c` READY (solo Preview): 17/17.
+- **Real** (cuentas temporales, Supabase real, Stripe TEST, Venice simulado): `billing-c-real` 34/34, 0 defectos
+  (simultáneos: 200/200, 1 TTS, el mismo audio en las dos respuestas, Δ−1; mensajes distintos: Δ−2; original sin
+  terminar: 409 a los 51 s, Δ0); `real-supabase` 90, `provenance-real` 14, `multi-partner` 31, `partner-switch` 25,
+  `stripe` 65, `account-deletion` 31, `voice-supabase` 16.
+- Cuenta real intacta (saldo, movimientos, cuotas, suscripción, reservas, conversaciones y archivos).
+- Residual: la petición duplicada aún hace la llamada de texto antes de detectarse (fracción de céntimo).

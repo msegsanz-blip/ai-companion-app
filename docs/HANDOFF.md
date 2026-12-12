@@ -2,6 +2,11 @@
 
 **Última sesión:** 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
 
+## Sesión 4s (2026-12-12): corrección C-9 publicada en la Preview (`0a9802c`)
+- Envío simultáneo del mismo mensaje: sin 500 ni segundo audio, cobro único; 409 controlado si la original no termina.
+- Aislado y real en verde (billing-c-real 34/34). Pendientes: M-13 (foto borrada antes del cobro), M-14 (retratos),
+  residual de C-9 (llamada de texto duplicada). Bloque C pendiente de cierre por el usuario; bloque D no iniciado.
+
 ## Sesión 4r (2026-12-12): bloque C ACTIVADO (0022 en el Supabase real, Preview `da82550`), no cerrado
 - 0022 aplicada con instantánea, reversión probada y verificación (solo cambió lo previsto). Preview READY, 17/17.
 - E2E reales: 90/90, 14/31/25/65/31/16 y `billing-c-real` 29 PASS + **2 DEFECTOS (C-9, M-15)**: envío simultáneo del

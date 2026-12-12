@@ -1,5 +1,15 @@
 # Resultados de pruebas
 
+## 2026-12-12 · Corrección C-9 publicada en la Preview (`0a9802c`)
+| Prueba | Resultado | Tipo |
+| --- | --- | --- |
+| `voice-billing-e2e` (con concurrencia) / regresión `http-security`·`video-provenance`·`storage-writes`·`locked-photo`·`csp-report`·`auth` | 40/40 / 23·26·14·16·8·23 | **SIMULADO** |
+| `mod-e2e` / `video-ref-test` / `voice-e2e2` / `misconfig` ×2 · `test:db` · `npm test` | 101 / 12 / 10 / 14 / 14 · 385 · 305 | Modo local / PostgreSQL / unitarias |
+| Comprobación de la Preview | 17/17 | Preview real |
+| `billing-c-real` / `real-supabase` / `provenance-real` / `multi-partner` / `partner-switch` | 34/34 (0 defectos) / 90 / 14 / 31 / 25 | Supabase REAL + Venice simulado |
+| `stripe` / `account-deletion` / `voice-supabase` | 65 / 31 / 16 | Supabase REAL + Stripe TEST + Venice simulado |
+| Integridad de la cuenta real | Idéntica | Solo lectura |
+
 ## 2026-12-12 · Bloque C activado (0022 en real, Preview `da82550`) y validación
 | Prueba | Resultado | Tipo |
 | --- | --- | --- |
