@@ -2,11 +2,9 @@ import "server-only";
 import { VeniceError } from "@/lib/venice/config";
 
 /**
- * Límites de uso por plan (estructura preparada; hoy no se limita nada).
- *
- * Cuando existan planes, `planFor` devolverá el plan del usuario y `assertWithinLimit` contará el
- * uso del periodo (p. ej. en una tabla `usage_events`) antes de cada operación de pago. Las rutas
- * ya llaman a `assertWithinLimit` y `recordUsage`, así que activar los límites no cambia el flujo.
+ * Registro técnico de uso. Los límites REALES de las notas de voz (cuota de Premium y créditos autorizados) los aplica
+ * la base de datos al reservar cada nota (`reserveVoice`, migración 0022); la transcripción cuenta como un mensaje
+ * (`chatMessage`). Este módulo ya no limita nada: `assertWithinLimit` queda como salvaguarda sin efecto.
  */
 export type UsageFeature = "voice_tts" | "voice_asr";
 export type Plan = "free" | "plus" | "premium";

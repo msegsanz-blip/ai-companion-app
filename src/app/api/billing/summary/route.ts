@@ -14,7 +14,7 @@ export async function GET() {
     await expireHolds(session); // el saldo disponible no incluye reservas de vídeo abandonadas (M-6)
     const [catalog, wallet, sub, ledger, plan] = await Promise.all([
       loadCatalog(db),
-      db.from("wallets").select("balance,reserved").eq("user_id", session.userId).maybeSingle(),
+      db.from("wallets").select("balance,reserved,voice_auto_credits").eq("user_id", session.userId).maybeSingle(),
       db.from("subscriptions").select("plan_id,status,current_period_start,current_period_end,cancel_at_period_end").eq("user_id", session.userId).maybeSingle(),
       db.from("wallet_ledger").select("entry_type,balance_delta,balance_after,description,created_at").eq("user_id", session.userId).neq("balance_delta", 0).order("id", { ascending: false }).limit(20),
       db.rpc("billing_current_plan", { p_user: session.userId }),
@@ -33,6 +33,8 @@ export async function GET() {
         packs: catalog.packs.filter((p) => p.active),
         contentPrices: catalog.contentPrices.filter((p) => p.active),
         wallet: { balance: wallet.data?.balance ?? 0, reserved: wallet.data?.reserved ?? 0, available: (wallet.data?.balance ?? 0) - (wallet.data?.reserved ?? 0) },
+        // Uso automático de créditos para notas de voz (0022): autorizado una vez, se desactiva desde Cuenta.
+        voiceAutoCredits: wallet.data?.voice_auto_credits === true,
         subscription: sub.data ?? null,
         activePlan: current ? { id: current.plan_id, photos: current.monthly_photos, audio: current.monthly_audio, videos: current.monthly_videos, usage } : null,
         ledger: ledger.data ?? [],

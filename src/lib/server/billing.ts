@@ -164,3 +164,49 @@ export async function chatMessage(session: Session) {
   return first(await rpc<{ outcome: "allowed" | "trial_limit" | "fair_use_limit"; used_count: number; max_allowed: number | null }[]>(session, "billing_chat_message", {}));
 }
 export const chatRefund = (session: Session) => rpc<null>(session, "billing_chat_refund", {});
+
+/* ------------------------------------------------------------------ Notas de voz (bloque C, migración 0022) */
+
+export type VoiceReservation = {
+  outcome: Reservation["outcome"];
+  hold_id: string | null;
+  source: Reservation["source"];
+  credits: number;
+  kind: "audio" | "audio_long";
+  auto_enabled: boolean;
+};
+
+/**
+ * Reserva una nota de voz de la pareja ANTES de sintetizarla: cuota del plan (Premium) → créditos, estos solo si el
+ * usuario autorizó una vez su uso para voz (sin confirmar cada nota). La base de datos elige 'audio' o 'audio_long'
+ * por la longitud del texto que se va a decir, libera antes las reservas caducadas y anota el mensaje que se va a
+ * entregar (si luego falla el cobro, la caducidad lo cobra en lugar de regalarlo). Una sola llamada.
+ */
+export async function reserveVoice(session: Session, chars: number, idempotencyKey: string, messageId: string) {
+  const r = first(await rpc<VoiceReservation[]>(session, "billing_reserve_voice", { p_chars: chars, p_idempotency_key: idempotencyKey, p_message: messageId }));
+  if (!r) throw new StoreError("No se pudo reservar la nota de voz.", 503);
+  return r;
+}
+
+/** Autoriza (o retira) el uso automático de créditos para notas de voz. Devuelve el valor guardado. */
+export const setVoiceAutoCredits = (session: Session, enabled: boolean) => rpc<boolean>(session, "billing_set_voice_auto", { p_enabled: enabled });
+
+/** Anota en una reserva de foto el mensaje que va a entregar, antes de guardarlo (0022). */
+export const bindMessage = (session: Session, holdId: string, messageId: string) =>
+  rpc<string>(session, "billing_bind_message", { p_hold: holdId, p_message: messageId });
+
+/**
+ * Cobro de un contenido YA entregado (su mensaje está guardado). Nunca libera ni lanza: si el cobro falla se reintenta
+ * una vez y, si sigue fallando, la reserva queda abierta con su mensaje anotado y la caducidad (0022) la cobra. Así un
+ * fallo de la base de datos después de entregar no regala el contenido ni muestra un error por algo que sí llegó.
+ */
+export async function captureDelivered(session: Session, holdId: string, opts: { mediaId?: string; messageId?: string; ref?: string } = {}) {
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      return await capture(session, holdId, opts);
+    } catch {
+      if (attempt === 2) console.warn(JSON.stringify({ event: "billing", fn: "billing_capture", outcome: "deferred", ref: opts.ref ?? null }));
+    }
+  }
+  return "deferred";
+}

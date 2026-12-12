@@ -2,6 +2,15 @@
 
 **Última sesión:** 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
 
+## Sesión 4q (2026-12-12): bloque C (costes, créditos y consumos), solo en entorno aislado
+- Notas de voz de la pareja: ya no son gratis. Primero la cuota de Premium (30 al mes); después, créditos (1, o 2 a
+  partir de 600 caracteres), solo si el usuario los autorizó una vez (aviso de Kascai en el chat con «Activar notas de
+  voz con créditos» y casilla en Cuenta). Sin derecho: respuesta escrita y aviso discreto. Si falla, no se cobra.
+- Cuota antes de las llamadas de pago (Whisper, clasificador, composición). Fotos sin entrega gratis si falla el cobro.
+  Las reservas de foto y audio caducan. Tiempos máximos en Venice (texto 35 s, imagen 90 s, Whisper 30 s).
+- Migración **0022 solo como archivo** (+ reversión probada). Detalle, matriz y secuencia: `docs/ACTIVACION_BLOQUE_C.md`.
+- **No aplicado ni publicado**: pendiente de aprobación. Retratos ilimitados al recrear parejas: pendiente de decisión.
+
 ## Sesión 4p (2026-12-11): bloque B PUBLICADO en la Preview (`4429c35`)
 - Solo `claude/kascai-diseno` → Preview (Vercel READY). Sin cambios en Supabase, `main`, Producción ni Rolkyn.
 - Comprobación de la Preview 12/12 (cabeceras, CSP solo informe, POST de otro origen → 403, registro y sesión).

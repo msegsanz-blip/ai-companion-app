@@ -16,6 +16,16 @@ import { VENICE_BASE_URL, VeniceError, getVeniceKey, veniceModels, venicePhotoSa
 
 type Json = Record<string, unknown>;
 
+/**
+ * Tiempo máximo por llamada (IA-3). Sin él, si Venice no responde, Vercel corta la función por su límite y no se llega
+ * a devolver la reserva ni el mensaje contado. Por debajo del `maxDuration` de cada ruta (chat 60 s, foto 120 s).
+ */
+export const VENICE_TIMEOUT_MS = { text: 35_000, image: 90_000, asr: 30_000 } as const;
+// El vídeo no cambia (lógica validada): su descarga se lee con la misma señal y el estado ya tiene sus propios plazos.
+const timeoutSignal = (path: string) =>
+  path.startsWith("/video/") ? undefined : AbortSignal.timeout(path.startsWith("/image/") ? VENICE_TIMEOUT_MS.image : VENICE_TIMEOUT_MS.text);
+const isTimeout = (e: unknown) => e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError");
+
 async function veniceFetch(path: string, body: Json, signal?: AbortSignal): Promise<Response> {
   let res: Response;
   try {
@@ -23,11 +33,12 @@ async function veniceFetch(path: string, body: Json, signal?: AbortSignal): Prom
       method: "POST",
       headers: { Authorization: `Bearer ${getVeniceKey()}`, "Content-Type": "application/json" },
       body: JSON.stringify(body),
-      signal,
+      signal: signal ?? timeoutSignal(path),
       cache: "no-store",
     });
   } catch (e) {
     if (e instanceof VeniceError) throw e;
+    if (isTimeout(e)) throw new VeniceError("Venice AI no respondió a tiempo. Inténtalo de nuevo.", 504, "timeout");
     throw new VeniceError("No se pudo conectar con Venice AI. Inténtalo de nuevo.", 502, "upstream");
   }
   if (!res.ok) throw await toVeniceError(res);
@@ -300,10 +311,12 @@ export async function transcribeAudio(opts: { bytes: Uint8Array; mime: string })
       method: "POST",
       headers: { Authorization: `Bearer ${getVeniceKey()}` },
       body: form,
+      signal: AbortSignal.timeout(VENICE_TIMEOUT_MS.asr),
       cache: "no-store",
     });
   } catch (e) {
     if (e instanceof VeniceError) throw e;
+    if (isTimeout(e)) throw new VeniceError("La transcripción no respondió a tiempo. Inténtalo de nuevo.", 504, "timeout");
     throw new VeniceError("No se pudo conectar con Venice AI. Inténtalo de nuevo.", 502, "upstream");
   }
   if (!res.ok) {

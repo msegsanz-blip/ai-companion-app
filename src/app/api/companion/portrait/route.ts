@@ -32,20 +32,8 @@ export async function POST(request: Request) {
   let session: Session | null = null;
   let counted = false;
   try {
-    const mod = await moderateContent({
-      ref,
-      stage: "moderation",
-      kind: "portrait",
-      characterName: name,
-      characterAge: age, // edad REAL elegida; la de referencia visual solo se usa en el prompt de imagen
-      request: `Character name: ${name}`,
-      appearance,
-      alwaysClassify: true,
-    });
-    if (!mod.allowed) return badRequest(mod.reason, 422, { category: mod.category, layer: mod.layer, rule: mod.rule, ref });
-
     // Cuentas: máximo de retratos por pareja nueva (vuelve a 0 al crearla). Sin hueco para otra pareja no se
-    // genera ninguno. Se devuelve si falla.
+    // genera ninguno. Se comprueba ANTES del clasificador de pago (bloque C) y se devuelve si falla o se bloquea.
     if (isSupabaseConfigured()) {
       session = await getSession();
       const attempt = await portraitAttempt(session);
@@ -57,6 +45,22 @@ export async function POST(request: Request) {
         return badRequest(`Has generado el máximo de ${attempt.max_allowed} retratos para esta pareja. Elige uno de los que ya tienes para continuar.`, 429, { code: "portrait_limit", ref });
       }
       counted = true;
+    }
+
+    const mod = await moderateContent({
+      ref,
+      stage: "moderation",
+      kind: "portrait",
+      characterName: name,
+      characterAge: age, // edad REAL elegida; la de referencia visual solo se usa en el prompt de imagen
+      request: `Character name: ${name}`,
+      appearance,
+      alwaysClassify: true,
+    });
+    if (!mod.allowed) {
+      // Petición bloqueada: el intento de retrato no cuenta.
+      if (counted && session) await portraitRefund(session).catch(() => {});
+      return badRequest(mod.reason, 422, { category: mod.category, layer: mod.layer, rule: mod.rule, ref });
     }
 
     // La voz se asigna a la vez que se genera el retrato (no añade espera).

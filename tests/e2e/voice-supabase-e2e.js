@@ -33,6 +33,18 @@ let userId = null;
     const rows = async (ids) => (await (await admin(`/rest/v1/messages?id=in.(${ids.join(",")})&select=id,role,kind,status,content,notice`)).json());
     const send = (content, id = crypto.randomUUID()) => api.post("/api/chat", { data: { partnerId: PID, message: { id, content } } });
 
+    // Bloque C (0022): la prueba gratuita no incluye notas de voz. Sin créditos ni autorización, la respuesta va escrita.
+    const wallet = async () => (await (await admin(`/rest/v1/wallets?user_id=eq.${userId}&select=balance,reserved`)).json())[0];
+    await fake("/__reset");
+    const nv = await send("Mándame un audio [[reply_emoji]]");
+    const nvj = await nv.json();
+    check("bloque C: sin cuota ni créditos → respuesta escrita, 0 TTS y aviso de la app (no_credits)",
+      nv.status() === 200 && !nvj.audio && nvj.voice?.reason === "no_credits" && (await fake("/__state")).speech.length === 0, `${nv.status()} ${JSON.stringify(nvj.voice)}`);
+    // Créditos de PRUEBA (sin pago: movimiento interno en la cartera de esta cuenta temporal) y autorización única.
+    await admin("/rest/v1/rpc/billing_log", { method: "POST", body: JSON.stringify({ p_user: userId, p_type: "adjustment", p_bal: 10, p_res: 0, p_desc: "e2e: saldo de prueba" }) });
+    const auth = await api.post("/api/account/voice-credits", { data: { enabled: true } });
+    check("bloque C: autorización única guardada", auth.status() === 200 && (await auth.json()).enabled === true && (await wallet())?.balance === 10, JSON.stringify(await wallet()));
+
     // 1. Conversación normal: solo texto
     await fake("/__reset");
     const n = await send("Hola Lucy, ¿qué tal?");
@@ -53,6 +65,7 @@ let userId = null;
       a.status() === 200 && aj.audio?.status === "ok" && s2.speech.length === 1 && row?.content === s2.speech[0] && s2.speech[0] === "¡Claro que sí, cariño! Aquí tienes tu audio." && [200, 302].includes(file?.status()),
       `${a.status()} ${JSON.stringify(row?.content)} file=${file?.status()}`);
     check("el mensaje cuenta en la prueba gratuita una vez", (await used()) === before2 + 1);
+    check("bloque C: la nota entregada cuesta 1 crédito (10 → 9), cobrada una vez", JSON.stringify(await wallet()) === JSON.stringify({ balance: 9, reserved: 0 }), JSON.stringify(await wallet()));
 
     // 3. Reintento del mismo mensaje (corte de red): devuelve el audio ya generado, sin volver a llamar al TTS
     await fake("/__reset");
@@ -77,6 +90,7 @@ let userId = null;
         f.status() === 200 && !fj.audio && frow?.status === "failed" && frow?.notice?.layer === "tts" && /nota de voz de Lucy/.test(frow?.content) && !/TTSPROHIBITED|TTS500/.test(JSON.stringify(fj)) && (await fake("/__state")).speech.length === 1,
         `${f.status()} ${frow?.status} ${frow?.content?.slice(0, 50)}`);
       check(`   ${marker}: el mensaje no cuenta en la prueba gratuita`, (await used()) === before5, `${before5} -> ${await used()}`);
+      check(`   ${marker}: no se descuenta ningún crédito (9/0)`, JSON.stringify(await wallet()) === JSON.stringify({ balance: 9, reserved: 0 }), JSON.stringify(await wallet()));
     }
     await fake("/__reset");
     await send("Hola otra vez");

@@ -53,6 +53,9 @@ const check = (label, ok, detail = "") => { ok ? pass++ : fail++; console.log(`$
   check("foto del usuario guardada", photo.ok() && pj.messages?.some((m) => m.role === "user" && m.mediaUrl?.startsWith("/api/media/")), `${photo.status()} ${pj.error ?? ""}`);
 
   // 3. Nota de voz del usuario -> respuesta hablada (audio del usuario y audio TTS subidos por el servidor).
+  // Bloque C: la respuesta hablada necesita una nota incluida en el plan (simulada aquí como cuota de Premium).
+  const voiceUser = (await sb("/__state")).users.find((u) => u.email === email).id;
+  await fetch(`${SB}/__voice?user=${voiceUser}&plan=1`);
   const voice = await api.post("/api/chat", { data: { partnerId, message: { id: crypto.randomUUID(), audio: "data:audio/mpeg;base64," + AUDIO.toString("base64") } } });
   const vj = await voice.json();
   const reply = vj.messages?.find((m) => m.role === "assistant");

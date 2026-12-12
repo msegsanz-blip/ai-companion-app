@@ -1,0 +1,240 @@
+// E2E (SIMULADO) del bloque C: notas de voz con cuota y créditos autorizados una vez, cuota de mensajes antes de las
+// llamadas de pago, fotos que nunca se entregan gratis ni se cobran sin entregar, y el aviso discreto de la app.
+// App real + Supabase simulado (tests/fakes/fake-supabase.mjs) + Venice simulado (fake-venice-mod.mjs). Sin coste.
+// Uso: node tests/e2e/voice-billing-e2e.js [shotsDir] [app] [supabase-fake] [venice-fake]
+const { request, chromium, devices } = require("playwright");
+const crypto = require("crypto");
+const SHOTS = process.argv[2];
+const MP3 = process.env.VOICE_SAMPLE;
+const BASE = process.argv[3] ?? "http://localhost:3100";
+const SB = process.argv[4] ?? "http://127.0.0.1:3904";
+const VEN = process.argv[5] ?? "http://127.0.0.1:3903/api/v1";
+const ORIGIN = new URL(BASE).origin;
+const get = async (base, path) => (await fetch(base + path)).json();
+const sb = (path) => get(SB, path);
+const ven = (path) => get(VEN, path);
+let pass = 0, fail = 0;
+const check = (label, ok, detail = "") => { ok ? pass++ : fail++; console.log(`${ok ? "PASS" : "FAIL"} ${label}${detail ? `  [${detail}]` : ""}`); };
+const paid = (s) => s.chat.length + s.classifier.length + s.composer.length + s.edits.length + s.generates.length + s.speech.length + s.transcriptions + s.ageChecks;
+
+async function account(label) {
+  const api = await request.newContext({ baseURL: BASE, extraHTTPHeaders: { Origin: ORIGIN, "x-forwarded-for": `10.77.0.${label}` } });
+  const email = `voice-${label}-${Date.now()}@test.local`;
+  await api.post("/api/verificar-edad", { data: { birthdate: "1990-05-01", acceptTerms: true, acceptRules: true } });
+  await api.post("/api/auth/otp", { data: { email, acceptTerms: true } });
+  const code = (await sb("/__state")).codes[email];
+  await api.post("/api/auth/verify", { data: { email, code, acceptTerms: true } });
+  const uid = (await sb("/__state")).users.find((u) => u.email === email).id;
+  const character = { name: "Lucy", appearance: "Mujer morena de pelo ondulado y ojos verdes", age: 30 };
+  const gen = await (await api.post("/api/companion/portrait", { data: character })).json();
+  const cj = await (await api.post("/api/companion", { data: { ...character, portrait: gen.image, token: gen.token, voiceId: gen.voice?.id } })).json();
+  return { api, uid, email, pid: cj.partnerId };
+}
+const wallet = async (uid) => { const b = await sb(`/__billing?user=${uid}`); return `${b.balance}/${b.reserved}`; };
+
+(async () => {
+  const A = await account(1);
+  const send = (content, id = crypto.randomUUID()) => A.api.post("/api/chat", { data: { partnerId: A.pid, message: { id, content } } });
+  const voiceHolds = async () => (await sb(`/__billing?user=${A.uid}`)).holds.filter((h) => h.kind?.startsWith("audio"));
+
+  // 1. Prueba gratuita sin créditos: la respuesta va escrita, sin TTS y con el aviso de la app (no de la pareja).
+  await fetch(`${VEN}/__reset`);
+  let r = await send("Mándame un audio [[reply_emoji]]");
+  let j = await r.json();
+  let st = await ven("/__state");
+  check("sin cuota ni créditos: respuesta escrita, 0 llamadas al TTS y aviso no_credits",
+    r.status() === 200 && !j.audio && st.speech.length === 0 && j.voice?.reason === "no_credits" && j.messages.at(-1).role === "assistant" && !j.messages.at(-1).audioUrl,
+    `${r.status()} ${JSON.stringify(j.voice)} tts=${st.speech.length}`);
+  check("el aviso no es un mensaje de la pareja (no está en el historial ni cambia la respuesta)",
+    j.messages.length === 2 && !/crédito|nota de voz/i.test(j.messages.at(-1).content) && j.messages.at(-1).content.includes("Claro que sí"));
+  check("la respuesta escrita conserva su formato (no se recorta como si fuera a hablarse)", j.messages.at(-1).content.includes("😘"), j.messages.at(-1).content);
+
+  // 2. Con créditos pero sin autorización: no se usa ningún crédito.
+  await fetch(`${SB}/__credits?user=${A.uid}&n=5`);
+  await fetch(`${VEN}/__reset`);
+  r = await send("Mándame un audio [[reply_emoji]]");
+  j = await r.json();
+  st = await ven("/__state");
+  check("con créditos y sin autorizar: aviso needs_activation (1 crédito), 0 TTS, saldo intacto",
+    r.status() === 200 && j.voice?.reason === "needs_activation" && j.voice.credits === 1 && !j.voice.autoEnabled && st.speech.length === 0 && (await wallet(A.uid)) === "5/0",
+    `${JSON.stringify(j.voice)} ${await wallet(A.uid)}`);
+
+  // 3. Autorización única: validación, origen (bloque B) y guardado en el servidor.
+  const bad = await A.api.post("/api/account/voice-credits", { data: { enabled: "sí" } });
+  const cookie = (await A.api.storageState()).cookies.map((c) => `${c.name}=${c.value}`).join("; ");
+  const noOrigin = await fetch(`${BASE}/api/account/voice-credits`, { method: "POST", headers: { "Content-Type": "application/json", Cookie: cookie }, body: JSON.stringify({ enabled: true }) });
+  const anon = await request.newContext({ baseURL: BASE, extraHTTPHeaders: { Origin: ORIGIN } });
+  const anonR = await anon.post("/api/account/voice-credits", { data: { enabled: true } });
+  check("autorización: valor no válido → 400, sin Origin → 403, sin sesión → 401/403 (puerta de edad); nada cambia",
+    bad.status() === 400 && noOrigin.status === 403 && [401, 403].includes(anonR.status()) && (await sb(`/__billing?user=${A.uid}`)).voiceAuto === false,
+    `${bad.status()} ${noOrigin.status} ${anonR.status()}`);
+  const on = await A.api.post("/api/account/voice-credits", { data: { enabled: true } });
+  check("autorización activada y guardada en el servidor", on.status() === 200 && (await on.json()).enabled === true && (await sb(`/__billing?user=${A.uid}`)).voiceAuto === true);
+
+  // 4. Con autorización: nota normal = 1 crédito, sin confirmar cada nota; cobro al entregar.
+  await fetch(`${VEN}/__reset`);
+  const id4 = crypto.randomUUID();
+  r = await send("Mándame un audio [[reply_emoji]]", id4);
+  j = await r.json();
+  st = await ven("/__state");
+  let h = (await voiceHolds()).at(-1);
+  const replyId = j.messages?.at(-1)?.id;
+  check("nota normal con créditos: 1 llamada TTS, audio entregado y 1 crédito cobrado (5 → 4)",
+    r.status() === 200 && j.audio?.status === "ok" && st.speech.length === 1 && (await wallet(A.uid)) === "4/0" && h?.status === "captured" && h?.kind === "audio" && h?.message_id === replyId,
+    `${r.status()} ${await wallet(A.uid)} ${JSON.stringify(h)}`);
+  check("la transcripción guardada es exactamente el texto hablado", j.messages.at(-1).content === st.speech[0], `${j.messages.at(-1).content} | ${st.speech[0]}`);
+
+  // 5. Reintento del mismo mensaje (corte de red): se devuelve lo guardado, sin TTS ni cobro.
+  await fetch(`${VEN}/__reset`);
+  r = await send("Mándame un audio [[reply_emoji]]", id4);
+  j = await r.json();
+  check("reintento: replay, 0 llamadas de pago y saldo intacto (4/0)", r.status() === 200 && j.replay === true && paid(await ven("/__state")) === 0 && (await wallet(A.uid)) === "4/0");
+
+  // 6. Nota larga = 2 créditos.
+  await fetch(`${VEN}/__reset`);
+  r = await send("Mándame un audio largo [[reply_long]]");
+  j = await r.json();
+  h = (await voiceHolds()).at(-1);
+  check("nota larga (≥600 caracteres): 2 créditos (4 → 2)", r.status() === 200 && j.audio?.status === "ok" && h?.kind === "audio_long" && (await wallet(A.uid)) === "2/0", `${await wallet(A.uid)} ${h?.kind}`);
+
+  // 7. Fallo del TTS: no se descuenta nada y el mensaje no cuenta.
+  await fetch(`${VEN}/__reset`);
+  const before7 = await sb(`/__billing?user=${A.uid}`);
+  r = await send("Mándame un audio [[tts_500]]");
+  j = await r.json();
+  const after7 = await sb(`/__billing?user=${A.uid}`);
+  h = (await voiceHolds()).at(-1);
+  check("TTS falla: aviso de la app, reserva liberada, saldo intacto (2/0) y el mensaje no cuenta",
+    r.status() === 200 && !j.audio && j.messages.at(-1).status === "failed" && h?.status === "released" && (await wallet(A.uid)) === "2/0" && after7.chatRefunds === before7.chatRefunds + 1,
+    `${await wallet(A.uid)} ${h?.status} refunds ${before7.chatRefunds}→${after7.chatRefunds}`);
+  check("el aviso de fallo tiene otro id (el de la respuesta significa «entregada»)", j.messages.at(-1).id !== h?.pending_message_id);
+
+  // 8. El cobro falla DESPUÉS de entregar: no se regala ni se muestra error; la reserva queda para la caducidad (0022).
+  await fetch(`${SB}/__fail?op=capture`);
+  await fetch(`${VEN}/__reset`);
+  r = await send("Mándame un audio [[reply_emoji]]");
+  j = await r.json();
+  await fetch(`${SB}/__fail?op=capture&on=0`);
+  h = (await voiceHolds()).at(-1);
+  check("cobro fallido tras entregar: 200 con audio, 2 intentos, reserva abierta con su mensaje anotado (no liberada)",
+    r.status() === 200 && j.audio?.status === "ok" && h?.status === "reserved" && h?.pending_message_id === j.messages.at(-1).id && (await wallet(A.uid)) === "2/1" && (await sb("/__state")).captureFailures === 2,
+    `${await wallet(A.uid)} ${h?.status}`);
+
+  // 9. Premium con cuota: se usa la cuota antes que los créditos.
+  await fetch(`${SB}/__voice?user=${A.uid}&plan=1`);
+  r = await send("Mándame un audio [[reply_emoji]]");
+  j = await r.json();
+  h = (await voiceHolds()).at(-1);
+  check("con nota incluida en el plan: se usa la cuota, saldo intacto", r.status() === 200 && j.audio?.status === "ok" && h?.source === "plan" && (await wallet(A.uid)) === "2/1", `${h?.source} ${await wallet(A.uid)}`);
+
+  // 10. Retirar la autorización: vuelve a no usarse ningún crédito.
+  await A.api.post("/api/account/voice-credits", { data: { enabled: false } });
+  await fetch(`${VEN}/__reset`);
+  r = await send("Mándame un audio [[reply_emoji]]");
+  j = await r.json();
+  check("autorización retirada: aviso needs_activation, 0 TTS, saldo intacto", j.voice?.reason === "needs_activation" && (await ven("/__state")).speech.length === 0 && (await wallet(A.uid)) === "2/1");
+
+  // 11. Cuota de mensajes ANTES de Whisper y del clasificador (S-5).
+  await fetch(`${SB}/__chatlimit?user=${A.uid}&on=1`);
+  await fetch(`${VEN}/__reset`);
+  // Nota de voz de prueba: el mp3 del simulador (los datos de menos de 500 bytes se rechazan como no válidos).
+  const audio = `data:audio/mpeg;base64,${require("fs").readFileSync(MP3).toString("base64")}`;
+  r = await A.api.post("/api/chat", { data: { partnerId: A.pid, message: { id: crypto.randomUUID(), audio } } });
+  const r2 = await send("Nena, ¿me cuentas algo?");
+  st = await ven("/__state");
+  check("prueba agotada: nota de voz y texto → 402 sin transcribir ni clasificar (0 llamadas de pago)", r.status() === 402 && r2.status() === 402 && paid(st) === 0, `${r.status()} ${r2.status()} paid=${paid(st)}`);
+  await fetch(`${SB}/__chatlimit?user=${A.uid}&on=0`);
+
+  // 12. Mensaje bloqueado por la moderación: no cuenta (se devuelve tras contarlo antes del clasificador).
+  const b12 = await sb(`/__billing?user=${A.uid}`);
+  r = await send("Hola [[minor]]");
+  const a12 = await sb(`/__billing?user=${A.uid}`);
+  check("mensaje bloqueado: 422 y el mensaje se devuelve (no cuenta)", r.status() === 422 && a12.chatCount === b12.chatCount && a12.chatRefunds === b12.chatRefunds + 1, `${r.status()} ${b12.chatCount}→${a12.chatCount}`);
+
+  // 13. Nota de voz del usuario: cuenta como un mensaje (no gasta créditos ni cuota de audio).
+  await A.api.post("/api/account/voice-credits", { data: { enabled: true } });
+  await fetch(`${VEN}/__reset`);
+  const b13 = await sb(`/__billing?user=${A.uid}`);
+  r = await A.api.post("/api/chat", { data: { partnerId: A.pid, message: { id: crypto.randomUUID(), audio } } });
+  j = await r.json();
+  const a13 = await sb(`/__billing?user=${A.uid}`);
+  check("nota de voz del usuario: 1 transcripción, cuenta 1 mensaje y la respuesta hablada cuesta 1 crédito (2 → 1)",
+    r.status() === 200 && (await ven("/__state")).transcriptions === 1 && a13.chatCount === b13.chatCount + 1 && j.audio?.status === "ok" && `${a13.balance}/${a13.reserved}` === "1/1",
+    `${r.status()} ${a13.balance}/${a13.reserved}`);
+
+  // 13b. Venice no responde: la app corta a los 35 s (antes de los 60 s de Vercel), responde con un error genérico y el
+  // mensaje no cuenta (IA-3).
+  const b13b = await sb(`/__billing?user=${A.uid}`);
+  const t0 = Date.now();
+  r = await A.api.post("/api/chat", { data: { partnerId: A.pid, message: { id: crypto.randomUUID(), content: "Hola, ¿qué tal? [[chat_hang]]" } }, timeout: 70000 });
+  const secs = (Date.now() - t0) / 1000;
+  const body13b = await r.json();
+  const a13b = await sb(`/__billing?user=${A.uid}`);
+  check("Venice colgado: corte a los ~35 s, error 504 sin detalles internos y el mensaje se devuelve",
+    r.status() === 504 && secs >= 34 && secs < 50 && a13b.chatRefunds === b13b.chatRefunds + 1 && a13b.chatCount === b13b.chatCount && !/fetch|abort|timeout/i.test(body13b.error ?? ""),
+    `${r.status()} ${secs.toFixed(1)}s ${body13b.error}`);
+
+  // 14. Fotos: sin derecho, 402 ANTES del compositor y el clasificador (S-5).
+  const P = await account(2);
+  await fetch(`${VEN}/__reset`);
+  const photo = (key, extra = {}) => P.api.post("/api/chat/photo", { data: { partnerId: P.pid, request: "una foto en la cocina", fromChat: false, idempotencyKey: key, ...extra } });
+  r = await photo(crypto.randomUUID());
+  check("foto de la prueba gratuita: entregada", r.status() === 200);
+  for (let i = 0; i < 3; i++) await photo(crypto.randomUUID());
+  await fetch(`${VEN}/__reset`);
+  r = await photo(crypto.randomUUID());
+  st = await ven("/__state");
+  check("sin fotos ni créditos: 402 sin llamar al compositor, al clasificador ni a la imagen", r.status() === 402 && paid(st) === 0, `${r.status()} paid=${paid(st)}`);
+  await fetch(`${SB}/__credits?user=${P.uid}&n=3`);
+  await fetch(`${VEN}/__reset`);
+  r = await photo(crypto.randomUUID());
+  const conf = await r.json();
+  check("con créditos sin confirmar: 402 confirm_credits sin ninguna llamada de pago", r.status() === 402 && conf.code === "confirm_credits" && paid(await ven("/__state")) === 0);
+  r = await P.api.post("/api/chat/photo", { data: { partnerId: P.pid, request: "una foto [[minor]]", fromChat: false, idempotencyKey: crypto.randomUUID(), confirmCredits: true } });
+  check("foto bloqueada por la moderación: 422 y la reserva se libera (3/0)", r.status() === 422 && (await wallet(P.uid)) === "3/0", `${r.status()} ${await wallet(P.uid)}`);
+
+  // 15. Foto cuyo cobro falla tras guardarla: se entrega y la reserva NO se libera (la cobra la caducidad).
+  await fetch(`${SB}/__fail?op=capture`);
+  r = await photo(crypto.randomUUID(), { confirmCredits: true });
+  j = await r.json();
+  await fetch(`${SB}/__fail?op=capture&on=0`);
+  const ph = (await sb(`/__billing?user=${P.uid}`)).holds.filter((x) => !x.kind).at(-1);
+  check("cobro fallido tras guardar la foto: 200 y reserva abierta con su mensaje (no se regala)",
+    r.status() === 200 && ph?.status === "reserved" && ph?.pending_message_id === j.messages.at(-1).id && (await wallet(P.uid)) === "3/1", `${r.status()} ${ph?.status} ${await wallet(P.uid)}`);
+  r = await photo(crypto.randomUUID(), { confirmCredits: true });
+  check("foto normal con créditos: cobrada al entregar (3 → 2)", r.status() === 200 && (await wallet(P.uid)) === "2/1", await wallet(P.uid));
+
+  // 16. Interfaz: aviso discreto de Kascai en el chat (iPhone emulado) con «Activar notas de voz con créditos».
+  const U = await account(3);
+  await fetch(`${SB}/__credits?user=${U.uid}&n=2`);
+  const browser = await chromium.launch();
+  const ctx = await browser.newContext({ ...devices["iPhone 13"], baseURL: BASE, extraHTTPHeaders: { Origin: ORIGIN } });
+  await ctx.addCookies((await U.api.storageState()).cookies);
+  const page = await ctx.newPage();
+  await page.goto("/chat");
+  await page.getByLabel("Mensaje para Lucy").fill("Mándame un audio [[reply_emoji]]");
+  await page.getByRole("button", { name: "Enviar" }).click();
+  const offer = page.getByTestId("voice-offer");
+  await offer.waitFor({ timeout: 20000 }).catch(() => {});
+  const visible = await offer.isVisible();
+  const bubbles = await page.locator("main").innerText();
+  check("chat: aviso discreto visible con el botón «Activar notas de voz con créditos»",
+    visible && (await offer.getByRole("button", { name: "Activar notas de voz con créditos" }).isVisible()), String(visible));
+  check("chat: la respuesta de la pareja no menciona créditos", !/Activar notas de voz|créditos/.test(bubbles));
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/voice-offer-iphone.png` });
+  await offer.getByRole("button", { name: "Activar notas de voz con créditos" }).click();
+  await page.getByText("Notas de voz con créditos activadas").waitFor({ timeout: 10000 }).catch(() => {});
+  check("chat: un clic activa la autorización en el servidor", (await sb(`/__billing?user=${U.uid}`)).voiceAuto === true);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/voice-offer-activated.png` });
+  await fetch(`${VEN}/__reset`);
+  await page.getByRole("button", { name: "Cerrar" }).click();
+  await page.getByLabel("Mensaje para Lucy").fill("Mándame otro audio [[reply_emoji]]");
+  await page.getByRole("button", { name: "Enviar" }).click();
+  await page.waitForFunction(() => document.querySelectorAll("audio").length > 0, null, { timeout: 20000 }).catch(() => {});
+  check("chat: tras activarla, la siguiente nota se genera sin pedir confirmación (1 crédito)",
+    (await ven("/__state")).speech.length === 1 && (await wallet(U.uid)) === "1/0" && !(await page.getByTestId("voice-offer").isVisible()), await wallet(U.uid));
+  await browser.close();
+
+  console.log(`\n${pass} passed, ${fail} failed`);
+  process.exit(fail ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });

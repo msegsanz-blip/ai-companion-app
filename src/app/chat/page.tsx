@@ -18,7 +18,10 @@ import type { Character, ChatMessage, StorageMode } from "@/lib/types";
 type Pending = null | "text" | "image" | "video" | "voice";
 /** Audio de la respuesta, decidido y generado en el servidor (una sola vez). */
 type SpokenAudio = { messageId: string; status: "ok"; url?: string; base64?: string; mime?: string };
-type Sent = { messages: ChatMessage[]; memory?: string[]; media?: { kind: "image" | "video"; request: string }; audio?: SpokenAudio };
+/** Aviso de la app (nunca de la pareja) cuando una nota de voz no se puede pagar y la respuesta va escrita (bloque C). */
+type VoiceOffer = { status: "unavailable"; reason: "needs_activation" | "no_credits" | "unavailable"; credits: number; autoEnabled: boolean };
+type Sent = { messages: ChatMessage[]; memory?: string[]; media?: { kind: "image" | "video"; request: string }; audio?: SpokenAudio; voice?: VoiceOffer };
+const VOICE_OFFER_DISMISSED = "kascai.voiceOfferDismissed";
 
 const POLL_MS = 6000;
 /** Sistema de seguridad que ha decidido (aparece en los avisos junto a la referencia). */
@@ -64,6 +67,8 @@ export default function ChatPage() {
   const [autoplayId, setAutoplayId] = useState<string | null>(null);
   // Aviso comercial de la interfaz (sin presión): opciones cuando no quedan fotos ni créditos.
   const [paywall, setPaywall] = useState<string | null>(null);
+  const [voiceOffer, setVoiceOffer] = useState<VoiceOffer | null>(null);
+  const [voiceOfferState, setVoiceOfferState] = useState<"idle" | "busy" | "done" | "error">("idle");
   const [unlocking, setUnlocking] = useState<string | null>(null);
   // Varias parejas (con cuenta): lista para el selector y pareja bloqueada por el plan (sin acceso al chat).
   const [partners, setPartners] = useState<PartnerSummary[]>([]);
@@ -233,6 +238,7 @@ export default function ChatPage() {
     voiceNote.discard();
     setNotice(null);
     setPaywall(null);
+    setVoiceOffer(null);
     setViewer(null);
     setShowInfo(false);
     setAutoplayId(null);
@@ -351,6 +357,7 @@ export default function ChatPage() {
     setMessages(list);
     applyMemory(res.memory);
     setPending(null);
+    showVoiceOffer(res.voice);
 
     // El mensaje pedía una foto o un vídeo: se genera directamente en el chat.
     if (res.media) await generateMedia(res.media.kind, res.media.request, { fromChat: true, list });
@@ -468,7 +475,37 @@ export default function ChatPage() {
     setMessages(list);
     applyMemory(res.memory);
     setPending(null);
+    showVoiceOffer(res.voice);
     if (res.media) await generateMedia(res.media.kind, res.media.request, { fromChat: true, list });
+  }
+
+  /**
+   * La respuesta pedía voz pero no hay notas incluidas ni créditos autorizados: la pareja responde por escrito y la app
+   * lo dice con un aviso discreto (con la opción de autorizar los créditos una sola vez). Si se cierra, no se repite en
+   * esta sesión del navegador.
+   */
+  function showVoiceOffer(v?: VoiceOffer) {
+    if (!v || v.reason === "unavailable") return;
+    try {
+      if (sessionStorage.getItem(VOICE_OFFER_DISMISSED) === "1") return;
+    } catch {}
+    setVoiceOfferState("idle");
+    setVoiceOffer(v);
+  }
+  function dismissVoiceOffer() {
+    try {
+      sessionStorage.setItem(VOICE_OFFER_DISMISSED, "1");
+    } catch {}
+    setVoiceOffer(null);
+  }
+  async function activateVoiceCredits() {
+    setVoiceOfferState("busy");
+    try {
+      await api<{ enabled: boolean }>("/api/account/voice-credits", { body: { enabled: true } });
+      setVoiceOfferState("done");
+    } catch {
+      setVoiceOfferState("error");
+    }
   }
 
   /**
@@ -691,6 +728,43 @@ export default function ChatPage() {
                   Comprar créditos
                 </Link>
                 <button type="button" onClick={() => setPaywall(null)} className="ml-auto text-ink-soft underline underline-offset-2">Cerrar</button>
+              </div>
+            </div>
+          )}
+          {voiceOffer && (
+            <div data-testid="voice-offer" className="mb-2 rounded-2xl border border-line bg-cream-2/60 px-3 py-2 text-[13px] leading-snug" role="status">
+              {voiceOfferState === "done" ? (
+                <p className="text-ink">
+                  Notas de voz con créditos activadas. La próxima respuesta con voz usará tus créditos si no te quedan notas incluidas.
+                  Puedes desactivarlo en <Link href="/cuenta" className="font-semibold underline">Perfil y configuración</Link>.
+                </p>
+              ) : (
+                <p className="text-ink-soft">
+                  {voiceOffer.reason === "needs_activation"
+                    ? "Respuesta por escrito: tu plan no incluye más notas de voz. Con créditos: 1 por nota, 2 si es larga."
+                    : "Respuesta por escrito: no te quedan notas de voz incluidas ni créditos suficientes."}
+                </p>
+              )}
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                {voiceOfferState !== "done" && !voiceOffer.autoEnabled && (
+                  <button
+                    type="button"
+                    onClick={() => void activateVoiceCredits()}
+                    disabled={voiceOfferState === "busy"}
+                    className="rounded-full bg-brand px-3 py-1 font-semibold text-paper disabled:opacity-60"
+                  >
+                    Activar notas de voz con créditos
+                  </button>
+                )}
+                {voiceOfferState !== "done" && voiceOffer.reason === "no_credits" && (
+                  <Link href="/planes#creditos-h" className="rounded-full border border-line px-3.5 py-1.5 font-semibold text-ink hover:bg-cream-2">
+                    Ver créditos
+                  </Link>
+                )}
+                {voiceOfferState === "error" && <span className="text-brand-deep">No se pudo activar. Inténtalo de nuevo.</span>}
+                <button type="button" onClick={dismissVoiceOffer} className="ml-auto text-ink-soft underline underline-offset-2">
+                  {voiceOfferState === "done" ? "Cerrar" : "Ahora no"}
+                </button>
               </div>
             </div>
           )}

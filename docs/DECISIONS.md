@@ -20,3 +20,5 @@
 | 2026-12-09 | Planes y packs activados en el proyecto Supabase de pruebas (precios sin cambios: los de la especificación) | Ya existe pasarela (TEST); siguen siendo provisionales |
 | 2026-12-09 | Cambio de plan con prorrateo estándar de Stripe; cancelación al final del periodo | Opción más segura sin regla comercial definida |
 | 2026-12-09 | Reembolsos: se marca el pago, no se retiran créditos | Regla no definida: pendiente de decisión del usuario |
+| 2026-12-12 | Notas de voz de la pareja: primero la cuota de Premium (30 al mes) y, después, créditos (1 normal, 2 larga), solo con autorización única del usuario, revocable en Cuenta y sin confirmar cada nota. Sin cuota ni créditos: respuesta escrita y aviso discreto de Kascai, nunca de la pareja. Si el audio falla, no se cobra | Decisión del usuario (bloque C) |
+| 2026-12-12 | Las notas de voz del usuario (Whisper) cuentan como un mensaje de texto; la cuota se comprueba antes de transcribir | Decisión del usuario (bloque C) |

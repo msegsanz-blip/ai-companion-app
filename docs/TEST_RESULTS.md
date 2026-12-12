@@ -1,5 +1,16 @@
 # Resultados de pruebas
 
+## 2026-12-12 · Bloque C: costes, créditos y consumos (entorno aislado)
+| Prueba | Resultado | Tipo |
+| --- | --- | --- |
+| `voice-billing.test.sql` / `voice-concurrency.test.sh` / `rollback-0022.test.sh` (nuevas) | 30/30 / 4/4 / 3/3 | PostgreSQL local |
+| `npm run test:db` completo | 361 PASS, 0 fallos | PostgreSQL local |
+| `voice-billing-e2e.js` (nueva) | 29/29 | **SIMULADO** |
+| `http-security` / `video-provenance` / `storage-writes` / `locked-photo` / `csp-report` / `auth` | 23/23 / 26/26 / 14/14 / 16/16 / 8/8 / 23/23 | **SIMULADO** |
+| `mod-e2e` / `video-ref-test` / `voice-e2e2` / `misconfig` ×2 | 101/101 / 12/12 / 10/10 / 14/14 / 14/14 | Modo local, Venice simulado |
+| `npm test`, `tsc`, `eslint`, `build` | 305/305, OK | — |
+| Supabase real, Stripe TEST real, Preview, Venice real | No ejecutado (no autorizado en esta fase) | — |
+
 ## 2026-12-11 · Bloque B publicado en la Preview (`4429c35`)
 | Prueba | Resultado | Tipo |
 | --- | --- | --- |

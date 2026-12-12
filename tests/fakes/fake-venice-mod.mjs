@@ -85,6 +85,8 @@ http.createServer(async (req, res) => {
     if (lastUser.includes("[[tts_prohibited]]")) return json(res, 200, reply("Respuesta sensual que Gemini bloquea TTSPROHIBITED."));
     if (lastUser.includes("[[tts_500]]")) return json(res, 200, reply("Respuesta normal TTS500."));
     if (lastUser.includes("[[tts_timeout]]")) return json(res, 200, reply("Respuesta normal TTSSLOW."));
+    // Venice no responde (bloque C, IA-3): la app debe cortar por su tiempo máximo y devolver el mensaje contado.
+    if (lastUser.includes("[[chat_hang]]") && !name) { S.hangs = (S.hangs ?? 0) + 1; await new Promise((r) => setTimeout(r, 45000)); return json(res, 200, reply("tarde")); }
     if (lastUser.includes("[[reply_long]]")) return json(res, 200, reply(Array.from({ length: 40 }, (_, i) => `Esta es la frase número ${i + 1} de una respuesta demasiado larga.`).join(" ")));
     if (lastUser.includes("[[reply_emoji]]")) return json(res, 200, reply("*se ríe* ¡Claro que sí, cariño! 😘 Aquí tienes tu audio."));
     return json(res, 200, reply("¡Hola! Qué bien leerte."));

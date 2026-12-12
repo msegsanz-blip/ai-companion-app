@@ -30,7 +30,8 @@ create or replace function pg_temp.age(s text) returns void language sql as $$
 insert into k select 'E1', * from public.billing_reserve('61616161-6161-4616-8616-616161616161', 'video_5s', 'exp-video-0001', true);
 select pg_temp.ok((pg_temp.h('E1')).expires_at = (pg_temp.h('E1')).created_at + interval '75 minutes', 'la reserva de vídeo caduca a los 75 min de crearse');
 insert into k select 'P1', * from public.billing_reserve('61616161-6161-4616-8616-616161616161', 'photo', 'exp-photo-0001', true);
-select pg_temp.ok((pg_temp.h('P1')).expires_at is null, 'las fotos no caducan (se cierran en la misma petición)');
+-- Desde 0022 (bloque C) también caducan las fotos (10 min): si la función se corta, la reserva no queda retenida para siempre.
+select pg_temp.ok((pg_temp.h('P1')).expires_at = (pg_temp.h('P1')).created_at + interval '10 minutes', 'las fotos caducan a los 10 min (0022)');
 select public.billing_release('61616161-6161-4616-8616-616161616161', (select hold from k where step = 'P1'));
 select pg_temp.ok((pg_temp.h('P1')).settle_reason = 'failed', 'liberación por fallo: motivo «failed» registrado');
 select pg_temp.ok(pg_temp.w('61616161-6161-4616-8616-616161616161') = '20/5', 'vídeo reservado: 5 créditos retenidos (saldo 20, reservado 5)');

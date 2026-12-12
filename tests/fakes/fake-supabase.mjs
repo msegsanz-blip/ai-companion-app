@@ -42,7 +42,7 @@ const T = { characters: [], conversations: [], messages: [], media_items: [], me
 const FAIL = new Set(); // fallos simulados: provenance_insert | provenance_rpc | download
 const OBJ = new Map(); // "bucket/path" -> { bytes, mime }
 const B = new Map(); // usuario -> { visible, blurred, balance, reserved, holds: Map }
-const bill = (id) => { if (!B.has(id)) B.set(id, { visible: 0, blurred: 0, balance: 0, reserved: 0, holds: new Map() }); return B.get(id); };
+const bill = (id) => { if (!B.has(id)) B.set(id, { visible: 0, blurred: 0, balance: 0, reserved: 0, holds: new Map(), audioPlan: 0, voiceAuto: false, chatLimit: false, chatCount: 0, chatRefunds: 0, voiceReserves: 0 }); return B.get(id); };
 const ownerOf = (row) => row.user_id ?? T.conversations.find((c) => c.id === row.conversation_id)?.user_id;
 function filterRows(rows, url) {
   let out = rows;
@@ -70,6 +70,9 @@ async function extended(req, res, url, p, raw, body, u, admin) {
     return json(res, 200, { character: cid });
   }
   if (p === "/__credits") { bill(url.searchParams.get("user")).balance += Number(url.searchParams.get("n")); return json(res, 200, bill(url.searchParams.get("user"))); }
+  // Bloque C: notas de voz incluidas (Premium) restantes y límite de mensajes de la prueba.
+  if (p === "/__voice") { const b = bill(url.searchParams.get("user")); if (url.searchParams.has("plan")) b.audioPlan = Number(url.searchParams.get("plan")); if (url.searchParams.has("auto")) b.voiceAuto = url.searchParams.get("auto") === "1"; return json(res, 200, { ...b, holds: [...b.holds.values()] }); }
+  if (p === "/__chatlimit") { const b = bill(url.searchParams.get("user")); b.chatLimit = url.searchParams.get("on") === "1"; return json(res, 200, { chatLimit: b.chatLimit }); }
   if (p === "/__billing") { const b = bill(url.searchParams.get("user")); return json(res, 200, { ...b, holds: [...b.holds.values()] }); }
   if (p === "/__object") { const o = OBJ.get(url.searchParams.get("key")); return o ? json(res, 200, { sha: crypto.createHash("sha256").update(o.bytes).digest("hex"), size: o.bytes.length }) : json(res, 404, {}); }
   if (p === "/__objects") return json(res, 200, [...OBJ.keys()]);
@@ -168,6 +171,33 @@ async function extended(req, res, url, p, raw, body, u, admin) {
       else return json(res, 200, [{ outcome: "limit_reached", hold_id: null, source: null, credits: 1, locked: false }]);
       return json(res, 200, [{ outcome: "reserved", hold_id: h.id, source: h.source, credits: h.credits, locked: h.source === "trial_blurred" }]);
     }
+    // 0022 (emulación mínima; la lógica real se prueba en PostgreSQL: tests/db/voice-billing.test.sql).
+    if (fn === "billing_reserve_voice") {
+      b.voiceReserves++;
+      if (FAIL.has("reserve_voice")) return json(res, 500, { code: "XX000", message: "db down" });
+      const kind = body.p_chars >= 600 ? "audio_long" : "audio";
+      const prev = b.holds.get(body.p_idempotency_key);
+      if (prev) {
+        const outcome = prev.kind !== kind ? "key_conflict" : prev.status === "reserved" ? "in_progress" : prev.status === "captured" ? "completed" : "released";
+        return json(res, 200, [{ outcome, hold_id: prev.id, source: prev.source, credits: prev.credits, kind, auto_enabled: b.voiceAuto }]);
+      }
+      const price = kind === "audio_long" ? 2 : 1;
+      const mk = (source, credits) => { const h = { id: crypto.randomUUID(), key: body.p_idempotency_key, kind, source, credits, status: "reserved", pending_message_id: body.p_message ?? null }; b.holds.set(h.key, h); return h; };
+      let h;
+      if (b.audioPlan > 0) { b.audioPlan--; h = mk("plan", 0); }
+      else if (b.balance - b.reserved >= price) {
+        if (!b.voiceAuto) return json(res, 200, [{ outcome: "confirmation_required", hold_id: null, source: "credits", credits: price, kind, auto_enabled: false }]);
+        b.reserved += price; h = mk("credits", price);
+      } else return json(res, 200, [{ outcome: "insufficient_credits", hold_id: null, source: null, credits: price, kind, auto_enabled: b.voiceAuto }]);
+      return json(res, 200, [{ outcome: "reserved", hold_id: h.id, source: h.source, credits: h.credits, kind, auto_enabled: b.voiceAuto }]);
+    }
+    if (fn === "billing_set_voice_auto") { b.voiceAuto = body.p_enabled === true; return json(res, 200, b.voiceAuto); }
+    if (fn === "billing_chat_message") {
+      if (b.chatLimit) return json(res, 200, [{ outcome: "trial_limit", used_count: 50, max_allowed: 50 }]);
+      b.chatCount++;
+      return json(res, 200, [{ outcome: "allowed", used_count: b.chatCount, max_allowed: 50 }]);
+    }
+    if (fn === "billing_chat_refund") { b.chatCount--; b.chatRefunds++; return json(res, 200, null); }
     // 0016: en el simulador no hay reservas de vídeo que caduquen (probado en PostgreSQL y con Supabase real).
     if (fn === "billing_expire_holds") return json(res, 200, []);
     const hold = [...b.holds.values()].find((h) => h.id === body.p_hold);
@@ -177,9 +207,11 @@ async function extended(req, res, url, p, raw, body, u, admin) {
       if (hold?.status === "reserved") { hold.status = "captured"; hold.message_id = body.p_message ?? null; if (hold.credits) { b.balance -= hold.credits; b.reserved -= hold.credits; } }
       return json(res, 200, hold?.status === "released" ? "released" : "captured");
     }
+    if (fn === "billing_bind_message") { if (hold?.status === "reserved") hold.pending_message_id = body.p_message; return json(res, 200, hold?.status === "reserved" ? "bound" : hold?.status ?? "released"); }
+    if (fn === "billing_capture" && FAIL.has("capture")) { S.captureFailures = (S.captureFailures ?? 0) + 1; return json(res, 500, { code: "XX000", message: "db down" }); }
     if (fn === "billing_capture") { if (hold?.status === "reserved") { hold.status = "captured"; hold.message_id = body.p_message ?? null; if (hold.credits) { b.balance -= hold.credits; b.reserved -= hold.credits; } } return json(res, 200, hold?.status ?? "captured"); }
     if (fn === "billing_release") {
-      if (hold?.status === "reserved") { hold.status = "released"; if (hold.credits) b.reserved -= hold.credits; if (hold.source === "trial_visible") b.visible--; if (hold.source === "trial_blurred") b.blurred--; }
+      if (hold?.status === "reserved") { hold.status = "released"; if (hold.credits) b.reserved -= hold.credits; if (hold.source === "trial_visible") b.visible--; if (hold.source === "trial_blurred") b.blurred--; if (hold.source === "plan" && hold.kind?.startsWith("audio")) b.audioPlan++; }
       return json(res, 200, hold?.status ?? "released");
     }
     if (fn === "billing_unlock") {
@@ -191,7 +223,7 @@ async function extended(req, res, url, p, raw, body, u, admin) {
       m.locked = false; b.balance -= 1;
       return json(res, 200, [{ outcome: "unlocked", credits: 1 }]);
     }
-    if (fn === "billing_chat_message" || fn === "billing_portrait_attempt") return json(res, 200, [{ outcome: "allowed", used_count: 1, used: 1, max_allowed: 50 }]);
+    if (fn === "billing_portrait_attempt") return json(res, 200, [{ outcome: "allowed", used_count: 1, used: 1, max_allowed: 50 }]);
     return json(res, 200, null);
   }
   // Tablas
@@ -247,7 +279,7 @@ http.createServer(async (req, res) => {
   S.calls.push(`${req.method} ${p}${url.search.includes("grant_type") ? url.search : ""}`);
 
   // ---- controles de la prueba
-  if (p === "/__state") return json(res, 200, { claims: S.claims ?? 0, provenanceRpc: S.provenanceRpc ?? 0, users: [...S.users.values()], partners: [...S.partners], calls: S.calls, codes: Object.fromEntries([...S.codes].map(([k, v]) => [k, v.code])) });
+  if (p === "/__state") return json(res, 200, { captureFailures: S.captureFailures ?? 0, claims: S.claims ?? 0, provenanceRpc: S.provenanceRpc ?? 0, users: [...S.users.values()], partners: [...S.partners], calls: S.calls, codes: Object.fromEntries([...S.codes].map(([k, v]) => [k, v.code])) });
   if (p === "/__partner") {
     const user = url.searchParams.get("user");
     S.partners.add(user);

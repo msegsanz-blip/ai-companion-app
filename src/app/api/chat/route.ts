@@ -24,12 +24,12 @@ import {
 import { logMedia } from "@/lib/server/media-failure";
 import { logModeration, moderationContext, resolveChatContext, type LocalPayload } from "@/lib/server/context";
 import { badRequest, decodeAudioDataUrl, decodeImageDataUrl, errorResponse, readJson } from "@/lib/server/http";
-import { assertWithinLimit, recordUsage } from "@/lib/server/usage";
+import { recordUsage } from "@/lib/server/usage";
 import { logVoice, SPOKEN_REPLY_MAX_TOKENS, SPOKEN_REPLY_RULE, synthesizeReply, type SpokenReply } from "@/lib/voice/server";
 import { cleanTranscript, toSpokenText, voiceFailureNotice } from "@/lib/voice/text";
 import { wantsSpokenReply } from "@/lib/voice/intent";
 import { insertMessages, listMessageAudio, messageAudioPath, replayMessage, saveMediaForCharacter, saveMemory, uploadMedia, type Session } from "@/lib/server/store";
-import { chatMessage, chatRefund } from "@/lib/server/billing";
+import { captureDelivered, chatMessage, chatRefund, release, reserveVoice, type VoiceReservation } from "@/lib/server/billing";
 import type { ChatMessage, ModerationResult } from "@/lib/types";
 
 export const maxDuration = 60;
@@ -52,6 +52,15 @@ export async function POST(request: Request) {
 
   const ref = crypto.randomUUID().slice(0, 8);
   let chatCounted: Session | null = null;
+  // Reserva de la nota de voz (bloque C): se cobra al entregarla o se libera si no llega.
+  let voiceHold: { session: Session; id: string } | null = null;
+  let voiceNotice: VoiceNotice | null = null;
+  // El mensaje no sigue adelante (no se entiende, se bloquea…): no cuenta para la prueba ni para el uso diario.
+  const uncount = async (res: Response) => {
+    if (chatCounted) await chatRefund(chatCounted).catch(() => {});
+    chatCounted = null;
+    return res;
+  };
   try {
     const ctx = await resolveChatContext(body);
 
@@ -67,8 +76,24 @@ export async function POST(request: Request) {
       }
     }
 
+    // Cuentas: prueba gratuita (mensajes) o uso razonable con plan. Se cuenta ANTES de cualquier llamada de pago
+    // (transcripción, clasificador, control de edad de la foto, chat) y se devuelve si el mensaje no sigue adelante.
+    // Una nota de voz del usuario cuenta como un mensaje escrito (decisión 2026-12-12).
+    if (ctx.mode === "supabase" && ctx.session) {
+      const usage = await chatMessage(ctx.session);
+      if (usage?.outcome === "trial_limit") {
+        return NextResponse.json(
+          { error: `Has usado los ${usage.max_allowed} mensajes de la prueba gratuita. Para seguir conversando, mira los planes.`, code: "payment_required", reason: "trial_limit", ref },
+          { status: 402 },
+        );
+      }
+      if (usage?.outcome === "fair_use_limit") {
+        return NextResponse.json({ error: "Has alcanzado el límite de uso razonable de hoy. Podrás seguir mañana.", code: "fair_use_limit", ref }, { status: 429 });
+      }
+      chatCounted = ctx.session;
+    }
+
     if (audio) {
-      await assertWithinLimit("voice_asr");
       const started = Date.now();
       let heard: string;
       try {
@@ -82,8 +107,8 @@ export async function POST(request: Request) {
       text = cleaned.text;
       logVoice({ ref, op: "asr", outcome: text ? "ok" : "empty", bytes: audio.bytes.length, chars: text.length, ...(cleaned.removed ? { cleaned: heard.length - text.length } : {}), ms: Date.now() - started });
       recordUsage({ ref, feature: "voice_asr", units: audio.bytes.length, unit: "bytes" });
-      if (!text) return badRequest("No se ha entendido la nota de voz. Prueba a grabarla de nuevo, más cerca del micrófono.", 422);
-      if (text.length > MAX_MESSAGE_LENGTH) return badRequest("La nota de voz es demasiado larga. Prueba con una más breve.", 422);
+      if (!text) return uncount(badRequest("No se ha entendido la nota de voz. Prueba a grabarla de nuevo, más cerca del micrófono.", 422));
+      if (text.length > MAX_MESSAGE_LENGTH) return uncount(badRequest("La nota de voz es demasiado larga. Prueba con una más breve.", 422));
     }
 
     // Reglas locales y, solo si hay una expresión ambigua («nena», «hace 5 años»…), el clasificador
@@ -100,7 +125,7 @@ export async function POST(request: Request) {
     });
     if (!mod.allowed) {
       await logModeration(ctx, mod.category, "chat", text);
-      return badRequest(mod.reason, 422, { category: mod.category, layer: mod.layer, rule: mod.rule, ref });
+      return uncount(badRequest(mod.reason, 422, { category: mod.category, layer: mod.layer, rule: mod.rule, ref }));
     }
 
     // Foto del usuario: el mismo control de edad que las imágenes generadas. Si la persona
@@ -110,34 +135,19 @@ export async function POST(request: Request) {
         await assertImageShowsAdult(photo.base64, photo.mime, { source: "user_photo" });
       } catch (e) {
         if (e instanceof AgeCheckError && e.outcome === "unverifiable") {
-          return badRequest("No se puede enviar esta foto: no se ha podido comprobar con claridad que la persona sea adulta. Prueba con otra más nítida.", 422, { category: "minors" });
+          return uncount(badRequest("No se puede enviar esta foto: no se ha podido comprobar con claridad que la persona sea adulta. Prueba con otra más nítida.", 422, { category: "minors" }));
         }
         if (e instanceof VeniceError && e.code === "content_policy") {
           await logModeration(ctx, "minors", "chat", "user photo rejected by age check");
-          return badRequest("No se puede enviar esta foto: la persona podría parecer menor de edad.", 422, { category: "minors" });
+          return uncount(badRequest("No se puede enviar esta foto: la persona podría parecer menor de edad.", 422, { category: "minors" }));
         }
         throw e;
       }
     }
 
-    // Cuentas: prueba gratuita (mensajes) o uso razonable con plan. Se cuenta antes de generar y se devuelve si falla.
-    if (ctx.mode === "supabase" && ctx.session) {
-      const usage = await chatMessage(ctx.session);
-      if (usage?.outcome === "trial_limit") {
-        return NextResponse.json(
-          { error: `Has usado los ${usage.max_allowed} mensajes de la prueba gratuita. Para seguir conversando, mira los planes.`, code: "payment_required", reason: "trial_limit", ref },
-          { status: 402 },
-        );
-      }
-      if (usage?.outcome === "fair_use_limit") {
-        return NextResponse.json({ error: "Has alcanzado el límite de uso razonable de hoy. Podrás seguir mañana.", code: "fair_use_limit", ref }, { status: 429 });
-      }
-      chatCounted = ctx.session;
-    }
-
     // Respuesta hablada (decisión solo del servidor): a una nota de voz se responde con voz, y a un
     // mensaje escrito solo si pide expresamente un audio. El resto de mensajes, solo texto.
-    const speak = voiceProvider !== null && (audio !== null || wantsSpokenReply(text));
+    let speak = voiceProvider !== null && (audio !== null || wantsSpokenReply(text));
 
     const now = Date.now();
     const userMsg: ChatMessage = {
@@ -249,12 +259,32 @@ export async function POST(request: Request) {
 
     // Respuesta hablada: el texto que se convierte en voz es el mismo que se guarda como transcripción (sin acotaciones,
     // emojis ni formato y sin pasar del límite del TTS). También la frase de la moderación se dice en voz.
-    if (speak) reply.content = toSpokenText(reply.content, voiceLimits.ttsMaxChars);
+    const spokenText = speak ? toSpokenText(reply.content, voiceLimits.ttsMaxChars) : "";
 
-    // Memoria (cada MEMORY_EVERY mensajes del usuario) y audio, en paralelo. El audio: una sola llamada, sin reintentos.
+    // Memoria (cada MEMORY_EVERY mensajes del usuario): empieza ya, en paralelo con la reserva y el audio.
     const userCount = history.filter((m) => m.role === "user").length;
+    const memoryPromise = userCount % MEMORY_EVERY === 0 ? updateMemory(ctx.memory, [...history, speak ? { ...reply, content: spokenText } : reply]) : Promise.resolve(undefined);
+
+    // Bloque C: la nota de voz se reserva ANTES de sintetizarla (cuota de Premium → créditos solo si el usuario los
+    // autorizó una vez para voz). Sin derecho, no se llama al TTS: la respuesta queda escrita tal cual y la app muestra
+    // su propio aviso (`voice`), nunca un texto de la pareja. La clave sale del mensaje del usuario: un reintento no
+    // cobra dos veces.
+    if (speak && ctx.mode === "supabase" && ctx.session && spokenText.trim()) {
+      const r = await reserveVoice(ctx.session, spokenText.length, `voice-${userMsg.id}`, reply.id);
+      if (r.outcome === "reserved") {
+        voiceHold = { session: ctx.session, id: r.hold_id! };
+        logVoice({ ref, op: "billing", outcome: "reserved", source: r.source, kind: r.kind, credits: r.credits });
+      } else {
+        speak = false;
+        voiceNotice = voiceUnavailable(r);
+        logVoice({ ref, op: "billing", outcome: r.outcome, kind: r.kind, credits: r.credits, auto: r.auto_enabled });
+      }
+    }
+    if (speak) reply.content = spokenText;
+
+    // El audio: una sola llamada, sin reintentos.
     const [memory, synthesized] = await Promise.all([
-      userCount % MEMORY_EVERY === 0 ? updateMemory(ctx.memory, [...history, reply]) : Promise.resolve(undefined),
+      memoryPromise,
       speak ? synthesizeReply({ ref, text: reply.content, character: ctx.character }) : Promise.resolve(null),
     ]);
     let spoken: SpokenReply | null = synthesized;
@@ -277,7 +307,8 @@ export async function POST(request: Request) {
     const voiceFailed = spoken !== null && !spoken.ok;
     const answer: ChatMessage = voiceFailed
       ? {
-          id: reply.id,
+          // Otro id: el de la respuesta queda anotado en la reserva y significa «nota entregada».
+          id: crypto.randomUUID(),
           role: "assistant",
           kind: "text",
           status: "failed",
@@ -290,11 +321,23 @@ export async function POST(request: Request) {
       await chatRefund(chatCounted).catch(() => {});
       chatCounted = null;
     }
+    // Audio no generado o no guardado: no se descuenta cuota ni créditos.
+    if (voiceFailed && voiceHold) {
+      await release(voiceHold.session, voiceHold.id).catch(() => {});
+      voiceHold = null;
+    }
 
     let messages: ChatMessage[] = [userMsg, answer];
     if (ctx.mode === "supabase" && ctx.session && ctx.conversation) {
       messages = await insertMessages(ctx.session, ctx.conversation.id, [{ ...userMsg, mediaPath: await userMediaPath() }, answer]);
-      if (memory && !voiceFailed) await saveMemory(ctx.session, ctx.conversation.id, memory);
+      // Nota entregada (audio y mensaje guardados): se cobra, en paralelo con la memoria. Si el cobro falla, nunca se
+      // libera (0022 lo cobra al caducar).
+      const held = voiceHold;
+      voiceHold = null;
+      await Promise.all([
+        held ? captureDelivered(held.session, held.id, { messageId: reply.id, ref }) : Promise.resolve(),
+        memory && !voiceFailed ? saveMemory(ctx.session, ctx.conversation.id, memory) : Promise.resolve(),
+      ]);
       if (audioUrl) messages = messages.map((m) => (m.id === reply.id ? { ...m, audioUrl } : m));
     }
     if (photo && ctx.mode === "local") messages = [{ ...userMsg, mediaUrl: photo.dataUrl }, answer];
@@ -307,12 +350,20 @@ export async function POST(request: Request) {
         // Modo local: el audio viaja en la respuesta y el navegador lo guarda en IndexedDB.
         ...(audioUrl ? { url: audioUrl } : { mime: spoken.mime, base64: Buffer.from(spoken.bytes).toString("base64") }),
       });
-    return NextResponse.json({ messages, ...(voiceFailed ? {} : { memory }), ...(audioResult ? { audio: audioResult } : {}) });
+    return NextResponse.json({ messages, ...(voiceFailed ? {} : { memory }), ...(audioResult ? { audio: audioResult } : {}), ...(voiceNotice ? { voice: voiceNotice } : {}) });
   } catch (e) {
-    // La respuesta no se generó: el mensaje no cuenta para la prueba ni para el uso diario.
+    // La respuesta no se generó: el mensaje no cuenta para la prueba ni para el uso diario, y la nota no se cobra.
     if (chatCounted) await chatRefund(chatCounted).catch(() => {});
+    if (voiceHold) await release(voiceHold.session, voiceHold.id).catch(() => {});
     return errorResponse(e);
   }
+}
+
+/** Aviso de la app (no de la pareja) cuando una nota de voz no se puede pagar: la respuesta va escrita. */
+type VoiceNotice = { status: "unavailable"; reason: "needs_activation" | "no_credits" | "unavailable"; credits: number; autoEnabled: boolean };
+function voiceUnavailable(r: VoiceReservation): VoiceNotice {
+  const reason = r.outcome === "confirmation_required" ? "needs_activation" : r.outcome === "insufficient_credits" ? "no_credits" : "unavailable";
+  return { status: "unavailable", reason, credits: r.credits, autoEnabled: r.auto_enabled };
 }
 
 async function updateMemory(existing: string[], history: ChatMessage[]): Promise<string[] | undefined> {
