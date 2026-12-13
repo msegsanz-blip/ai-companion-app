@@ -526,11 +526,16 @@ export async function insertMessages(
   return withLockState(session, (data as MessageRow[]).map(toMessage));
 }
 
+/**
+ * Cierra un vídeo pendiente (listo o fallido). Solo pasa de «pending» a su estado final UNA vez: si otra consulta
+ * simultánea ya lo cerró, no se toca y devuelve null (así un fallo tardío nunca sobrescribe un vídeo ya entregado ni
+ * se guardan dos vídeos para el mismo mensaje).
+ */
 export async function updateVideoMessage(
   session: Session,
   messageId: string,
   patch: { status: "ready" | "failed"; mediaPath?: string; content?: string },
-): Promise<ChatMessage> {
+): Promise<ChatMessage | null> {
   // El mensaje debe ser visible para el usuario (RLS) antes de modificarlo con la clave de servicio.
   const { data: own } = await session.supabase.from("messages").select("id").eq("id", messageId).maybeSingle();
   if (!own) throw new StoreError("No autorizado.", 403);
@@ -538,10 +543,17 @@ export async function updateVideoMessage(
     .from("messages")
     .update({ status: patch.status, media_path: patch.mediaPath ?? null, job: null, ...(patch.content ? { content: patch.content } : {}) })
     .eq("id", messageId)
-    .select(MESSAGE_COLUMNS)
-    .single();
+    .eq("status", "pending")
+    .select(MESSAGE_COLUMNS);
   if (error) fail("actualizar vídeo", error);
-  return toMessage(data as MessageRow);
+  const row = (data as MessageRow[] | null)?.[0];
+  return row ? toMessage(row) : null;
+}
+
+/** Borra un archivo propio de `media` que no llegó a usarse (p. ej. el vídeo de una consulta que perdió la carrera). */
+export async function discardMedia(session: Session, path: string) {
+  if (!path.startsWith(`${session.userId}/`)) return;
+  await session.db.storage.from(MEDIA_BUCKET).remove([path]).catch(() => undefined);
 }
 
 /** Un mensaje concreto de la conversación del usuario (RLS impide leer los de otros). */

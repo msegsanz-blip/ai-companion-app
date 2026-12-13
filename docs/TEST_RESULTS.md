@@ -1,5 +1,20 @@
 # Resultados de pruebas
 
+## 2026-12-13 · Vídeo: falso error durante la generación (ref. 6eaca238), solo entorno aislado
+- Reproducido con el código anterior (Supabase y Venice simulados, sin coste): descarga del MP4 cortada al terminar →
+  500 con referencia (`TypeError: terminated`) → aviso rojo «Algo ha fallado por nuestra parte…» con la tarjeta aún
+  «Generando…»; el vídeo aparece en la consulta siguiente. Consulta tardía con 404 tras `/video/complete` →
+  el vídeo ya entregado y cobrado (reserva `captured`, saldo 30→25) quedaba marcado como fallido.
+- Registros reales de 6eaca238: no accesibles (API de Vercel solo en directo; lectura de Supabase real no autorizada).
+- Tras la corrección: `tests/unit/video-lifecycle.test.ts` 12/12; `npm test` 368/368; `tests/e2e/video-lifecycle-e2e.js
+  --long` 66/66 (rápido, >2 min = 134 s, descarga cortada, 500/no JSON/429, red caída y 504, recarga y vuelta,
+  fallo definitivo, dos pestañas y 4 consultas simultáneas, carrera con 404): siempre un cobro, una generación y un
+  archivo, sin aviso rojo ni código de soporte.
+- Regresión: errors 72, credits 50, locked-photo 17, voice-billing 40, chat-mobile 86, offer-conversion 55,
+  video-provenance 26, memory-d1 32, auth 23, age-gate 36, csp-report 8, http-security 23, storage-writes 14: todo OK.
+  `mod-e2e` (modo local antiguo) falla igual que antes del cambio (mismas 11 comprobaciones; ver nota de la fase 5).
+- `tsc`, `eslint src` y `npm run build`: OK. Navegador: Chromium con emulación de iPhone 13, no Safari real.
+
 ## 2026-12-13 · Fases 1–5 UX publicadas en la Preview (`006cf21`, `dpl_44jWR73RS3STNyB5BMRLgnXCzmxA`)
 - Antes del push: rama `claude/kascai-diseno`, 8 commits propios (3 de documentación + fases 1–5), sin cambios en
   `supabase/`, configuración de Next, dependencias ni Vercel; sin secretos en el diff; las tablas y funciones que usa el

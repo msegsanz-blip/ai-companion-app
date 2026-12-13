@@ -20,6 +20,7 @@ import { InfoSheet, useChatScroll, useKeyboardViewport } from "@/components/kasc
 import { useConfirmSheet } from "@/components/kascai/sheet";
 import { VideoSheet } from "@/components/kascai/chat/video-sheet";
 import { messageFor, publicText, supportCodeFrom } from "@/lib/kascai/errors";
+import { classifyVideoPoll, startVideoPolling, VIDEO_POLL_TIMEOUT_MS } from "@/lib/kascai/video-poll";
 import { ErrorScreen } from "@/components/kascai/error-screen";
 import { latestPartnerPhoto, quote, snapshotFromSummary, unlockLabel, voicePriceText, type BillingSnapshot } from "@/lib/kascai/credits";
 
@@ -40,7 +41,6 @@ const browserTimeZone = () => {
 type Sent = { messages: ChatMessage[]; memory?: string[]; memoryCursor?: string; media?: { kind: "image" | "video"; request: string }; audio?: SpokenAudio; voice?: VoiceOffer; trial?: TrialUsage | null };
 const VOICE_OFFER_DISMISSED = "kascai.voiceOfferDismissed";
 
-const POLL_MS = 6000;
 
 export default function ChatPage() {
   const router = useRouter();
@@ -227,45 +227,54 @@ export default function ChatPage() {
     setMessages((list) => list.map((m) => (m.id === id ? next : m)));
   }, []);
 
-  // Vídeos en cola: consultar el estado en Venice hasta que estén listos.
+  // Vídeos en cola: consultar su estado en el servidor hasta que estén listos o hayan fallado DE VERDAD.
+  // El estado sale siempre del servidor (mensaje «pending» con su trabajo), así que recargar, cambiar de pareja o
+  // volver más tarde retoma la consulta. Una consulta por vídeo a la vez (sin solapes: una entrega lenta no provoca
+  // otra descarga en paralelo) y, ante fallos transitorios, reintentos con espera creciente y sin avisos de error.
   const pendingVideos = messages.filter((m) => m.kind === "video" && m.status === "pending" && m.job);
   const pendingKey = pendingVideos.map((m) => m.id).join(",");
+  const videoPolls = useRef(new Set<string>());
   useEffect(() => {
     if (!pendingKey || !mode) return;
-    let stopped = false;
-    const poll = async () => {
-      for (const video of pendingVideos) {
-        if (stopped) return;
-        try {
-          const res = await fetch("/api/chat/video/status", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ job: video.job }),
-          });
-          const type = res.headers.get("content-type") ?? "";
-          if (type.startsWith("video/")) {
-            const url = await localStore.saveVideo(video.id, await res.blob());
-            replaceMessage(video.id, { ...video, status: "ready", job: undefined, mediaUrl: url });
-            continue;
-          }
-          const data = await res.json();
-          if (data.status === "completed" && data.message) {
-            replaceMessage(video.id, data.message);
-            if (mode === "supabase") void refreshBilling();
-          } else if (data.status === "failed") {
-            replaceMessage(video.id, data.message ?? { ...video, status: "failed", job: undefined, content: data.error });
-            if (mode === "supabase") void refreshBilling();
-          } else if (!res.ok) flash(messageFor(res.status, data.error), supportCodeFrom(data));
-        } catch {
-          /* se reintenta en la siguiente vuelta */
+    const poller = startVideoPolling({
+      videos: pendingVideos,
+      inFlight: videoPolls.current,
+      check: async (video) => {
+        const res = await fetch("/api/chat/video/status", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ job: video.job }),
+          signal: AbortSignal.timeout(VIDEO_POLL_TIMEOUT_MS),
+        });
+        if (res.ok && (res.headers.get("content-type") ?? "").startsWith("video/")) {
+          // Modo local: el MP4 llega aquí y se guarda en el navegador.
+          const url = await localStore.saveVideo(video.id, await res.blob());
+          return { kind: "completed", message: { ...video, status: "ready", job: undefined, mediaUrl: url } };
         }
-      }
+        return classifyVideoPoll(res.status, await res.json().catch(() => null));
+      },
+      onResult: (video, outcome, active) => {
+        // Los resultados definitivos se aplican aunque la vista haya cambiado: sustituyen solo a su mensaje (por id).
+        if (outcome.kind === "completed") {
+          replaceMessage(video.id, outcome.message);
+          if (mode === "supabase") void refreshBilling();
+        } else if (outcome.kind === "failed") {
+          replaceMessage(video.id, outcome.message ?? { ...video, status: "failed", job: undefined, content: outcome.error ?? video.content });
+          if (mode === "supabase") void refreshBilling();
+        } else if (outcome.kind === "signed_out" && active) {
+          flash(messageFor(401, outcome.error));
+        }
+        // processing / retry / gone: la tarjeta «Generando…» sigue igual, sin avisos de error.
+      },
+    });
+    // Safari en iPhone congela los temporizadores en segundo plano: al volver a la pestaña se consulta en el acto.
+    const onVisible = () => {
+      if (document.visibilityState === "visible") poller.pollNow();
     };
-    void poll();
-    const timer = setInterval(poll, POLL_MS);
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
-      stopped = true;
-      clearInterval(timer);
+      poller.stop();
+      document.removeEventListener("visibilitychange", onVisible);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- se reinicia solo cuando cambia el conjunto de vídeos pendientes
   }, [pendingKey, mode, replaceMessage, flash, refreshBilling]);

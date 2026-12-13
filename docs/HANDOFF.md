@@ -1,6 +1,28 @@
 # Continuación
 
-**Última sesión:** 2026-12-13 (ver 5a) · Anterior: 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
+**Última sesión:** 2026-12-13 (ver 5b) · Anterior: 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
+
+## Sesión 5b (2026-12-13): falso error al generar vídeos (ref. 6eaca238), solo local, sin push
+- Síntoma (iPhone, Preview): aviso rojo «Algo ha fallado por nuestra parte…» con código de soporte ~2 min después de
+  pedir un vídeo que luego aparecía bien. Los registros de 6eaca238 no son accesibles (la API de Vercel solo emite
+  registros en directo; leer Supabase real no estaba autorizado): la causa exacta de ESE código no está verificada.
+- Mecanismo demostrado en el entorno aislado: cualquier excepción transitoria en `/api/chat/video/status` (p. ej.
+  `TypeError: terminated` al cortarse la descarga del MP4, JSON no válido, Storage) devolvía 500 con referencia y el
+  navegador lo mostraba como error aunque el trabajo seguía; la consulta siguiente entregaba el vídeo. Además, con
+  `setInterval` de 6 s las consultas lentas se solapaban (descarga y subida duplicadas, archivo huérfano) y una
+  consulta tardía que recibía 404 de Venice (vídeo ya borrado por la otra) **sobrescribía como fallido un vídeo ya
+  entregado y cobrado** (reproducido con el código anterior).
+- Corrección (sin migraciones ni cambios de precios/modelos): `updateVideoMessage` solo cierra mensajes «pending»
+  (una vez); la consulta que pierde la carrera borra su copia (`discardMedia`) y devuelve el estado real; los errores
+  transitorios devuelven 503 `{status:"unknown", retry:true}` (referencia solo en el registro, `video_status`
+  `transient_error`). Navegador: `src/lib/kascai/video-poll.ts` (solo `completed`/`failed` del servidor son finales;
+  una consulta por vídeo a la vez, reintentos 6→12→24→30 s, consulta inmediata al volver a la pestaña, tiempo máximo
+  130 s por consulta, sin avisos rojos por fallos transitorios). Créditos: sin cambios (cobro idempotente 0017).
+- Pruebas: `tests/unit/video-lifecycle.test.ts` (12) y `tests/e2e/video-lifecycle-e2e.js` (66 con `--long`).
+  Simuladores: `[[video_late]]`, `/__videomode` (fallos 500/no JSON/429/descarga cortada, descarga lenta, retardo)
+  y 404 tras `/video/complete`; Storage simulado admite `remove()`.
+- Pendiente: probar en Safari real de iPhone con un vídeo real de Venice en la Preview (requiere push autorizado y
+  una generación de pago autorizada).
 
 ## Sesión 5a (2026-12-13): fases 1–5 UX publicadas en la Preview (`006cf21`)
 - Push autorizado de los 8 commits a `claude/kascai-diseno` → solo Preview (READY). Sin cambios en Supabase, `main`,

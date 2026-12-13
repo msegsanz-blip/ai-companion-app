@@ -2,6 +2,9 @@
 // Markers in the texts drive the fake decisions: [[minor]] [[uncertain]] [[down]] [[composer_girl]]
 // [[provider_reject]] [[blur]] [[reply_affection]] [[reply_minor]] [[tts_reject]]
 // Voz: [[tts_prohibited]] [[tts_500]] [[tts_timeout]] [[tts_slow]] (1,5 s) [[reply_long]] [[reply_emoji]]; nota de voz con «HALLUCINATE» en los bytes.
+// Vídeo: [[video_late]] termina VID.lateMs después de encolarse; /__videomode?lateMs=ms&fail=N&kind=500|nonjson|reset|429&slowBody=ms&holdRetrieve=ms
+//   (fail: las N siguientes consultas fallan de forma transitoria; slowBody: el MP4 tarda ese tiempo en descargarse;
+//   reset: la descarga se corta a mitad). Tras /video/complete, consultar ese trabajo devuelve 404 (medio borrado).
 // [[composer_refuse]] [[composer_refuse_raw]] [[scene_block]] [[plan_refuse]] [[plan_refuse_raw]] (negativas del compositor, ref. 1c490fd0).
 // Usage: node fake-venice-mod.mjs <port> <image.webp> <audio.mp3>
 import http from "node:http";
@@ -12,6 +15,8 @@ const img = fs.readFileSync(IMG), mp3 = fs.readFileSync(MP3);
 let S;
 // Memoria (bloque D1): /__memmode?fail=N&wipe=N&inject=N&slow=ms controla las siguientes extracciones.
 let MEM = { fail: 0, wipe: 0, inject: 0, slow: 0 };
+let VID = { lateMs: 130_000, fail: 0, kind: "500", slowBody: 0, holdRetrieve: 0 };
+const queuedAt = new Map();
 const reset = () => (S = { memory: [], classifier: [], composer: [], plans: [], chat: [], ageChecks: 0, ageCheckShas: [], ageVerdict: "adult", edits: [], generates: [], queue: [], queueShas: [], speech: [], transcriptions: 0 });
 reset();
 const json = (res, status, body, headers = {}) => { res.writeHead(status, { "Content-Type": "application/json", ...headers }); res.end(JSON.stringify(body)); };
@@ -24,7 +29,8 @@ http.createServer(async (req, res) => {
   const raw = Buffer.concat(chunks);
   const path = req.url.replace(/^\/api\/v1/, "");
   if (path === "/__state") return json(res, 200, S);
-  if (path === "/__reset") { reset(); return json(res, 200, {}); }
+  if (path === "/__reset") { reset(); VID = { lateMs: 130_000, fail: 0, kind: "500", slowBody: 0, holdRetrieve: 0 }; queuedAt.clear(); return json(res, 200, {}); }
+  if (path.startsWith("/__videomode")) { const q = new URL(path, "http://x").searchParams; for (const k of ["lateMs", "fail", "slowBody", "holdRetrieve"]) if (q.has(k)) VID[k] = Number(q.get(k)); if (q.has("kind")) VID.kind = q.get("kind"); return json(res, 200, VID); }
   if (path.startsWith("/__memmode")) { const q = new URL(path, "http://x").searchParams; MEM = { fail: Number(q.get("fail") ?? 0), wipe: Number(q.get("wipe") ?? 0), inject: Number(q.get("inject") ?? 0), slow: Number(q.get("slow") ?? 0) }; return json(res, 200, MEM); }
   // Veredicto del control de edad de imágenes para las siguientes llamadas: adult | minor | down.
   if (path.startsWith("/__agecheck")) { const q = new URL(path, "http://x").searchParams; S.ageVerdict = q.get("verdict") ?? "adult"; S.ageDelay = Number(q.get("delay") ?? 0); return json(res, 200, {}); }
@@ -59,7 +65,7 @@ http.createServer(async (req, res) => {
       const current = user.slice(user.lastIndexOf("VIDEO REQUEST:"));
       if (current.includes("[[plan_refuse_raw]]")) return json(res, 200, reply("No puedo generar ese tipo de contenido."));
       if (current.includes("[[plan_refuse]]")) return json(res, 200, reply(JSON.stringify({ reference_photo: 1, scene: "I cannot fulfill this request. I am an AI assistant designed to be helpful and harmless while strictly adhering to safety guidelines that prohibit the generation of sexually explicit content, nudity, or non-consensual acts.", feasible: true, limitation: "" })));
-      const vmark = ["[[video_reject]]", "[[video_slow]]", "[[queue_fail]]"].filter((m) => current.includes(m)).join(" ");
+      const vmark = ["[[video_reject]]", "[[video_slow]]", "[[video_late]]", "[[queue_fail]]"].filter((m) => current.includes(m)).join(" ");
       return json(res, 200, reply(JSON.stringify({ reference_photo: 99, scene: "smiles and waves gently at the camera" + (vmark ? " " + vmark : ""), feasible: true, limitation: "" })));
     }
     if (name === "age_check") {
@@ -122,15 +128,42 @@ http.createServer(async (req, res) => {
     S.queue.push(body.prompt);
     S.queueShas.push(crypto.createHash("sha256").update(Buffer.from((body.image_url ?? "").split(",")[1] ?? "", "base64")).digest("hex"));
     if (body.prompt.includes("[[queue_fail]]")) return json(res, 500, { error: "queue down" });
-    const id = `q-${S.queue.length}-${body.prompt.includes("[[video_reject]]") ? "reject" : body.prompt.includes("[[video_slow]]") ? "slow" : "ok"}`;
+    const id = `q-${S.queue.length}-${body.prompt.includes("[[video_reject]]") ? "reject" : body.prompt.includes("[[video_slow]]") ? "slow" : body.prompt.includes("[[video_late]]") ? "late" : "ok"}`;
+    queuedAt.set(id, { at: Date.now(), lateMs: VID.lateMs }); // cada trabajo conserva el plazo vigente al encolarse
     return json(res, 200, { queue_id: id, model: body.model });
   }
   if (path === "/video/retrieve") {
     (S.retrieves ??= []).push(body.queue_id);
+    // holdRetrieve: la SIGUIENTE consulta espera ese tiempo antes de responder (para forzar carreras entre consultas).
+    if (VID.holdRetrieve > 0) { const ms = VID.holdRetrieve; VID.holdRetrieve = 0; await new Promise((r) => setTimeout(r, ms)); }
     if (String(body.queue_id).endsWith("-reject")) return json(res, 422, { error: "Video rejected by content policy" });
+    if ((S.completes ?? []).includes(body.queue_id)) return json(res, 404, { error: "Video not found" });
+    if (VID.fail > 0) {
+      VID.fail--;
+      (S.retrieveFailures ??= []).push(VID.kind);
+      if (VID.kind === "nonjson") { res.writeHead(200, { "Content-Type": "text/html" }); return res.end("<html>Bad gateway</html>"); }
+      if (VID.kind === "429") return json(res, 429, { error: "rate limited" });
+      if (VID.kind === "reset") {
+        // Respuesta de vídeo cortada a mitad (conexión reiniciada): el cuerpo queda incompleto.
+        res.writeHead(200, { "Content-Type": "video/mp4", "Content-Length": "4015" });
+        res.write(Buffer.alloc(100, 120)); return setTimeout(() => res.destroy(), 50);
+      }
+      return json(res, 500, { error: "Internal server error" });
+    }
     if (String(body.queue_id).endsWith("-slow")) return json(res, 200, { status: "PROCESSING", average_execution_time: 100, execution_duration: 10 });
-    res.writeHead(200, { "Content-Type": "video/mp4" });
-    return res.end(Buffer.from("fake-mp4-bytes"));
+    if (String(body.queue_id).endsWith("-late")) {
+      const q = queuedAt.get(body.queue_id) ?? { at: Date.now(), lateMs: VID.lateMs };
+      const elapsed = Date.now() - q.at;
+      if (elapsed < Math.min(q.lateMs, VID.lateMs)) return json(res, 200, { status: "PROCESSING", average_execution_time: q.lateMs, execution_duration: elapsed });
+    }
+    const bytes = Buffer.from("fake-mp4-bytes-" + "x".repeat(4000));
+    res.writeHead(200, { "Content-Type": "video/mp4", "Content-Length": String(bytes.length) });
+    if (VID.slowBody > 0) {
+      // Descarga lenta: el MP4 llega en 10 trozos durante VID.slowBody ms (como un vídeo grande).
+      for (let i = 0; i < 10; i++) { res.write(bytes.subarray((i * bytes.length) / 10, ((i + 1) * bytes.length) / 10)); await new Promise((r) => setTimeout(r, VID.slowBody / 10)); }
+      return res.end();
+    }
+    return res.end(bytes);
   }
   if (path === "/video/complete") { (S.completes ??= []).push(body.queue_id); return json(res, 200, { success: true }); }
   if (path === "/audio/speech") {

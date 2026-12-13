@@ -1,20 +1,68 @@
 import { after, NextResponse } from "next/server";
 import { completeVideo, readAll, retrieveVideo, type VideoStatus } from "@/lib/venice/client";
 import { VeniceError } from "@/lib/venice/config";
-import { badRequest, errorResponse, readJob, readJson, type VideoJob } from "@/lib/server/http";
+import { badRequest, readJob, readJson, type VideoJob } from "@/lib/server/http";
 import { extendHold, release, settleVideo, undeliveredVideoMessage } from "@/lib/server/billing";
-import { getSession, isSupabaseConfigured, saveMediaForCharacter, conversationForMessage, getMessage, updateVideoMessage, type Session } from "@/lib/server/store";
+import {
+  conversationForMessage,
+  discardMedia,
+  getMessage,
+  getSession,
+  isSupabaseConfigured,
+  saveMediaForCharacter,
+  updateVideoMessage,
+  type Session,
+} from "@/lib/server/store";
+import type { ChatMessage } from "@/lib/types";
 
 export const maxDuration = 120;
 
 const TIMED_OUT = "El vídeo no se terminó a tiempo. No se han descontado créditos.";
 const log = (fields: Record<string, unknown>) => console.info(JSON.stringify({ event: "video_status", ...fields }));
 
-/** Generación fallida o atascada: devuelve la reserva (una sola vez, motivo «failed») y marca el mensaje como fallido. */
-async function failVideo(session: Session, job: VideoJob, error: string, status = 200) {
+/** Respuesta según el estado YA guardado del mensaje (cerrado por esta consulta o por otra simultánea). */
+function closedResponse(message: ChatMessage | null) {
+  if (message?.status === "ready") return NextResponse.json({ status: "completed", message });
+  if (message?.status === "failed") return NextResponse.json({ status: "failed", error: message.content, message }, { status: 410 });
+  // Sigue pendiente (no debería ocurrir): el navegador vuelve a consultar.
+  return NextResponse.json({ status: "processing", progress: null });
+}
+
+/** Estado actual del mensaje cuando otra consulta lo cerró antes que esta. */
+async function currentResponse(session: Session, conversationId: string, messageId: string) {
+  return closedResponse(await getMessage(session, conversationId, messageId));
+}
+
+/**
+ * Generación fallida o atascada: devuelve la reserva (una sola vez, motivo «failed»; si ya se cobró, no hace nada) y
+ * marca el mensaje como fallido SOLO si sigue pendiente. Si otra consulta ya lo entregó, se devuelve el vídeo listo.
+ */
+async function failVideo(session: Session, conversationId: string, job: VideoJob, error: string, status = 200) {
   if (job.holdId) await release(session, job.holdId, "failed");
-  const message = await updateVideoMessage(session, job.messageId, { status: "failed", content: error }).catch(() => undefined);
+  const message = await updateVideoMessage(session, job.messageId, { status: "failed", content: error });
+  if (!message) return currentResponse(session, conversationId, job.messageId);
   return NextResponse.json({ status: "failed", error, message }, { status });
+}
+
+/**
+ * Fallo transitorio al consultar (red, proveedor, base de datos, descarga cortada…): el estado real del vídeo no se
+ * ha podido determinar, así que NO es un fallo del vídeo. No se toca el mensaje ni la reserva; el navegador mantiene
+ * la tarjeta de generación y vuelve a consultar. La referencia solo va al registro del servidor.
+ */
+function transientResponse(e: unknown, job: VideoJob) {
+  const ref = crypto.randomUUID().slice(0, 8);
+  console.warn(
+    JSON.stringify({
+      event: "video_status",
+      outcome: "transient_error",
+      ref,
+      messageId: job.messageId,
+      name: e instanceof Error ? e.name : typeof e,
+      code: e instanceof VeniceError ? e.code : undefined,
+      message: e instanceof Error ? e.message.slice(0, 300) : String(e).slice(0, 300),
+    }),
+  );
+  return NextResponse.json({ status: "unknown", retry: true }, { status: 503, headers: { "Retry-After": "10" } });
 }
 
 /**
@@ -47,7 +95,7 @@ export async function POST(request: Request) {
     }
 
     if (tooOld) {
-      if (session) return await failVideo(session, job, TIMED_OUT, 410);
+      if (session) return await failVideo(session, conv!.id, job, TIMED_OUT, 410);
       return badRequest("El trabajo de vídeo no es válido o ha caducado.", 410, { status: "failed" });
     }
 
@@ -60,7 +108,7 @@ export async function POST(request: Request) {
           e.code === "content_policy"
             ? "No se ha podido crear este vídeo: no ha superado los filtros de contenido. No se han descontado créditos."
             : "El vídeo ya no está disponible. No se han descontado créditos.";
-        if (session) return await failVideo(session, job, error);
+        if (session) return await failVideo(session, conv!.id, job, error);
         return NextResponse.json({ status: "failed", error });
       }
       throw e;
@@ -70,7 +118,7 @@ export async function POST(request: Request) {
       if (pastDeadline) {
         // Atascado más allá del plazo: se da por fallido (motivo «failed»: nunca se cobrará ni entregará después).
         log({ outcome: "deadline", holdId: job.holdId ?? null });
-        if (session) return await failVideo(session, job, TIMED_OUT, 410);
+        if (session) return await failVideo(session, conv!.id, job, TIMED_OUT, 410);
         return badRequest("El trabajo de vídeo no es válido o ha caducado.", 410, { status: "failed" });
       }
       // Generación activa: la reserva no caduca mientras se sigue consultando.
@@ -93,17 +141,28 @@ export async function POST(request: Request) {
         log({ outcome: "not_delivered", reason: settled, holdId: job.holdId });
         await result.stream.cancel().catch(() => undefined);
         const error = undeliveredVideoMessage(settled);
-        const message = await updateVideoMessage(session, job.messageId, { status: "failed", content: error }).catch(() => undefined);
+        const message = await updateVideoMessage(session, job.messageId, { status: "failed", content: error });
+        if (!message) return currentResponse(session, conv!.id, job.messageId);
         await completeVideo(job);
         return NextResponse.json({ status: "failed", error, message, code: settled }, { status: settled === "released" ? 200 : 402 });
       }
     }
     // Cobrado (una sola vez). Si guardar falla, la siguiente consulta lo reintenta sin volver a cobrar.
     const mediaPath = await saveMediaForCharacter(session, conv!.character.id, await readAll(result.stream), result.mime);
-    const message = await updateVideoMessage(session, job.messageId, { status: "ready", mediaPath });
+    const message = await updateVideoMessage(session, job.messageId, { status: "ready", mediaPath }).catch(async (e) => {
+      // No se pudo anotar: el archivo no queda huérfano y la siguiente consulta lo vuelve a intentar (ya cobrado).
+      await discardMedia(session, mediaPath);
+      throw e;
+    });
+    if (!message) {
+      // Otra consulta simultánea ya cerró este vídeo: esta copia sobra (sin duplicados ni archivos huérfanos).
+      log({ outcome: "already_closed", messageId: job.messageId });
+      await discardMedia(session, mediaPath);
+      return currentResponse(session, conv!.id, job.messageId);
+    }
     await completeVideo(job);
     return NextResponse.json({ status: "completed", message });
   } catch (e) {
-    return errorResponse(e);
+    return transientResponse(e, job);
   }
 }

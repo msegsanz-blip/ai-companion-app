@@ -138,6 +138,13 @@ async function extended(req, res, url, p, raw, body, u, admin) {
     }
     if (mode === "sign/" && req.method === "POST") return allowed && OBJ.has(key) ? json(res, 200, { signedURL: `/object/sign/${bucket}/${path}?token=t` }) : json(res, 400, { error: "not_found" });
     if (mode === "sign/" && req.method === "GET") { const o = OBJ.get(key); if (!o) return json(res, 404, {}); res.writeHead(200, { "Content-Type": o.mime }); return res.end(o.bytes); }
+    // Borrado como Storage (`remove([...])`: DELETE /object/<bucket> con { prefixes }), solo con la clave de servicio.
+    if (req.method === "DELETE" && !path) {
+      if (!admin) return json(res, 200, []);
+      const gone = (body?.prefixes ?? []).filter((x) => OBJ.delete(`${bucket}/${x}`));
+      (S.removed ??= []).push(...gone.map((x) => `${bucket}/${x}`));
+      return json(res, 200, gone.map((name) => ({ name })));
+    }
     // 0020: solo el servidor (clave de servicio) sube archivos; el usuario conserva la lectura de su carpeta.
     if (req.method === "POST" || req.method === "PUT") { S.uploads.push({ key, admin }); if (!admin) return json(res, 403, { error: "Unauthorized", message: "new row violates row-level security policy" });
       if (OBJ.has(key)) return json(res, 409, { error: "Duplicate", message: "The resource already exists" }); OBJ.set(key, { bytes: Buffer.from(raw, "latin1"), mime: req.headers["content-type"] ?? "application/octet-stream" }); return json(res, 200, { Key: key }); }
