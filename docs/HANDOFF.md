@@ -1,6 +1,15 @@
 # Continuación
 
-**Última sesión:** 2026-12-13 (ver 5b) · Anterior: 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
+**Última sesión:** 2026-12-13 (ver 5c) · Anterior: 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
+
+## Sesión 5c (2026-12-13): corrección del vídeo publicada en la Preview (`f1c9091`)
+- Push autorizado de `586f805` y `f1c9091` → `dpl_98iH125wBPcaK2ThjbanryhdFnuX` READY, solo Preview (Producción sigue en
+  su despliegue del 30-11). Prueba de humo 43/43 con recuentos idénticos y limpieza.
+- UNA generación real autorizada (presupuesto Venice 0,28 $; ≤ 0,50 €) con cuenta temporal, Chromium con emulación de
+  iPhone 13: vídeo entregado a los 51 s (5 consultas, sin 5xx), sin aviso rojo ni código de soporte, reproducible
+  (5 s), un solo cargo (5 créditos de prueba), un solo mensaje y un solo MP4. Cuenta y archivos eliminados.
+- No verificado en real: generación prolongada (> 2 min; esta tardó 49 s), recuperación tras recargar (el vídeo
+  terminó justo al recargar) y Safari real de iPhone: pendiente de prueba manual del usuario.
 
 ## Sesión 5b (2026-12-13): falso error al generar vídeos (ref. 6eaca238), solo local, sin push
 - Síntoma (iPhone, Preview): aviso rojo «Algo ha fallado por nuestra parte…» con código de soporte ~2 min después de

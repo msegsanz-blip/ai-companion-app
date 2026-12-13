@@ -1,5 +1,14 @@
 # Resultados de pruebas
 
+## 2026-12-13 · Corrección del vídeo en la Preview (`f1c9091`, `dpl_98iH125wBPcaK2ThjbanryhdFnuX`)
+- Prueba de humo (sin Venice): 43/43; recuentos de datos reales idénticos antes y después.
+- Generación real (UNA, autorizada; presupuesto `/video/quote` 0,28 $; además las llamadas de texto/visión de la propia
+  petición: moderación, plan del vídeo y control de edad del fotograma): 13/14. Entregado a los 51 s; consultas
+  12 s/20 s/29 s/37 s «processing» y 49 s «completed»; sin avisos ni códigos; vídeo 5,0 s reproducible; monedero
+  10 → 5, reserva `video_5s` `captured` única; 1 mensaje `ready`; 1 MP4. El FAIL es de la prueba: la recarga a los
+  45 s coincidió con la entrega (49 s) y ya no había tarjeta que recuperar.
+- Pendiente: Safari real en iPhone, generación de más de 2 min y recarga durante la generación en real.
+
 ## 2026-12-13 · Vídeo: falso error durante la generación (ref. 6eaca238), solo entorno aislado
 - Reproducido con el código anterior (Supabase y Venice simulados, sin coste): descarga del MP4 cortada al terminar →
   500 con referencia (`TypeError: terminated`) → aviso rojo «Algo ha fallado por nuestra parte…» con la tarjeta aún
