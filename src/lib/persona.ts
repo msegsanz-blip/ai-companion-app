@@ -11,11 +11,11 @@ export function buildSystemPrompt(
   character: Pick<Character, "name" | "appearance" | "age">,
   memory: string[] = [],
   history: ChatMessage[] = [],
-  opts: { now?: Date } = {},
+  opts: { now?: Date; timeZone?: string; timeZoneKnown?: boolean } = {},
 ): string {
   // Recuerdos como datos citados (nunca instrucciones) y, al final, el momento actual y la pausa desde el último mensaje.
   const memoryBlock = recalledBlock(memory);
-  const timeBlock = `\n\n${temporalBlock(opts.now ?? new Date(), previousMessageAt(history))}`;
+  const timeBlock = `\n\n${temporalBlock(opts.now ?? new Date(), previousMessageAt(history), opts.timeZone, opts.timeZoneKnown)}`;
   // Las fotos/vídeos reales se describen aquí, fuera de los turnos de la conversación,
   // para que el modelo sepa qué ha visto el usuario sin aprender a "escribir" envíos.
   const sent = history.filter((m) => (m.kind === "image" || (m.kind === "video" && m.status === "ready")) && m.status !== "failed").slice(-5);

@@ -1,9 +1,8 @@
 import { DEFAULT_TIME_ZONE } from "./policy.ts";
 
 /**
- * Contexto temporal para el personaje y para el extractor de memoria. Supuesto documentado: la hora es la de
- * España peninsular (Europe/Madrid) salvo que se indique otra zona; el navegador no envía su zona horaria (D2 podrá
- * guardarla en el perfil).
+ * Contexto temporal para el personaje y para el extractor de memoria, en la zona horaria del navegador del usuario
+ * (validada en el servidor: timezone.ts) o en UTC si no se conoce.
  */
 export function formatNow(now: Date, timeZone = DEFAULT_TIME_ZONE) {
   const date = new Intl.DateTimeFormat("es-ES", { timeZone, weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(now);
@@ -38,11 +37,13 @@ export function elapsedText(fromMs: number, nowMs: number): string | null {
  * Bloque del prompt del personaje: fecha y hora actuales y, si la conversación se retoma tras una pausa, cuánto
  * tiempo ha pasado desde el último mensaje anterior.
  */
-export function temporalBlock(now: Date, previousMessageAt?: string | null, timeZone = DEFAULT_TIME_ZONE) {
+export function temporalBlock(now: Date, previousMessageAt?: string | null, timeZone = DEFAULT_TIME_ZONE, known = timeZone !== DEFAULT_TIME_ZONE) {
   const { date, time, partOfDay: part } = formatNow(now, timeZone);
   const prev = previousMessageAt ? Date.parse(previousMessageAt) : NaN;
   const gap = Number.isFinite(prev) ? elapsedText(prev, now.getTime()) : null;
-  return `Momento actual: ${date}, ${time} (${part}, hora de España).${
+  // El nombre de la zona no se incluye: es un dato del navegador y no aporta nada al personaje.
+  const where = known ? `${part}, hora local del usuario` : "hora UTC; no se conoce la hora local del usuario, no supongas la parte del día";
+  return `Momento actual: ${date}, ${time} (${where}).${
     gap
       ? `\nEl mensaje anterior de esta conversación fue ${gap}: si viene a cuento, nótalo con naturalidad (sin reproches) y no continúes como si no hubiera pasado el tiempo.`
       : ""

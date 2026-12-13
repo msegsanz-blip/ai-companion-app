@@ -16,14 +16,14 @@ type Computed =
  * Cálculo común (Supabase y modo local): comprueba si toca, arma la transcripción, llama al extractor, sanea y aplica
  * la protección contra borrados masivos. Nunca lanza: devuelve el motivo del fallo.
  */
-export async function computeMemory(existing: string[], history: ChatMessage[], cursor: string | null, extract: Extractor, now: Date): Promise<Computed> {
+export async function computeMemory(existing: string[], history: ChatMessage[], cursor: string | null, extract: Extractor, now: Date, timeZone?: string): Promise<Computed> {
   const { due, pending } = memoryDue(history, cursor);
   if (!due) return { ok: null, pending };
   const t = memoryTranscript(history, cursor);
   if (!t.cursor) return { ok: null, pending };
   let raw: string;
   try {
-    raw = await extract(extractionMessages(existing, t.messages, now));
+    raw = await extract(extractionMessages(existing, t.messages, now, timeZone));
   } catch (e) {
     return { ok: false, code: errorCode(e), pending, overflow: t.overflow };
   }
@@ -69,7 +69,7 @@ export type MemoryStorePort = {
  *   reserva → relee el historial guardado → ¿toca? → extractor → saneado → guardado con versión y reserva.
  * Un fallo se anota (espera creciente) y la memoria anterior se conserva intacta. Nunca lanza.
  */
-export async function refreshMemory(port: MemoryStorePort, extract: Extractor, now: () => Date = () => new Date()): Promise<MemoryResult> {
+export async function refreshMemory(port: MemoryStorePort, extract: Extractor, now: () => Date = () => new Date(), timeZone?: string): Promise<MemoryResult> {
   let claim: Claim;
   try {
     claim = await port.claim();
@@ -90,7 +90,7 @@ export async function refreshMemory(port: MemoryStorePort, extract: Extractor, n
   } catch {
     return recordFailure("history_error");
   }
-  const r = await computeMemory(existing, history, claim.cursor, extract, now());
+  const r = await computeMemory(existing, history, claim.cursor, extract, now(), timeZone);
   if (r.ok === null) {
     await port.release(lease).catch(() => {});
     return { outcome: "not_due", pending: r.pending };

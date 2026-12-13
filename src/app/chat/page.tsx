@@ -20,6 +20,15 @@ type Pending = null | "text" | "image" | "video" | "voice";
 type SpokenAudio = { messageId: string; status: "ok"; url?: string; base64?: string; mime?: string };
 /** Aviso de la app (nunca de la pareja) cuando una nota de voz no se puede pagar y la respuesta va escrita (bloque C). */
 type VoiceOffer = { status: "unavailable"; reason: "needs_activation" | "no_credits" | "unavailable"; credits: number; autoEnabled: boolean };
+/** Zona horaria del navegador (el servidor la valida; si no es válida, usa UTC). */
+const browserTimeZone = () => {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone ?? "";
+  } catch {
+    return "";
+  }
+};
+
 type Sent = { messages: ChatMessage[]; memory?: string[]; memoryCursor?: string; media?: { kind: "image" | "video"; request: string }; audio?: SpokenAudio; voice?: VoiceOffer };
 const VOICE_OFFER_DISMISSED = "kascai.voiceOfferDismissed";
 
@@ -93,7 +102,7 @@ export default function ChatPage() {
       try {
         let res: CompanionResponse;
         try {
-          res = await api<CompanionResponse>(wanted ? `/api/companion?partner=${encodeURIComponent(wanted)}` : "/api/companion");
+          res = await api<CompanionResponse>(`/api/companion?${wanted ? `partner=${encodeURIComponent(wanted)}&` : ""}tz=${encodeURIComponent(browserTimeZone())}`);
         } catch (e) {
           // Pareja recordada que ya no existe (eliminada): se carga la que proponga el servidor.
           if (wanted && e instanceof ApiError && e.code === "partner_not_found") res = await api<CompanionResponse>("/api/companion");
@@ -296,7 +305,9 @@ export default function ChatPage() {
   const busy = pending !== null;
   const voice = voiceById(character.voiceId);
   const payload = (withPortrait = false, list: ChatMessage[] = messages, withPhotos = false) =>
-    mode === "local" ? localPayload({ character, messages: list, memory, memoryCursor: memoryCursor.current }, { withPortrait, withPhotos }) : { partnerId: character.id };
+    mode === "local"
+      ? { ...localPayload({ character, messages: list, memory, memoryCursor: memoryCursor.current }, { withPortrait, withPhotos }), timeZone: browserTimeZone() }
+      : { partnerId: character.id, timeZone: browserTimeZone() };
 
   function applyMemory(next?: string[], cursor?: string) {
     if (!next) return;

@@ -18,10 +18,10 @@ const neutralize = (text: string) =>
   text.replace(/<\s*\/?\s*(conversaci[óo]n|memoria|system|instructions?)\b[^>]*>/gi, " ").replace(/\s+/g, " ").trim().slice(0, TRANSCRIPT_MESSAGE_CHARS);
 
 /** Instrucciones del extractor (modelo de moderación, sin cambios de modelo). Solo datos sobre el USUARIO en D1. */
-export function extractionMessages(existing: string[], transcript: ChatMessage[], now: Date) {
-  const { date } = formatNow(now);
+export function extractionMessages(existing: string[], transcript: ChatMessage[], now: Date, timeZone?: string) {
+  const { date } = formatNow(now, timeZone);
   const lines = transcript
-    .map((m) => `[${shortStamp(m.createdAt)}] ${m.role === "user" ? "USUARIO" : "PERSONAJE"}: ${neutralize(m.content)}`)
+    .map((m) => `[${shortStamp(m.createdAt, timeZone)}] ${m.role === "user" ? "USUARIO" : "PERSONAJE"}: ${neutralize(m.content)}`)
     .join("\n");
   return [
     {

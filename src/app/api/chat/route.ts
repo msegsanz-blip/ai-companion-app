@@ -1,4 +1,4 @@
-import { after, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { chatCompletion, transcribeAudio, type ChatMessageInput } from "@/lib/venice/client";
 import { VeniceError, voiceLimits, voiceProvider } from "@/lib/venice/config";
 import { AgeCheckError, assertImageShowsAdult, moderateContent } from "@/lib/safety/ai-moderation";
@@ -6,8 +6,7 @@ import { looksLikeModelRefusal } from "@/lib/safety/refusal";
 import { categoryDecline, refusalRetryInstruction, softDecline } from "@/lib/safety/chat-refusal";
 import { buildSystemPrompt, toVeniceMessages } from "@/lib/persona";
 import { MAX_MESSAGE_LENGTH } from "@/lib/safety/moderation";
-import { memoryDue } from "@/lib/memory";
-import { refreshConversationMemory, updateLocalMemory } from "@/lib/server/memory";
+import { scheduleMemoryRefresh, updateLocalMemory } from "@/lib/server/memory";
 import {
   detectMediaIntent,
   mediaKindFromText,
@@ -193,7 +192,7 @@ export async function POST(request: Request) {
       }
     }
 
-    const system = buildSystemPrompt(ctx.character, ctx.memory, history);
+    const system = buildSystemPrompt(ctx.character, ctx.memory, history, { timeZone: ctx.timeZone, timeZoneKnown: ctx.timeZoneKnown });
     // Con foto adjunta, el último turno del usuario se envía con la imagen (solo en este turno).
     const modelMessages: ChatMessageInput[] = toVeniceMessages(system, history);
     if (photo) {
@@ -269,7 +268,7 @@ export async function POST(request: Request) {
     // Memoria en modo local (el navegador la guarda): empieza ya, en paralelo con el audio. Con Supabase se actualiza
     // DESPUÉS de responder (más abajo, con after), sin añadir latencia a la respuesta.
     const localMemoryPromise =
-      ctx.mode === "local" ? updateLocalMemory(ctx.memory, [...history, speak ? { ...reply, content: spokenText } : reply], ctx.memoryCursor, ref) : Promise.resolve(null);
+      ctx.mode === "local" ? updateLocalMemory(ctx.memory, [...history, speak ? { ...reply, content: spokenText } : reply], ctx.memoryCursor, ref, ctx.timeZone) : Promise.resolve(null);
 
     // Bloque C: la nota de voz se reserva ANTES de sintetizarla (cuota de Premium → créditos solo si el usuario los
     // autorizó una vez para voz). Sin derecho, no se llama al TTS: la respuesta queda escrita tal cual y la app muestra
@@ -352,13 +351,14 @@ export async function POST(request: Request) {
       voiceHold = null;
       if (held) await captureDelivered(held.session, held.id, { messageId: reply.id, ref });
       // Memoria (bloque D1): si hay al menos MEMORY_EVERY mensajes nuevos del usuario desde el cursor y no está en espera
-      // tras un fallo, se actualiza después de responder. La reserva de 0023 evita dos actualizaciones a la vez.
-      const waiting = ctx.memoryRetryAt !== null && Date.parse(ctx.memoryRetryAt) > Date.now();
-      if (!waiting && memoryDue([...history, answer], ctx.memoryCursor).due) {
-        const session = ctx.session;
-        const conversationId = ctx.conversation.id;
-        after(() => refreshConversationMemory(session, conversationId, ref));
-      }
+      // tras un fallo, se actualiza después de responder (after → waitUntil), con el tiempo que le queda a la función.
+      scheduleMemoryRefresh(
+        ctx.session,
+        { id: ctx.conversation.id, memoryCursor: ctx.memoryCursor, memoryRetryAt: ctx.memoryRetryAt },
+        [...history, answer],
+        ref,
+        { deadline: startedAt + maxDuration * 1000, timeZone: ctx.timeZone, via: "chat" },
+      );
       if (audioUrl) messages = messages.map((m) => (m.id === reply.id ? { ...m, audioUrl } : m));
     }
     if (photo && ctx.mode === "local") messages = [{ ...userMsg, mediaUrl: photo.dataUrl }, answer];

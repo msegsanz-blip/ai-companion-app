@@ -13,7 +13,7 @@ import {
 } from "@/lib/server/store";
 import { MAX_APPEARANCE_LENGTH, moderateText } from "@/lib/safety/moderation";
 import { isValidCharacterAge } from "@/lib/persona";
-import { sanitizeFacts } from "@/lib/memory";
+import { resolveTimeZone, sanitizeFacts } from "@/lib/memory";
 import type { ChatMessage, ModerationCategory, StorageMode } from "@/lib/types";
 
 /**
@@ -31,6 +31,9 @@ export type ChatContext = {
   memoryCursor: string | null;
   /** En espera tras un fallo de la memoria hasta esta fecha (solo Supabase). */
   memoryRetryAt: string | null;
+  /** Zona horaria del navegador validada (solo como parámetro de formato), o UTC. */
+  timeZone: string;
+  timeZoneKnown: boolean;
   session?: Session;
   conversation?: Conversation;
   /** Carga el retrato (imagen de referencia) solo cuando hace falta. */
@@ -44,11 +47,15 @@ export type LocalPayload = {
   history?: ChatMessage[];
   memory?: string[];
   memoryCursor?: string;
+  /** Zona horaria IANA del navegador (no fiable: se valida con resolveTimeZone). */
+  timeZone?: string;
 };
 
 export const storageMode = (): StorageMode => (isSupabaseConfigured() ? "supabase" : "local");
 
 export async function resolveChatContext(body: LocalPayload | null): Promise<ChatContext> {
+  const tz = resolveTimeZone(body?.timeZone);
+  const timeZone = { timeZone: tz.timeZone, timeZoneKnown: tz.known };
   if (isSupabaseConfigured()) {
     const session = await getSession();
     // Antes de moderar, reservar o llamar a un proveedor: la pareja indicada debe ser del usuario y estar activa.
@@ -65,6 +72,7 @@ export async function resolveChatContext(body: LocalPayload | null): Promise<Cha
       memory: sanitizeFacts(conversation.memory).facts,
       memoryCursor: conversation.memoryCursor,
       memoryRetryAt: conversation.memoryRetryAt,
+      ...timeZone,
       loadPortrait: async () => {
         const { bytes, mime } = await readPortrait(session, conversation);
         const base64 = Buffer.from(bytes).toString("base64");
@@ -100,6 +108,7 @@ export async function resolveChatContext(body: LocalPayload | null): Promise<Cha
     memory,
     memoryCursor,
     memoryRetryAt: null,
+    ...timeZone,
     loadPortrait: async () => {
       const img = decodeImageDataUrl(ch?.portraitUrl);
       if (!img || !(await verifyImageSignature(img.bytes, portraitContext(name, appearance, age), ch?.portraitToken))) {

@@ -4,8 +4,13 @@ import { DEFAULT_VOICE_ID, voiceById } from "@/lib/voice/catalog";
 import { isValidCharacterAge } from "@/lib/persona";
 import { moderateText, MAX_APPEARANCE_LENGTH } from "@/lib/safety/moderation";
 import { badRequest, decodeImageDataUrl, errorResponse, portraitContext, readJson, sameOrigin, verifyImageSignature } from "@/lib/server/http";
-import { createCharacter, deletePartner, getCompanion, getSession, isSupabaseConfigured, isUuid, listPartners } from "@/lib/server/store";
+import { createCharacter, deletePartner, getSession, isSupabaseConfigured, isUuid, listPartners, loadCompanion } from "@/lib/server/store";
+import { scheduleMemoryRefresh } from "@/lib/server/memory";
+import { resolveTimeZone } from "@/lib/memory";
 import type { StorageMode } from "@/lib/types";
+
+/** Margen para la recuperación de la memoria pendiente (after) al abrir la conversación. */
+export const maxDuration = 60;
 
 const mode = (): StorageMode => (isSupabaseConfigured() ? "supabase" : "local");
 
@@ -16,17 +21,29 @@ const mode = (): StorageMode => (isSupabaseConfigured() ? "supabase" : "local");
  * En modo local (solo desarrollo, una pareja), el navegador es la fuente.
  */
 export async function GET(request: Request) {
+  const startedAt = Date.now();
   await connection(); // depende de la sesión: nunca se prerenderiza
   if (!isSupabaseConfigured()) return NextResponse.json({ mode: "local", state: null, features: appFeatures() });
   try {
     const session = await getSession();
     const partners = await listPartners(session);
-    const wanted = new URL(request.url).searchParams.get("partner");
+    const params = new URL(request.url).searchParams;
+    const wanted = params.get("partner");
     const chosen = isUuid(wanted)
       ? partners.partners.find((p) => p.id === wanted)
       : partners.partners.find((p) => p.active);
     if (wanted && !chosen) return badRequest("Pareja no encontrada.", 404, { code: "partner_not_found", partners });
-    const state = chosen?.active ? await getCompanion(session, chosen.id) : null;
+    const loaded = chosen?.active ? await loadCompanion(session, chosen.id) : null;
+    const state = loaded?.state ?? null;
+    // Recuperación (D1): si quedó una actualización de memoria pendiente (función cortada, fallo ya fuera de espera),
+    // se completa después de responder. La reserva de 0023 evita duplicarla con el chat.
+    if (loaded) {
+      scheduleMemoryRefresh(session, loaded.conversation, loaded.state.messages, crypto.randomUUID().slice(0, 8), {
+        deadline: startedAt + maxDuration * 1000,
+        timeZone: resolveTimeZone(params.get("tz")).timeZone,
+        via: "load",
+      });
+    }
     return NextResponse.json({ mode: mode(), state, partners, partnerId: chosen?.id ?? null, blocked: chosen ? !chosen.active : false, features: appFeatures() });
   } catch (e) {
     return errorResponse(e);

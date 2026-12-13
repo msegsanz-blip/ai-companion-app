@@ -1,10 +1,13 @@
 import "server-only";
+import { after } from "next/server";
 import { chatCompletion } from "@/lib/venice/client";
 import { veniceModels } from "@/lib/venice/config";
 import { getMessages, type Session } from "@/lib/server/store";
 import {
   computeMemory,
+  memoryDue,
   EXTRACTION_MAX_TOKENS,
+  extractionBudget,
   MEMORY_LEASE_SECONDS,
   MEMORY_SCHEMA,
   refreshMemory,
@@ -16,8 +19,17 @@ import {
 import type { ChatMessage } from "@/lib/types";
 
 /** Extractor de memoria: el mismo modelo de siempre (moderación), sin cambios de modelo. */
-export const veniceExtractor: Extractor = (messages) =>
-  chatCompletion({ model: veniceModels.moderation, temperature: 0.2, maxTokens: EXTRACTION_MAX_TOKENS, responseFormat: MEMORY_SCHEMA, messages });
+export const veniceExtractor = (timeoutMs?: number): Extractor => (messages) =>
+  chatCompletion({ model: veniceModels.moderation, temperature: 0.2, maxTokens: EXTRACTION_MAX_TOKENS, responseFormat: MEMORY_SCHEMA, messages, timeoutMs });
+
+/**
+ * Ciclo de vida serverless. `after()` entrega el trabajo a `waitUntil` de la plataforma (en Vercel mantiene viva la
+ * función tras responder, dentro de su `maxDuration`; si `waitUntil` no existiera, `after()` falla de forma explícita).
+ * Aun así, nada depende de que termine: el cursor solo avanza al GUARDAR, y una reserva abandonada caduca en 90 s.
+ * Si la función se corta, lo pendiente se recupera en el siguiente mensaje o al abrir la conversación.
+ * Para no ser cortado a medias, el extractor solo empieza si queda tiempo y con un tope que acaba antes del límite.
+ */
+
 
 /** Historial que se relee al actualizar (incluye los mensajes de peticiones simultáneas ya guardados). */
 const HISTORY_FOR_MEMORY = 80;
@@ -84,21 +96,45 @@ export function logMemory(ref: string, mode: "supabase" | "local", r: MemoryResu
   );
 }
 
-/** Supabase: se ejecuta DESPUÉS de responder (after), sin añadir latencia. Nunca lanza. */
-export async function refreshConversationMemory(session: Session, conversationId: string, ref: string, extract: Extractor = veniceExtractor) {
+/** Supabase: se ejecuta DESPUÉS de responder (after), sin añadir latencia. `deadline`: fin de la función. Nunca lanza. */
+export async function refreshConversationMemory(session: Session, conversationId: string, ref: string, opts: { deadline: number; timeZone?: string; extract?: Extractor }) {
   const started = Date.now();
-  const r = await refreshMemory(supabaseMemoryPort(session, conversationId), extract).catch((): MemoryResult => ({ outcome: "failed", code: "internal" }));
+  const budget = extractionBudget(opts.deadline, started);
+  if (!budget.run) {
+    const r: MemoryResult = { outcome: "deferred", code: "no_time" };
+    logMemory(ref, "supabase", r, 0);
+    return r;
+  }
+  const extract = opts.extract ?? veniceExtractor(budget.timeoutMs);
+  const r = await refreshMemory(supabaseMemoryPort(session, conversationId), extract, () => new Date(), opts.timeZone).catch((): MemoryResult => ({ outcome: "failed", code: "internal" }));
   logMemory(ref, "supabase", r, Date.now() - started);
   return r;
+}
+
+/**
+ * Programa la actualización tras responder si toca (≥ MEMORY_EVERY mensajes nuevos del usuario desde el cursor) y no
+ * está en espera tras un fallo. La usan el chat (tras cada mensaje) y la carga de la conversación (recuperación).
+ */
+export function scheduleMemoryRefresh(
+  session: Session,
+  conv: { id: string; memoryCursor: string | null; memoryRetryAt: string | null },
+  history: ChatMessage[],
+  ref: string,
+  opts: { deadline: number; timeZone?: string; via: "chat" | "load" },
+) {
+  const waiting = conv.memoryRetryAt !== null && Date.parse(conv.memoryRetryAt) > Date.now();
+  if (waiting || !memoryDue(history, conv.memoryCursor).due) return false;
+  after(() => refreshConversationMemory(session, conv.id, `${ref}${opts.via === "load" ? "-load" : ""}`, opts));
+  return true;
 }
 
 /**
  * Modo local (sin base de datos): el navegador guarda la memoria y el cursor. Se calcula durante la petición y se
  * devuelve en la respuesta. Un fallo deja memoria y cursor como estaban: se reintenta en el siguiente mensaje.
  */
-export async function updateLocalMemory(existing: string[], history: ChatMessage[], cursor: string | null, ref: string, extract: Extractor = veniceExtractor) {
+export async function updateLocalMemory(existing: string[], history: ChatMessage[], cursor: string | null, ref: string, timeZone?: string, extract: Extractor = veniceExtractor()) {
   const started = Date.now();
-  const r = await computeMemory(existing, history, cursor, extract, new Date());
+  const r = await computeMemory(existing, history, cursor, extract, new Date(), timeZone);
   if (r.ok === null) return null;
   const result: MemoryResult = r.ok
     ? { outcome: r.changed ? "updated" : "unchanged", facts: r.facts, cursor: r.cursor, pending: r.pending, rejected: r.rejected, overflow: r.overflow }

@@ -58,7 +58,8 @@ export type MemoryOutcome =
   | "backoff" // en espera tras un fallo
   | "conflict" // la versión o la reserva cambiaron entretanto: no se pisa nada
   | "failed" // el modelo falló o devolvió algo inválido: se anota y se reintenta más tarde
-  | "not_found";
+  | "not_found"
+  | "deferred"; // no queda tiempo suficiente en la función: queda pendiente y se reintenta más tarde
 
 export type MemoryResult = {
   outcome: MemoryOutcome;

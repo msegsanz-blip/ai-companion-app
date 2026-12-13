@@ -164,11 +164,16 @@ export async function getMessages(session: Session, conversationId: string, limi
 }
 
 export async function getCompanion(session: Session, characterId: string): Promise<CompanionState | null> {
+  return (await loadCompanion(session, characterId))?.state ?? null;
+}
+
+/** Estado de la pareja y su conversación (con el estado de la memoria, para recuperar actualizaciones pendientes). */
+export async function loadCompanion(session: Session, characterId: string): Promise<{ state: CompanionState; conversation: Conversation } | null> {
   const conv = await getConversation(session, characterId);
   if (!conv) return null;
   const [messages, audio] = await Promise.all([getMessages(session, conv.id), listMessageAudio(session, conv.character.id)]);
   for (const m of messages) if (audio.has(m.id)) m.audioUrl = mediaUrl(messageAudioPath(session, conv.character.id, m.id));
-  return { character: toCharacter(conv.character), messages, memory: conv.memory };
+  return { state: { character: toCharacter(conv.character), messages, memory: conv.memory }, conversation: conv };
 }
 
 /* ------------------------------------------------- Audio de las respuestas (TTS) */
