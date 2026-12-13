@@ -108,8 +108,8 @@ const customers = [];
     check("usuario nuevo: sin plan y sin créditos", s0.wallet.balance === 0 && s0.subscription === null && s0.activePlan === null);
 
     // 1. Pareja y fotos bloqueadas de la prueba gratuita (Venice simulado)
-    const pr = await (await A.api.post("/api/companion/portrait", { data: { name: "Nora", appearance: "Mujer pelirroja de ojos grises y pecas, sonrisa tranquila", age: 32 } })).json();
-    PID = await A.api.post("/api/companion", { data: { name: "Nora", appearance: "Mujer pelirroja de ojos grises y pecas, sonrisa tranquila", age: 32, portrait: pr.image, token: pr.token, voiceId: pr.voice?.id } }).then((r) => r.json()).then((d) => d.partnerId);
+    const pr = await (await A.api.post("/api/companion/portrait", { data: { name: "Nora", appearance: "Mujer pelirroja de ojos grises y pecas, sonrisa tranquila", age: 32, identity: "woman" } })).json();
+    PID = await A.api.post("/api/companion", { data: { name: "Nora", appearance: "Mujer pelirroja de ojos grises y pecas, sonrisa tranquila", age: 32, identity: "woman", portrait: pr.image, token: pr.token, voiceId: pr.voice?.id } }).then((r) => r.json()).then((d) => d.partnerId);
     const photo = async () => (await (await A.api.post("/api/chat/photo", { data: { partnerId: PID, request: "una foto en el jardín", fromChat: false, idempotencyKey: crypto.randomUUID() } })).json()).messages?.at(-1);
     const visible = await photo();
     const locked1 = await photo();
@@ -225,10 +225,10 @@ const customers = [];
     check("tras el webhook: Basic activo con 30 fotos al mes", w1.status === 200 && w2.status === 200 && s4.activePlan?.id === "basic" && s4.activePlan.photos === 30 && s4.subscription.status === "active", `${w1.body.detail} | ${w2.body.detail}`);
     // Varias parejas (0019) con el plan real de Stripe TEST: Basic permite 2 activas.
     const newPartner = async (name, appearance) => {
-      const prr = await A.api.post("/api/companion/portrait", { data: { name, appearance, age: 29 } });
+      const prr = await A.api.post("/api/companion/portrait", { data: { name, appearance, age: 29, identity: "woman" } });
       const pr = await prr.json();
       if (prr.status() !== 200) return { status: prr.status(), code: pr.code };
-      const r = await A.api.post("/api/companion", { data: { name, appearance, age: 29, portrait: pr.image, token: pr.token, voiceId: pr.voice?.id } });
+      const r = await A.api.post("/api/companion", { data: { name, appearance, age: 29, identity: "woman", portrait: pr.image, token: pr.token, voiceId: pr.voice?.id } });
       return { status: r.status(), id: (await r.json()).partnerId };
     };
     const partnersOf = async () => (await A.api.get("/api/partners")).json();

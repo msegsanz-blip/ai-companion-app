@@ -8,8 +8,10 @@ export type Character = {
   portraitUrl: string;
   /** Modo local: firma del servidor que prueba que el retrato lo generó Venice. */
   portraitToken?: string;
-  /** Voz asignada automáticamente (id del catálogo de src/lib/voice/catalog.ts). */
+  /** Voz de la pareja (id del catálogo de src/lib/voice/catalog.ts). */
   voiceId?: string;
+  /** Identidad elegida por el usuario (Mujer, Hombre, No binario). Sin indicar en parejas anteriores a 0024. */
+  identity?: "woman" | "man" | "nonbinary";
   createdAt: string;
 };
 

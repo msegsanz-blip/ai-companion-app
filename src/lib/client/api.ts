@@ -70,6 +70,8 @@ export type PartnerSummary = {
   appearance: string;
   age?: number;
   voiceId?: string;
+  /** Identidad elegida por el usuario; las parejas anteriores a la migración 0024 pueden no tenerla. */
+  identity?: "woman" | "man" | "nonbinary";
   portraitUrl: string;
   active: boolean;
   lastUsedAt: string;

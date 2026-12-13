@@ -1,6 +1,26 @@
 # Continuación
 
-**Última sesión:** 2026-12-13 (ver 5c) · Anterior: 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
+**Última sesión:** 2026-12-13 (ver 5d) · Anterior: 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
+
+## Sesión 5d (2026-12-13): «Identidad» de la pareja y selección de voz (solo local, sin push)
+- Migración `0024_partner_identity.sql` (+ `supabase/rollback/0024_rollback.sql`): columna `characters.identity`
+  (`woman | man | nonbinary`, nula = sin indicar) y `partner_create`/`partner_update` con `p_identity` (las firmas
+  anteriores siguen como envoltorios). Probada SOLO en PostgreSQL local; **NO aplicada al Supabase real**.
+- Catálogo (`src/lib/voice/catalog.ts`): 4 voces por identidad. Mujer y Hombre = los 8 perfiles de siempre (mismos ids y
+  voces de Gemini: las parejas conservan su voz). No binario (aprobado): Claro=Autonoe, Suave=Vindemiatrix,
+  Cercano=Achird, Sereno=Algieba. La identidad la elige siempre el usuario; el modelo solo elige el tono.
+- Crear: campo obligatorio «Identidad» (Mujer, Hombre, No binario), sin muestras ni selección de voz; la voz inicial
+  es una de las 4 de la identidad. Editar pareja: identidad editable y 4 tarjetas de voz (`VoicePicker`) con
+  «Escuchar», estados cargando/reproduciendo/en pausa/error, una sola muestra a la vez y guardado solo con
+  «Guardar cambios» (bloqueado si la voz no es del grupo; la API responde `voice_identity_mismatch`). Parejas antiguas:
+  identidad «sin indicar», chat intacto, pueden completarla.
+- Muestras: archivos estáticos `public/voices/<voz>.mp3` (misma frase, sin créditos ni llamadas). **Solo existe
+  `sulafat.mp3` (5,6 s)**: Venice respondió 402 (saldo insuficiente) al resto. Gasto real ≈ 0,013 $ de 0,20 $.
+  Faltan 7: recargar saldo y ejecutar `node scripts/generate-voice-samples.mjs --apply --max-usd 0.18`.
+  Mientras falten, sus tarjetas muestran «Muestra no disponible».
+- Pendiente para publicar: muestras restantes, aplicar 0024 al Supabase real (con autorización y antes del push: el
+  código nuevo lee `identity`), push/Preview autorizado y prueba en iPhone real (Safari) y Android. `6bfd7b8` sigue
+  sin subir.
 
 ## Sesión 5c (2026-12-13): corrección del vídeo publicada en la Preview (`f1c9091`)
 - Push autorizado de `586f805` y `f1c9091` → `dpl_98iH125wBPcaK2ThjbanryhdFnuX` READY, solo Preview (Producción sigue en

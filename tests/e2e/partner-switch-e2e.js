@@ -31,8 +31,8 @@ async function signup() {
   return { api, id };
 }
 async function create(api, name, appearance) {
-  const p = await (await api.post("/api/companion/portrait", { data: { name, appearance, age: 30 } })).json();
-  const r = await api.post("/api/companion", { data: { name, appearance, age: 30, portrait: p.image, token: p.token, voiceId: p.voice?.id } });
+  const p = await (await api.post("/api/companion/portrait", { data: { name, appearance, age: 30, identity: "woman" } })).json();
+  const r = await api.post("/api/companion", { data: { name, appearance, age: 30, identity: "woman", portrait: p.image, token: p.token, voiceId: p.voice?.id } });
   return (await r.json()).partnerId;
 }
 const say = (api, partnerId, content) => api.post("/api/chat", { data: { partnerId, message: { id: crypto.randomUUID(), content } } });

@@ -48,7 +48,7 @@ async function login(label) {
     ["POST", "/api/chat", { message: "hola" }], ["POST", "/api/chat/photo", { request: "una foto", confirmCredits: true }],
     ["POST", "/api/chat/video", { request: "sonríe", confirmCredits: true }], ["POST", "/api/chat/video/status", { job: "x" }],
     ["POST", "/api/media/unlock", { itemId: crypto.randomUUID() }], ["POST", "/api/companion", {}], ["DELETE", "/api/companion", {}],
-    ["POST", "/api/companion/portrait", { name: "Ana", appearance: "Mujer de pelo largo y castaño", age: 30 }],
+    ["POST", "/api/companion/portrait", { name: "Ana", appearance: "Mujer de pelo largo y castaño", age: 30, identity: "woman" }],
     ["POST", "/api/billing/checkout", { product: "pack_10" }], ["POST", "/api/billing/confirm", { sessionId: "cs_test" }],
     ["POST", "/api/billing/portal", {}], ["POST", "/api/billing/sync", {}], ["PUT", "/api/partners", { id: crypto.randomUUID() }],
     ["PATCH", `/api/partners/${crypto.randomUUID()}`, {}], ["DELETE", `/api/partners/${crypto.randomUUID()}`, {}],
@@ -85,7 +85,7 @@ async function login(label) {
   check("los bloqueos por origen quedan registrados (sin datos personales)", blockedLogs >= routes.length * variants.length && !fs.readFileSync(APPLOG, "utf8").includes("evil.example"), String(blockedLogs));
 
   // 3. Flujo legítimo completo con Origin del propio sitio (lo que envía el navegador): pareja, chat, foto, vídeo.
-  const character = { name: "Lucy", appearance: "Mujer morena de pelo ondulado y ojos verdes, complexión atlética", age: 30 };
+  const character = { name: "Lucy", appearance: "Mujer morena de pelo ondulado y ojos verdes, complexión atlética", age: 30, identity: "woman" };
   const gen = await (await A.api.post("/api/companion/portrait", { data: character })).json();
   const cj = await (await A.api.post("/api/companion", { data: { ...character, portrait: gen.image, token: gen.token, voiceId: gen.voice?.id } })).json();
   const PID = cj.partnerId;

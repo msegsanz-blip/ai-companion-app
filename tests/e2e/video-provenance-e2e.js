@@ -32,7 +32,7 @@ async function login(api, email) {
   await fetch(VEN + "/__reset");
 
   // Pareja con retrato generado y firmado por el servidor.
-  const character = { name: "Lucy", appearance: "Mujer morena de pelo ondulado y ojos verdes, complexión atlética", age: 30 };
+  const character = { name: "Lucy", appearance: "Mujer morena de pelo ondulado y ojos verdes, complexión atlética", age: 30, identity: "woman" };
   const gen = await (await api.post("/api/companion/portrait", { data: character })).json();
   const cj = await (await api.post("/api/companion", { data: { ...character, portrait: gen.image, token: gen.token, voiceId: gen.voice?.id } })).json();
   const partnerId = cj.partnerId;

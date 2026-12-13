@@ -34,7 +34,7 @@ async function measure(fn) {
     await api.post("/api/auth/verify", { data: { email, code: (await j(SB + "/__state")).codes[email], acceptTerms: true } });
     const uid = (await j(SB + "/__state")).users.find((u) => u.email === email).id;
     await fetch(`${SB}/__credits?user=${uid}&n=50`);
-    const character = { name: "Lucy", appearance: "Mujer morena de pelo ondulado y ojos verdes, complexión atlética", age: 30 };
+    const character = { name: "Lucy", appearance: "Mujer morena de pelo ondulado y ojos verdes, complexión atlética", age: 30, identity: "woman" };
     const gen = await (await api.post("/api/companion/portrait", { data: character })).json();
     let partnerId;
     rows.create.push(await measure(async () => {

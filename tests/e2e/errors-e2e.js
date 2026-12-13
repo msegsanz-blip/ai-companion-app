@@ -178,7 +178,7 @@ const raw = (path, opts = {}) => fetch(BASE + path, { redirect: "manual", ...opt
 
   // Retrato difuminado (crear): texto neutro.
   {
-    const r = await ctx.request.post(`${BASE}/api/companion/portrait`, { headers: ORIGIN, timeout: 60000, data: { name: "Marta", appearance: "Mujer de 30 años, pelo castaño y ojos verdes [[blur]]", age: 30 } });
+    const r = await ctx.request.post(`${BASE}/api/companion/portrait`, { headers: ORIGIN, timeout: 60000, data: { name: "Marta", appearance: "Mujer de 30 años, pelo castaño y ojos verdes [[blur]]", age: 30, identity: "woman" } });
     const j = await r.json();
     check("retrato difuminado: mensaje sin proveedor", r.status() === 422 && /filtros de contenido/.test(j.error) && !INTERNAL.test(j.error), j.error);
   }

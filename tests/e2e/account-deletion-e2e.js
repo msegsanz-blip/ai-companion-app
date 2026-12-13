@@ -98,8 +98,8 @@ const payRefs = new Set();
 
     // 2. Pareja, chat y foto (Venice simulado) → filas y archivos en Storage
     const appearance = "Mujer morena de pelo ondulado y ojos verdes, sonrisa cálida";
-    const pr = await (await A.post("/api/companion/portrait", { data: { name: "Lucy", appearance, age: 30 } })).json();
-    const save = await A.post("/api/companion", { data: { name: "Lucy", appearance, age: 30, portrait: pr.image, token: pr.token, voiceId: pr.voice?.id } });
+    const pr = await (await A.post("/api/companion/portrait", { data: { name: "Lucy", appearance, age: 30, identity: "woman" } })).json();
+    const save = await A.post("/api/companion", { data: { name: "Lucy", appearance, age: 30, identity: "woman", portrait: pr.image, token: pr.token, voiceId: pr.voice?.id } });
     PID = (await save.json()).partnerId;
     check("pareja creada", save.status() === 200, String(save.status()));
     const chat = await A.post("/api/chat", { data: { partnerId: PID, message: { id: crypto.randomUUID(), content: "Hola Lucy, ¿qué tal el día?" } } });

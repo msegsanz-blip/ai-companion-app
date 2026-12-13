@@ -17,6 +17,7 @@ Al resolver B-1, añade también en Vercel (Preview): `AUTH_GOOGLE_ENABLED=true`
 probado. Supabase → Authentication → URL Configuration: Site URL de la Preview y Redirect URL `<preview>/auth/callback`.
 
 | B-11 | Stripe en la Preview (clave configurada 2026-12-09; pendiente prueba manual) | `STRIPE_SECRET_KEY` (TEST) en Vercel → Preview, rama `claude/kascai-diseno`, tipo Sensitive (el formulario seguro de Claude Code guarda la clave en el proxy de red y no puede copiarse a Vercel). Webhook en la Preview: no creado (la Preview está protegida y no hay bypass autorizado); los pagos se confirman consultando a Stripe | Pagos en la Preview |
+| B-12 | Saldo de Venice agotado (402 al generar las muestras de voz, 2026-12-13) | Recargar el saldo de la cuenta de Venice | 7 de las 8 muestras de voz; cualquier llamada real a Venice |
 | B-10 | Prueba automática sobre la Preview desplegada | El sistema de permisos bloqueó crear un permiso temporal de Vercel para saltar la protección de la Preview. Alternativas: prueba manual del usuario o autorización expresa | Validación de la Preview desplegada |
 
 ## Pendientes de moderación y cobro (actualizado 2026-12-09)

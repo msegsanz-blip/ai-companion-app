@@ -29,7 +29,7 @@ const check = (label, ok, detail = "") => { ok ? pass++ : fail++; console.log(`$
     const code = (await sb("/__state")).codes[email];
     await p.request.post(BASE + "/api/auth/verify", { data: { email, code, acceptTerms: true } });
     const uid = (await sb("/__state")).users.find((u) => u.email === email).id;
-    const character = { name: "Lucy", appearance: "Mujer morena de pelo ondulado y ojos verdes, complexión atlética", age: 30 };
+    const character = { name: "Lucy", appearance: "Mujer morena de pelo ondulado y ojos verdes, complexión atlética", age: 30, identity: "woman" };
     const gen = await (await p.request.post(BASE + "/api/companion/portrait", { data: character })).json();
     const cj = await (await p.request.post(BASE + "/api/companion", { data: { ...character, portrait: gen.image, token: gen.token, voiceId: gen.voice?.id } })).json();
     await fetch(`${SB}/__credits?user=${uid}&n=30`);

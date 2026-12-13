@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { generateImage } from "@/lib/venice/client";
 import { assignVoice } from "@/lib/voice/assign";
+import { isIdentity } from "@/lib/voice/catalog";
 import { AgeCheckError, assertImageShowsAdult, logAgeCheck, moderateContent } from "@/lib/safety/ai-moderation";
 import { logSafety } from "@/lib/safety/log";
 import { getSession, isSupabaseConfigured, partnerLimitError, type Session } from "@/lib/server/store";
@@ -25,12 +26,15 @@ export const maxDuration = 120;
  * "Empezar a conversar" (POST /api/companion).
  */
 export async function POST(request: Request) {
-  const body = await readJson<{ name?: string; appearance?: string; age?: number }>(request);
+  const body = await readJson<{ name?: string; appearance?: string; age?: number; identity?: string }>(request);
   const name = body?.name?.trim() ?? "";
   const appearance = body?.appearance?.trim() ?? "";
   const age = body?.age;
   if (!name || name.length > 40) return badRequest("Escribe un nombre (máximo 40 caracteres).");
   if (!isValidCharacterAge(age)) return badRequest("Elige una edad entre 18 y 80 años.");
+  // La identidad la elige el usuario (obligatoria): decide el grupo de voces. Nunca se deduce del nombre ni de la imagen.
+  const identity = body?.identity;
+  if (!isIdentity(identity)) return badRequest("Elige la identidad de tu pareja: Mujer, Hombre o No binario.", 400, { code: "identity_required" });
   if (appearance.length < 10 || appearance.length > MAX_APPEARANCE_LENGTH) {
     return badRequest(`Describe la apariencia (entre 10 y ${MAX_APPEARANCE_LENGTH} caracteres).`);
   }
@@ -71,7 +75,7 @@ export async function POST(request: Request) {
     }
 
     // La voz se asigna a la vez que se genera el retrato (no añade espera).
-    const [image, assigned] = await Promise.all([generateImage({ prompt: portraitPrompt(name, appearance, age) }), assignVoice(name, appearance, age)]);
+    const [image, assigned] = await Promise.all([generateImage({ prompt: portraitPrompt(name, appearance, age) }), assignVoice(identity, appearance, age)]);
 
     // Si el proveedor ha difuminado el retrato (safe_mode), no se puede ver a la persona: se informa del
     // filtro de contenido (sin nombrar al proveedor, UX-015) y la imagen no se acepta. Nunca se pasa una imagen
@@ -88,7 +92,7 @@ export async function POST(request: Request) {
       image: toDataUrl(image.mime, image.base64),
       token: await signImage(bytes, portraitContext(name, appearance, age)),
       blurred: false,
-      voice: { id: assigned.voice.id, label: assigned.voice.label, gender: assigned.voice.gender, description: assigned.voice.description },
+      voice: { id: assigned.voice.id, label: assigned.voice.label, identity: assigned.voice.identity, description: assigned.voice.description },
     });
   } catch (e) {
     if (counted && session) await portraitRefund(session).catch(() => {});

@@ -69,11 +69,12 @@ type CharacterRow = {
   age: number | null;
   portrait_path: string;
   voice_id: string | null;
+  identity?: Character["identity"] | null;
   created_at: string;
   active?: boolean;
   last_used_at?: string;
 };
-const CHARACTER_COLUMNS = "id, name, appearance, age, portrait_path, voice_id, created_at, active, last_used_at";
+const CHARACTER_COLUMNS = "id, name, appearance, age, portrait_path, voice_id, identity, created_at, active, last_used_at";
 type MessageRow = {
   id: string;
   role: ChatMessage["role"];
@@ -95,6 +96,7 @@ const toCharacter = (r: CharacterRow): Character => ({
   age: r.age ?? undefined,
   portraitUrl: mediaUrl(r.portrait_path),
   voiceId: r.voice_id ?? undefined,
+  identity: r.identity ?? undefined,
   createdAt: r.created_at,
 });
 
@@ -231,7 +233,7 @@ const extFor = (mime: string) =>
 
 export async function createCharacter(
   session: Session,
-  input: { name: string; appearance: string; age: number; voiceId: string; portrait: { bytes: Uint8Array; mime: string } },
+  input: { name: string; appearance: string; age: number; voiceId: string; identity: NonNullable<Character["identity"]>; portrait: { bytes: Uint8Array; mime: string } },
 ): Promise<CompanionState> {
   // Comprobación previa (sin subir nada si no hay hueco). La definitiva es atómica en partner_create.
   const before = await rpcText(session, "partner_can_create", {});
@@ -254,6 +256,7 @@ export async function createCharacter(
       p_age: input.age,
       p_portrait_path: path,
       p_voice_id: input.voiceId,
+      p_identity: input.identity,
     });
   } catch (e) {
     await session.db.storage.from(MEDIA_BUCKET).remove([path]).catch(() => undefined);
@@ -262,6 +265,7 @@ export async function createCharacter(
   if (outcome !== "created") {
     // Otra petición simultánea ocupó el hueco: no queda ningún archivo huérfano.
     await session.db.storage.from(MEDIA_BUCKET).remove([path]).catch(() => undefined);
+    if (outcome === "invalid_identity") throw new StoreError("Elige la identidad de tu pareja.", 400);
     throw partnerLimitError(outcome);
   }
   // Procedencia del retrato (0021), en paralelo con la lectura de la pareja: sin espera añadida. El retrato llega
@@ -308,6 +312,7 @@ export type PartnerSummary = {
   appearance: string;
   age?: number;
   voiceId?: string;
+  identity?: Character["identity"];
   portraitUrl: string;
   active: boolean;
   lastUsedAt: string;
@@ -340,6 +345,7 @@ export async function listPartners(session: Session): Promise<PartnersState> {
     appearance: r.appearance,
     age: r.age ?? undefined,
     voiceId: r.voice_id ?? undefined,
+    identity: r.identity ?? undefined,
     portraitUrl: mediaUrl(r.portrait_path),
     active: r.active !== false,
     lastUsedAt: r.last_used_at ?? r.created_at,
@@ -367,12 +373,17 @@ export async function setActivePartners(session: Session, ids: string[]) {
   return rpcText(session, "partners_set_active", { p_ids: ids });
 }
 
-export async function updatePartner(session: Session, characterId: string, patch: { name?: string; appearance?: string; voiceId?: string }) {
+export async function updatePartner(
+  session: Session,
+  characterId: string,
+  patch: { name?: string; appearance?: string; voiceId?: string; identity?: Character["identity"] },
+) {
   return rpcText(session, "partner_update", {
     p_character: characterId,
     p_name: patch.name ?? null,
     p_appearance: patch.appearance ?? null,
     p_voice_id: patch.voiceId ?? null,
+    p_identity: patch.identity ?? null,
   });
 }
 

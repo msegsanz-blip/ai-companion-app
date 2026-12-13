@@ -29,8 +29,8 @@ let userId = null;
     userId = link.id ?? link.user?.id;
     await api.post("/api/auth/verify", { data: { email, code: link.email_otp ?? link.properties?.email_otp, acceptTerms: true } });
     const newPartner = async (name, appearance) => {
-      const pr = await (await api.post("/api/companion/portrait", { data: { name, appearance, age: 30 } })).json();
-      const r = await api.post("/api/companion", { data: { name, appearance, age: 30, portrait: pr.image, token: pr.token, voiceId: pr.voice?.id } });
+      const pr = await (await api.post("/api/companion/portrait", { data: { name, appearance, age: 30, identity: "woman" } })).json();
+      const r = await api.post("/api/companion", { data: { name, appearance, age: 30, identity: "woman", portrait: pr.image, token: pr.token, voiceId: pr.voice?.id } });
       return { status: r.status(), id: (await r.json()).partnerId };
     };
     const A = await newPartner("Lucy", "Mujer morena de pelo ondulado y ojos verdes, sonrisa cálida");

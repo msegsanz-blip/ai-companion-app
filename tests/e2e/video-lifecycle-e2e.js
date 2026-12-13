@@ -35,7 +35,7 @@ async function newUser(browser) {
   for (let i = 0; i < 20 && !uid; i++) {
     try { uid = await signup(ctx, `video${Date.now()}${Math.random().toString(36).slice(2, 6)}@example.com`); } catch { await wait(4000); }
   }
-  const data = { name: "Irene", appearance: "Mujer de unos 35 años, pelo rizado castaño, ojos marrones", age: 35 };
+  const data = { name: "Irene", appearance: "Mujer de unos 35 años, pelo rizado castaño, ojos marrones", age: 35, identity: "woman" };
   const pj = await (await ctx.request.post(`${BASE}/api/companion/portrait`, { headers: ORIGIN, data })).json();
   const cr = await (await ctx.request.post(`${BASE}/api/companion`, { headers: ORIGIN, data: { ...data, portrait: pj.image, token: pj.token, voiceId: pj.voice?.id } })).json();
   await fetch(`${SB}/__credits?user=${uid}&n=${START}`);

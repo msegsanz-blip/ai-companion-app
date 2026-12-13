@@ -83,13 +83,13 @@ const accessToken = async (api) => {
     check("el mismo código no se puede reutilizar", reused.status() === 400);
 
     // 2. Crear pareja (Venice simulado; Supabase real: Storage + tablas)
-    const portrait = await A.api.post("/api/companion/portrait", { data: { name: "Lucy", appearance: "Mujer morena de pelo ondulado y ojos verdes, sonrisa cálida", age: 30 } });
+    const portrait = await A.api.post("/api/companion/portrait", { data: { name: "Lucy", appearance: "Mujer morena de pelo ondulado y ojos verdes, sonrisa cálida", age: 30, identity: "woman" } });
     const pj = await portrait.json();
     check("retrato generado (Venice simulado) y contado en el límite real de la cuenta", portrait.status() === 200 && !!pj.token);
-    const save = await A.api.post("/api/companion", { data: { name: "Lucy", appearance: "Mujer morena de pelo ondulado y ojos verdes, sonrisa cálida", age: 30, portrait: pj.image, token: pj.token, voiceId: pj.voice?.id } });
+    const save = await A.api.post("/api/companion", { data: { name: "Lucy", appearance: "Mujer morena de pelo ondulado y ojos verdes, sonrisa cálida", age: 30, identity: "woman", portrait: pj.image, token: pj.token, voiceId: pj.voice?.id } });
     PID = (await save.json()).partnerId;
     check("pareja guardada en Supabase (tabla + retrato en Storage privado)", save.status() === 200 && !!PID, String(save.status()));
-    const again = await A.api.post("/api/companion/portrait", { data: { name: "Otra", appearance: "Mujer rubia de ojos azules y pelo corto", age: 31 } });
+    const again = await A.api.post("/api/companion/portrait", { data: { name: "Otra", appearance: "Mujer rubia de ojos azules y pelo corto", age: 31, identity: "woman" } });
     check("prueba gratuita: 1 pareja; la segunda se rechaza antes de generar el retrato (sin coste)", again.status() === 409 && (await again.json()).code === "plan_limit", String(again.status()));
     const cont = await A.api.get("/auth/continue", { maxRedirects: 0 });
     check("con pareja: el servidor lleva a /chat", cont.headers().location?.endsWith("/chat"));

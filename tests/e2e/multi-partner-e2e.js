@@ -43,13 +43,13 @@ async function setPlan(userId, plan, status = "active") {
   if (!r.ok) throw new Error(`setPlan ${plan}/${status}: ${r.status}`);
 }
 const portrait = async (api, name, appearance) => {
-  const r = await api.post("/api/companion/portrait", { data: { name, appearance, age: 30 } });
+  const r = await api.post("/api/companion/portrait", { data: { name, appearance, age: 30, identity: "woman" } });
   return { status: r.status(), body: await r.json().catch(() => ({})) };
 };
 async function create(api, name, appearance) {
   const p = await portrait(api, name, appearance);
   if (p.status !== 200) return { status: p.status, code: p.body.code };
-  const r = await api.post("/api/companion", { data: { name, appearance, age: 30, portrait: p.body.image, token: p.body.token, voiceId: p.body.voice?.id } });
+  const r = await api.post("/api/companion", { data: { name, appearance, age: 30, identity: "woman", portrait: p.body.image, token: p.body.token, voiceId: p.body.voice?.id } });
   const d = await r.json().catch(() => ({}));
   return { status: r.status(), id: d.partnerId, code: d.code };
 }
@@ -237,7 +237,7 @@ const cris = "Hombre de pelo castaño, barba corta y ojos marrones, sonrisa ampl
     await setPlan(D.id, "basic");
     const prepared = [];
     for (let i = 0; i < 4; i++) prepared.push({ name: `P${i}`, appearance: `Mujer de pelo castaño número ${i}, ojos verdes y sonrisa`, p: (await portrait(D.api, `P${i}`, `Mujer de pelo castaño número ${i}, ojos verdes y sonrisa`)).body });
-    const results = await Promise.all(prepared.map((x) => D.api.post("/api/companion", { data: { name: x.name, appearance: x.appearance, age: 30, portrait: x.p.image, token: x.p.token, voiceId: x.p.voice?.id } })));
+    const results = await Promise.all(prepared.map((x) => D.api.post("/api/companion", { data: { name: x.name, appearance: x.appearance, age: 30, identity: "woman", portrait: x.p.image, token: x.p.token, voiceId: x.p.voice?.id } })));
     const codes = results.map((r) => r.status());
     const held = await (await admin(`/rest/v1/characters?user_id=eq.${D.id}&select=id`)).json();
     const dFolders = await (await admin(`/storage/v1/object/list/media`, { method: "POST", body: JSON.stringify({ prefix: D.id, limit: 100 }) })).json();

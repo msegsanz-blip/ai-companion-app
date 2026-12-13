@@ -4,14 +4,14 @@ import { VeniceError, veniceModels, voiceLimits } from "@/lib/venice/config";
 import { assertWithinLimit, recordUsage } from "@/lib/server/usage";
 import { logSafety } from "@/lib/safety/log";
 import { voiceById, geminiVoice, type VoiceProfile } from "./catalog";
-import { heuristicVoice } from "./assign";
+import { legacyVoice } from "./assign";
 
 /**
  * Voz de la pareja: el perfil guardado al crearla. Las parejas creadas antes de existir la voz
  * reciben un perfil determinista a partir de su descripción, así que tampoco cambia entre sesiones.
  */
 export function partnerVoice(character: { voiceId?: string; appearance: string }): { profile: VoiceProfile; gemini: string } {
-  const profile = voiceById(character.voiceId) ?? heuristicVoice(character.appearance);
+  const profile = voiceById(character.voiceId) ?? legacyVoice(character.appearance);
   return { profile, gemini: geminiVoice(profile) };
 }
 

@@ -122,6 +122,8 @@ async function extended(req, res, url, p, raw, body, u, admin) {
     if (body.provenance) T.media_provenance.push({ id: crypto.randomUUID(), user_id: conv.user_id, character_id: body.character, source: "chat_photo", bucket: "media", path, sha256: crypto.createHash("sha256").update(Buffer.from(body.image, "base64")).digest("hex"), mime: "image/webp", validation: body.provenance, checking_until: null, message_id: id, media_item_id: null });
     return json(res, 200, { id, path });
   }
+  // Pareja anterior a 0024 (sin identidad) u otros ajustes directos de una pareja: { id, patch }.
+  if (p === "/__character-set") { const c = T.characters.find((x) => x.id === body.id); if (!c) return json(res, 404, {}); Object.assign(c, body.patch); return json(res, 200, c); }
   if (p === "/__provenance-set") { const r = T.media_provenance.find((x) => x.id === body.id || (body.source && x.character_id === body.character && x.source === body.source)); if (!r) return json(res, 404, {}); Object.assign(r, body.patch); return json(res, 200, r); }
   // Storage
   const st = p.match(/^\/storage\/v1\/object\/(sign\/|list\/)?([^/]+)\/?(.*)$/);
@@ -199,15 +201,26 @@ async function extended(req, res, url, p, raw, body, u, admin) {
     return json(res, 200, false);
   }
   // Parejas (0019, emulación mínima: plan de prueba con 1 activa; la lógica real está probada en PostgreSQL: tests/db)
-  const prpc = p.match(/^\/rest\/v1\/rpc\/(partners_state|partner_access|partner_can_create|partner_create)$/);
+  const prpc = p.match(/^\/rest\/v1\/rpc\/(partners_state|partner_access|partner_can_create|partner_create|partner_update)$/);
   if (prpc) {
     if (!admin) return json(res, 401, { message: "permission denied" });
     const mine = T.characters.filter((c) => c.user_id === body.p_user);
     if (prpc[1] === "partner_can_create") return json(res, 200, mine.length >= 1 ? "plan_limit" : "allowed");
+    // Identidad (0024): woman | man | nonbinary | null (código anterior / sin indicar).
+    const badIdentity = body.p_identity != null && !["woman", "man", "nonbinary"].includes(body.p_identity);
+    if (prpc[1] === "partner_update") {
+      if (badIdentity) return json(res, 200, "invalid_identity");
+      const c = mine.find((x) => x.id === body.p_character);
+      if (!c) return json(res, 200, "not_found");
+      for (const [k, v] of [["name", body.p_name], ["appearance", body.p_appearance], ["voice_id", body.p_voice_id], ["identity", body.p_identity]]) if (v != null) c[k] = v;
+      (S.partnerUpdates ??= []).push({ id: c.id, voice: body.p_voice_id ?? null, identity: body.p_identity ?? null });
+      return json(res, 200, "ok");
+    }
     if (prpc[1] === "partner_create") {
+      if (badIdentity) return json(res, 200, "invalid_identity");
       if (mine.length >= 1) return json(res, 200, "plan_limit");
       const now = new Date().toISOString();
-      T.characters.push({ id: body.p_id, user_id: body.p_user, name: body.p_name, appearance: body.p_appearance, age: body.p_age, portrait_path: body.p_portrait_path, voice_id: body.p_voice_id, active: true, last_used_at: now, created_at: now });
+      T.characters.push({ id: body.p_id, user_id: body.p_user, name: body.p_name, appearance: body.p_appearance, age: body.p_age, portrait_path: body.p_portrait_path, voice_id: body.p_voice_id, identity: body.p_identity ?? null, active: true, last_used_at: now, created_at: now });
       T.conversations.push({ id: crypto.randomUUID(), user_id: body.p_user, character_id: body.p_id, memory: [], created_at: now });
       S.partners.add(body.p_user);
       return json(res, 200, "created");

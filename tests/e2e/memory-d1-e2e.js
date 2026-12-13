@@ -26,7 +26,7 @@ async function account(label) {
   const code = (await sb("/__state")).codes[email];
   await api.post("/api/auth/verify", { data: { email, code, acceptTerms: true } });
   const uid = (await sb("/__state")).users.find((u) => u.email === email).id;
-  const character = { name: "Pati", appearance: "Mujer morena de pelo ondulado y ojos verdes", age: 30 };
+  const character = { name: "Pati", appearance: "Mujer morena de pelo ondulado y ojos verdes", age: 30, identity: "woman" };
   const gen = await (await api.post("/api/companion/portrait", { data: character })).json();
   const cj = await (await api.post("/api/companion", { data: { ...character, portrait: gen.image, token: gen.token, voiceId: gen.voice?.id } })).json();
   return { api, uid, pid: cj.partnerId };

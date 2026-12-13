@@ -30,7 +30,7 @@ const check = (label, ok, detail = "") => { ok ? pass++ : fail++; console.log(`$
   const uploadsBefore = (await sb("/__uploads")).length;
 
   // 1. Retrato generado (firmado por el servidor) y pareja creada: el retrato se sube con la clave de servicio.
-  const character = { name: "Lucy", appearance: "Mujer morena de pelo ondulado y ojos verdes, complexión atlética", age: 30 };
+  const character = { name: "Lucy", appearance: "Mujer morena de pelo ondulado y ojos verdes, complexión atlética", age: 30, identity: "woman" };
   const gen = await (await api.post("/api/companion/portrait", { data: character })).json();
   check("retrato generado y firmado", Boolean(gen.image && gen.token), gen.error ?? "");
   const created = await api.post("/api/companion", { data: { ...character, portrait: gen.image, token: gen.token, voiceId: gen.voice?.id } });

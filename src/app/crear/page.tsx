@@ -11,11 +11,12 @@ import { useConfirmSheet } from "@/components/kascai/sheet";
 import { api, ApiError, type CompanionResponse, errorText, type PartnersResponse, rememberPartner, supportCode } from "@/lib/client/api";
 import { localStore } from "@/lib/client/local-store";
 import { MAX_APPEARANCE_LENGTH, moderateText } from "@/lib/safety/moderation";
-import type { VoiceGender } from "@/lib/voice/catalog";
+import { IdentityPicker } from "@/components/kascai/identity-picker";
+import { identityLabel, type PartnerIdentity, voiceById, voiceFitsIdentity, voiceFor } from "@/lib/voice/catalog";
 
 const AGES = Array.from({ length: 80 - 18 + 1 }, (_, i) => 18 + i);
 
-type AssignedVoice = { id: string; label: string; gender: VoiceGender; description: string };
+type AssignedVoice = { id: string; label: string; identity: PartnerIdentity; description: string };
 type Portrait = { image: string; token: string; blurred: boolean; voice: AssignedVoice; for: string };
 type Existing = { name: string; portraitUrl: string };
 type NoSlot = { code: "plan_limit" | "account_limit"; planLimit: number; accountMax: number; count: number };
@@ -32,6 +33,7 @@ export default function CreatePartnerPage() {
   const { confirm: askConfirm, dialog } = useConfirmSheet();
   const [name, setName] = useState("");
   const [age, setAge] = useState("");
+  const [identity, setIdentity] = useState<PartnerIdentity | null>(null);
   const [appearance, setAppearance] = useState("");
   const [portrait, setPortrait] = useState<Portrait | null>(null);
   const [loading, setLoading] = useState(false);
@@ -80,10 +82,13 @@ export default function CreatePartnerPage() {
   }, []);
 
   const ageNumber = age ? Number(age) : null;
-  const canGenerate = name.trim().length > 0 && ageNumber !== null && appearance.trim().length >= 10 && !loading && !saving;
+  const canGenerate = name.trim().length > 0 && identity !== null && ageNumber !== null && appearance.trim().length >= 10 && !loading && !saving;
   const key = `${name.trim()}\n${appearance.trim()}\n${age}`;
   // La firma del retrato está ligada al nombre, la descripción y la edad con que se generó.
   const stale = portrait !== null && portrait.for !== key;
+  // La voz inicial se asigna entre las cuatro de la identidad elegida. Si la identidad cambia tras generar el retrato,
+  // se usa la voz equivalente (mismo tono) del nuevo grupo, sin regenerar el retrato.
+  const voice = portrait && identity && !voiceFitsIdentity(portrait.voice.id, identity) ? voiceFor(identity, voiceById(portrait.voice.id)?.tone) : portrait?.voice;
   const showForm = checked && !noSlot && (!existing || replacing);
 
   async function generate() {
@@ -92,7 +97,7 @@ export default function CreatePartnerPage() {
     if (!mod.allowed) return setError(mod.reason);
     setLoading(true);
     try {
-      const res = await api<Omit<Portrait, "for">>("/api/companion/portrait", { body: { name, appearance, age: ageNumber } });
+      const res = await api<Omit<Portrait, "for">>("/api/companion/portrait", { body: { name, appearance, age: ageNumber, identity } });
       setPortrait({ ...res, for: key });
     } catch (e) {
       if (e instanceof ApiError && (e.code === "plan_limit" || e.code === "account_limit")) await refreshSlots();
@@ -103,7 +108,7 @@ export default function CreatePartnerPage() {
   }
 
   async function confirm() {
-    if (!portrait || stale) return;
+    if (!portrait || stale || !identity || !voice) return;
     if (
       existing &&
       !(await askConfirm({
@@ -117,7 +122,7 @@ export default function CreatePartnerPage() {
     setError(null);
     setSaving(true);
     try {
-      const body = { name: name.trim(), age: ageNumber!, appearance: appearance.trim(), portrait: portrait.image, token: portrait.token, voiceId: portrait.voice.id };
+      const body = { name: name.trim(), age: ageNumber!, appearance: appearance.trim(), portrait: portrait.image, token: portrait.token, identity, voiceId: voice.id };
       const res = await api<CompanionResponse & { voiceId?: string }>("/api/companion", { body });
       if (res.mode === "local") {
         await localStore.saveCharacter({
@@ -127,7 +132,8 @@ export default function CreatePartnerPage() {
           age: body.age,
           portraitUrl: portrait.image,
           portraitToken: portrait.token,
-          voiceId: res.voiceId ?? portrait.voice.id,
+          voiceId: res.voiceId ?? voice.id,
+          identity,
           createdAt: new Date().toISOString(),
         });
       }
@@ -238,7 +244,7 @@ export default function CreatePartnerPage() {
                 ¿Cómo es?
               </h1>
               <p className="mt-3 max-w-[48ch] text-[17px] leading-relaxed text-ink-soft">
-                Dale un nombre y descríbela físicamente con tus palabras. Nosotros le damos cara y voz.
+                Dale un nombre, elige su identidad y describe su aspecto con tus palabras. Nosotros le damos cara y voz.
               </p>
 
               {replacing && existing && (
@@ -262,6 +268,8 @@ export default function CreatePartnerPage() {
                     className="h-12 w-full rounded-2xl border border-line bg-paper px-4 outline-none transition placeholder:text-ink-soft/60 focus:border-brand"
                   />
                 </label>
+
+                <IdentityPicker name="identity" value={identity} onChange={setIdentity} required />
 
                 <label className="block">
                   <span className="mb-2 block text-sm font-semibold">Edad</span>
@@ -364,9 +372,12 @@ export default function CreatePartnerPage() {
                     </span>
                     <div className="min-w-0 flex-1">
                       <p className="text-sm font-semibold">
-                        Su voz: {portrait.voice.label} · {portrait.voice.gender === "female" ? "femenina" : "masculina"}
+                        Su voz: {voice?.label}
                       </p>
-                      <p className="text-xs text-ink-soft">Asignada según su descripción. La oirás cuando te responda con una nota de voz; puedes cambiarla en «Mis parejas».</p>
+                      <p className="text-xs text-ink-soft">
+                        Una de las cuatro voces de «{identityLabel(identity)}». La oirás cuando te responda con una nota de voz; podrás escucharlas todas y
+                        cambiarla en «Mis parejas».
+                      </p>
                     </div>
                   </div>
 

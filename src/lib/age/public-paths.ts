@@ -19,7 +19,7 @@ export function isPublicPath(pathname: string): boolean {
  * conocida (sigue pasando por la puerta), de modo que una variante como «/ch%61t» o «/CHAT» no esquiva la protección.
  */
 const APP_EXACT = new Set(["/", "/acceder", "/bloqueado", "/chat", "/crear", "/cuenta", "/legal", "/parejas", "/planes", "/verificar-edad"]);
-const APP_PREFIXES = ["/api/", "/auth/", "/legal/", "/_next/", "/_vercel/", "/.well-known/"];
+const APP_PREFIXES = ["/api/", "/auth/", "/legal/", "/voices/", "/_next/", "/_vercel/", "/.well-known/"];
 
 export function isKnownAppPath(pathname: string): boolean {
   let p: string;

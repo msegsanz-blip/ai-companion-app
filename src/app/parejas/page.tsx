@@ -10,7 +10,9 @@ import { btn } from "@/components/kascai/ui";
 import { ErrorScreen } from "@/components/kascai/error-screen";
 import { api, ApiError, errorText, rememberPartner, uiError, type UiError, type PartnerSummary, type PartnersResponse } from "@/lib/client/api";
 import { MAX_APPEARANCE_LENGTH, moderateText } from "@/lib/safety/moderation";
-import { VOICES, voiceSummary } from "@/lib/voice/catalog";
+import { IdentityPicker } from "@/components/kascai/identity-picker";
+import { VoicePicker } from "@/components/kascai/voice-picker";
+import { identityLabel, type PartnerIdentity, voiceById, voiceFitsIdentity, voiceSummary } from "@/lib/voice/catalog";
 
 type Data = Omit<PartnersResponse, "mode">;
 
@@ -275,10 +277,17 @@ function EditPartner({ partner, onDone }: { partner: PartnerSummary; onDone: (d:
   const [name, setName] = useState(partner.name);
   const [appearance, setAppearance] = useState(partner.appearance);
   const [voiceId, setVoiceId] = useState(partner.voiceId ?? "");
+  const [identity, setIdentity] = useState<PartnerIdentity | null>(partner.identity ?? null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const savedVoice = voiceById(partner.voiceId);
+  // Cambiar la identidad no cambia la voz guardada: si la actual no es de su grupo, hay que elegir una antes de guardar.
+  const voiceChanged = voiceId !== (partner.voiceId ?? "");
+  const identityChanged = identity !== (partner.identity ?? null);
+  const needsVoice = identity !== null && (identityChanged || voiceChanged) && !voiceFitsIdentity(voiceId, identity);
 
   async function save() {
+    if (needsVoice) return setError("Elige una de las cuatro voces de esta identidad antes de guardar.");
     const mod = moderateText(`${name} ${appearance}`, { media: true });
     if (!mod.allowed) return setError(mod.reason);
     setBusy(true);
@@ -287,7 +296,8 @@ function EditPartner({ partner, onDone }: { partner: PartnerSummary; onDone: (d:
       const body: Record<string, string> = {};
       if (name.trim() !== partner.name) body.name = name.trim();
       if (appearance.trim() !== partner.appearance) body.appearance = appearance.trim();
-      if (voiceId && voiceId !== partner.voiceId) body.voiceId = voiceId;
+      if (identity && identityChanged) body.identity = identity;
+      if (voiceId && voiceChanged) body.voiceId = voiceId;
       onDone(await api<Data>(`/api/partners/${partner.id}`, { method: "PATCH", body }));
     } catch (e) {
       setError(errorText(e, "No se pudieron guardar los cambios."));
@@ -313,22 +323,32 @@ function EditPartner({ partner, onDone }: { partner: PartnerSummary; onDone: (d:
         />
         <span className="mt-1 block text-xs text-ink-soft">El retrato no cambia: se usa como referencia de su cara en fotos y vídeos.</span>
       </label>
-      <label className="block">
-        <span className="mb-1 block font-semibold">Voz</span>
-        <select value={voiceId} onChange={(e) => setVoiceId(e.target.value)} className="h-11 w-full rounded-xl border border-line bg-cream px-3 outline-none focus:border-brand">
-          {VOICES.map((v) => (
-            <option key={v.id} value={v.id}>
-              {voiceSummary(v)}
-            </option>
-          ))}
-        </select>
-      </label>
+      <IdentityPicker
+        name={`identity-${partner.id}`}
+        value={identity}
+        size="md"
+        onChange={setIdentity}
+        hint={partner.identity ? undefined : "Sin indicar. Elígela para ver sus voces; mientras tanto el chat funciona con normalidad."}
+      />
+      {identity ? (
+        <>
+          <VoicePicker key={identity} name={`voice-${partner.id}`} identity={identity} value={voiceId || null} onChange={setVoiceId} />
+          {needsVoice && (
+            <p className="rounded-xl border border-gold/50 bg-gold/10 px-3 py-2 text-xs text-ink" data-testid="voice-required">
+              {savedVoice ? `Su voz actual (${savedVoice.label}) no está entre las voces de «${identityLabel(identity)}».` : "Todavía no tiene una voz de este grupo."}{" "}
+              Elige una para guardar los cambios.
+            </p>
+          )}
+        </>
+      ) : (
+        savedVoice && <p className="text-xs text-ink-soft">Voz actual: {voiceSummary(savedVoice)}.</p>
+      )}
       {error && (
         <p role="alert" className="text-brand-deep">
           {error}
         </p>
       )}
-      <button type="button" disabled={busy || !name.trim() || appearance.trim().length < 10} onClick={() => void save()} className={`${btn.base} ${btn.primary} ${btn.size.md}`}>
+      <button type="button" disabled={busy || needsVoice || !name.trim() || appearance.trim().length < 10} onClick={() => void save()} className={`${btn.base} ${btn.primary} ${btn.size.md}`}>
         {busy ? "Guardando…" : "Guardar cambios"}
       </button>
     </div>

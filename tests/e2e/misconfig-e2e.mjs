@@ -23,8 +23,8 @@ for (const p of ["/crear", "/chat", "/parejas", "/planes", "/cuenta"]) {
   check(`página privada ${p}: 503 (nunca modo local)`, r.status === 503, String(r.status));
 }
 const calls = [
-  ["/api/companion/portrait", { name: "Ana", appearance: "Mujer de pelo largo y castaño", age: 30 }],
-  ["/api/chat", { message: { id: crypto.randomUUID(), content: "hola" }, character: { name: "Ana", appearance: "Mujer de pelo largo y castaño", age: 30 } }],
+  ["/api/companion/portrait", { name: "Ana", appearance: "Mujer de pelo largo y castaño", age: 30, identity: "woman" }],
+  ["/api/chat", { message: { id: crypto.randomUUID(), content: "hola" }, character: { name: "Ana", appearance: "Mujer de pelo largo y castaño", age: 30, identity: "woman" } }],
   ["/api/chat/photo", { request: "una foto" }], ["/api/chat/video", { request: "sonríe" }],
 ];
 for (const [p, body] of calls) {

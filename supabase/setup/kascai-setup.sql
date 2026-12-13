@@ -1,11 +1,11 @@
--- Kascai: configuración completa de la base de datos (21 migraciones: 0001-0021).
+-- Kascai: configuración completa de la base de datos (24 migraciones: 0001-0024).
 -- GENERADO por scripts/build-supabase-setup.mjs a partir de supabase/migrations/. No editar a mano.
 -- Una sola transacción: si algo falla, no se aplica nada. No borra datos.
 begin;
 create schema if not exists supabase_migrations;
 create table if not exists supabase_migrations.schema_migrations (version text primary key, statements text[], name text);
 do $guard$ begin
-  if exists (select 1 from supabase_migrations.schema_migrations where version in ('0001', '0002', '0003', '0004', '0005', '0006', '0007', '0008', '0009', '0010', '0011', '0012', '0013', '0014', '0015', '0016', '0017', '0018', '0019', '0020', '0021')) then
+  if exists (select 1 from supabase_migrations.schema_migrations where version in ('0001', '0002', '0003', '0004', '0005', '0006', '0007', '0008', '0009', '0010', '0011', '0012', '0013', '0014', '0015', '0016', '0017', '0018', '0019', '0020', '0021', '0022', '0023', '0024')) then
     raise exception 'Kascai: estas migraciones ya están aplicadas en este proyecto; no se vuelven a ejecutar.';
   end if;
 end $guard$;
@@ -1920,5 +1920,376 @@ end $$;
 revoke execute on function public.account_residue(uuid) from public, anon, authenticated;
 grant execute on function public.account_residue(uuid) to service_role;
 insert into supabase_migrations.schema_migrations (version, name) values ('0021', 'media_provenance');
+
+-- ===================================================================== 0022_voice_billing.sql
+-- 0022 · Bloque C: notas de voz con cuota y créditos, reservas de foto y audio que no quedan retenidas para siempre y
+-- contenido entregado que nunca queda sin cobrar.
+--
+-- Reglas comerciales (ya aprobadas; esta migración no cambia ningún precio ni límite):
+--   · Premium incluye plans.monthly_audio (30) notas de voz al mes. Basic y la prueba gratuita no incluyen ninguna.
+--   · Sin cuota (o agotada), la nota se paga con créditos: content_prices 'audio' (1) o 'audio_long' (2) a partir de
+--     app_settings 'audio.long_threshold_chars' (600 caracteres).
+--   · Los créditos solo se usan para voz si el usuario lo ha autorizado una vez (wallets.voice_auto_credits), y puede
+--     desactivarlo cuando quiera. Con la autorización no se pide confirmación por cada nota.
+--   · Si falla la generación o la entrega del audio, la reserva se libera: no se descuenta cuota ni créditos.
+--
+-- Cambios:
+--   1. wallets.voice_auto_credits (+ fecha) y billing_set_voice_auto (solo service_role).
+--   2. billing_reserve_voice: elige 'audio' o 'audio_long' por la longitud del texto que se va a decir, usa la
+--      autorización guardada como confirmación de créditos y deja anotado el mensaje que se va a entregar.
+--      Reutiliza billing_reserve (0015) sin cambiarla: misma prioridad cuota → créditos, mismo bloqueo por usuario y
+--      la misma clave de un solo uso.
+--   3. generation_holds.pending_message_id (sin clave foránea: el mensaje aún no existe al reservar) y
+--      billing_bind_message para las fotos.
+--   4. Caducidad también para las reservas de foto (10 min) y audio (5 min). Antes solo caducaban las de vídeo: si la
+--      función de Vercel se cortaba entre reservar y cobrar, los créditos o la cuota quedaban retenidos para siempre.
+--   5. billing_expire_holds: una reserva de foto o audio caducada cuyo mensaje SÍ se guardó (se entregó, pero el cobro
+--      falló) se cobra en lugar de liberarse. Las de vídeo no cambian (0016/0017).
+
+alter table public.wallets add column if not exists voice_auto_credits boolean not null default false;
+alter table public.wallets add column if not exists voice_auto_updated_at timestamptz;
+alter table public.generation_holds add column if not exists pending_message_id uuid;
+
+insert into public.app_settings (key, value, description) values
+  ('photo.hold_expiry_minutes', '10', 'Minutos tras los que se cierra una reserva de foto no confirmada (la generación dura como mucho 2 min).'),
+  ('audio.hold_expiry_minutes', '5', 'Minutos tras los que se cierra una reserva de nota de voz no confirmada (la petición dura como mucho 1 min).')
+on conflict (key) do nothing;
+
+-- Caducidad al crear la reserva: vídeo como en 0016; ahora también foto y audio.
+create or replace function public.generation_holds_set_expiry() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.expires_at is null then
+    if new.kind like 'video%' then
+      new.expires_at := new.created_at + make_interval(mins => coalesce(public.billing_setting_int('video.hold_expiry_minutes'), 75));
+    elsif new.kind = 'photo' then
+      new.expires_at := new.created_at + make_interval(mins => coalesce(public.billing_setting_int('photo.hold_expiry_minutes'), 10));
+    elsif new.kind like 'audio%' then
+      new.expires_at := new.created_at + make_interval(mins => coalesce(public.billing_setting_int('audio.hold_expiry_minutes'), 5));
+    end if;
+  end if;
+  return new;
+end $$;
+
+-- Reservas de foto abiertas antes de esta migración (no hay de audio): caducan como las nuevas. Si su foto llegó a
+-- guardarse, billing_expire_holds no puede saberlo (no tienen pending_message_id) y la libera, como hacía 0016 con vídeo.
+update public.generation_holds
+   set expires_at = created_at + make_interval(mins => coalesce(public.billing_setting_int('photo.hold_expiry_minutes'), 10))
+ where status = 'reserved' and kind = 'photo' and expires_at is null;
+
+-- Autorización (o retirada) del uso automático de créditos para notas de voz. Devuelve el valor guardado.
+create or replace function public.billing_set_voice_auto(p_user uuid, p_enabled boolean)
+returns boolean language plpgsql security definer set search_path = public as $$
+begin
+  if p_enabled is null then raise exception 'invalid_value'; end if;
+  perform public.billing_ensure_user(p_user);
+  update public.wallets
+     set voice_auto_credits = p_enabled,
+         voice_auto_updated_at = case when voice_auto_credits is distinct from p_enabled then now() else voice_auto_updated_at end
+   where user_id = p_user;
+  return p_enabled;
+end $$;
+
+-- Reserva de una nota de voz de la pareja.
+-- outcome (de billing_reserve): reserved | in_progress | completed | released | key_conflict | confirmation_required
+--   (tiene créditos pero no ha autorizado su uso para voz) | insufficient_credits | unavailable
+create or replace function public.billing_reserve_voice(p_user uuid, p_chars integer, p_idempotency_key text, p_message uuid default null)
+returns table (outcome text, hold_id uuid, source text, credits integer, kind text, auto_enabled boolean)
+language plpgsql security definer set search_path = public as $$
+declare
+  v_kind text;
+  v_auto boolean;
+  r record;
+begin
+  if p_chars is null or p_chars < 1 then raise exception 'invalid_length'; end if;
+  v_kind := case when p_chars >= coalesce(public.billing_setting_int('audio.long_threshold_chars'), 600) then 'audio_long' else 'audio' end;
+  perform public.billing_ensure_user(p_user);
+  -- Reservas caducadas del usuario (como reserve() en la app), en la misma llamada.
+  perform public.billing_expire_holds(p_user, 20);
+  select w.voice_auto_credits into v_auto from public.wallets w where w.user_id = p_user;
+  select * into r from public.billing_reserve(p_user, v_kind, p_idempotency_key, coalesce(v_auto, false));
+  if r.outcome = 'reserved' and p_message is not null then
+    update public.generation_holds set pending_message_id = p_message where id = r.hold_id;
+  end if;
+  return query select r.outcome, r.hold_id, r.source, r.credits, v_kind, coalesce(v_auto, false);
+end $$;
+
+-- Anota el mensaje que va a entregar una reserva de foto (antes de guardarlo). Solo reservas vigentes del usuario.
+create or replace function public.billing_bind_message(p_user uuid, p_hold uuid, p_message uuid)
+returns text language plpgsql security definer set search_path = public as $$
+declare h public.generation_holds;
+begin
+  select * into h from public.generation_holds where id = p_hold and user_id = p_user for update;
+  if not found then raise exception 'hold_not_found'; end if;
+  if h.status <> 'reserved' then return h.status; end if;
+  if h.kind like 'video%' then raise exception 'not_supported'; end if;
+  update public.generation_holds set pending_message_id = p_message where id = h.id;
+  return 'bound';
+end $$;
+
+/*
+ * Como 0016, con una diferencia para foto y audio: si la reserva caducada tiene un mensaje anotado y ese mensaje
+ * existe (de la pareja, en una conversación del mismo usuario), el contenido se entregó y lo que falló fue el cobro, así que se cobra (una sola vez) en lugar de liberarse.
+ * outcome por reserva: released | captured (cobrada ahora o ya cerrada) | active (aún vigente)
+ */
+create or replace function public.billing_expire_holds(p_user uuid default null, p_limit integer default 50)
+returns table (hold_id uuid, user_id uuid, outcome text)
+language plpgsql security definer set search_path = public as $$
+declare c record; h public.generation_holds;
+begin
+  for c in
+    select g.id, g.user_id from public.generation_holds g
+     where g.status = 'reserved' and g.expires_at is not null and g.expires_at <= now()
+       and (p_user is null or g.user_id = p_user)
+     order by g.expires_at
+     limit greatest(1, least(coalesce(p_limit, 50), 500))
+  loop
+    perform 1 from public.wallets w where w.user_id = c.user_id for update;
+    select * into h from public.generation_holds g where g.id = c.id for update;
+    if h.status <> 'reserved' then
+      hold_id := c.id; user_id := c.user_id; outcome := h.status; return next; continue;
+    end if;
+    if h.expires_at > now() then
+      hold_id := c.id; user_id := c.user_id; outcome := 'active'; return next; continue;
+    end if;
+    hold_id := c.id; user_id := c.user_id;
+    -- Evidencia de entrega: el mensaje anotado existe, es de la pareja y está en una conversación de ESTE usuario.
+    if h.kind not like 'video%' and h.pending_message_id is not null
+       and exists (select 1 from public.messages m join public.conversations cv on cv.id = m.conversation_id
+                    where m.id = h.pending_message_id and m.role = 'assistant' and cv.user_id = h.user_id) then
+      outcome := public.billing_capture(c.user_id, c.id, null, h.pending_message_id);
+    else
+      outcome := public.billing_release(c.user_id, c.id, 'expired');
+    end if;
+    return next;
+  end loop;
+end $$;
+
+do $$ declare f text; begin
+  foreach f in array array['billing_set_voice_auto(uuid,boolean)', 'billing_reserve_voice(uuid,integer,text,uuid)',
+                           'billing_bind_message(uuid,uuid,uuid)', 'billing_expire_holds(uuid,integer)',
+                           'generation_holds_set_expiry()'] loop
+    execute format('revoke execute on function public.%s from public, anon, authenticated', f);
+    execute format('grant execute on function public.%s to service_role', f);
+  end loop;
+end $$;
+insert into supabase_migrations.schema_migrations (version, name) values ('0022', 'voice_billing');
+
+-- ===================================================================== 0023_memory_d1.sql
+-- 0023 · Bloque D1: memoria conversacional fiable.
+--
+-- Problema (auditoría D, hallazgo D-1): la memoria se actualizaba cuando el número de mensajes del usuario en la ventana
+-- de historial (60 mensajes) era múltiplo de 4. Con la ventana llena ese número deja de cambiar y la memoria no vuelve a
+-- actualizarse nunca. Los fallos eran silenciosos y dos peticiones simultáneas podían pisarse la memoria.
+--
+-- Cambios (no destructivos; no tocan precios, límites, planes ni datos existentes):
+--   1. conversations: cursor de memoria (fecha del último mensaje ya incorporado), versión, fecha de actualización,
+--      fallos consecutivos, momento del siguiente reintento y una reserva temporal (lease) para que solo una petición
+--      actualice la memoria de una conversación a la vez.
+--   2. memory_claim: reserva la actualización (o dice por qué no: otra en curso, en espera tras un fallo, no existe).
+--   3. memory_save: guarda la memoria nueva SOLO si la reserva sigue siendo suya y la versión no ha cambiado (protege
+--      también las futuras correcciones del usuario, fase D2), valida el formato y nunca hace retroceder el cursor.
+--   4. memory_fail: anota el fallo y programa el reintento con espera creciente (1, 2, 4… minutos, máximo 60).
+--   5. memory_release: libera la reserva sin cambios (no había nada pendiente).
+-- Cada pareja tiene su propia conversación: la memoria es de la conversación (usuario + pareja) y todas las funciones
+-- exigen que la conversación sea del usuario indicado. Solo el servidor (service_role) puede ejecutarlas; el navegador
+-- sigue teniendo solo lectura (0009/0013).
+
+alter table public.conversations add column if not exists memory_version integer not null default 0;
+alter table public.conversations add column if not exists memory_cursor timestamptz;
+alter table public.conversations add column if not exists memory_updated_at timestamptz;
+alter table public.conversations add column if not exists memory_failures integer not null default 0;
+alter table public.conversations add column if not exists memory_retry_at timestamptz;
+alter table public.conversations add column if not exists memory_lease uuid;
+alter table public.conversations add column if not exists memory_lease_until timestamptz;
+
+-- Formato de la memoria (D1): lista de textos breves. El servidor limita a 25 de 200 caracteres; la base admite algo
+-- más de margen para la fase D2 sin aceptar contenidos desmesurados.
+create or replace function public.memory_is_valid(p_memory jsonb) returns boolean
+language sql immutable set search_path = public as $$
+  select jsonb_typeof(p_memory) = 'array'
+     and jsonb_array_length(p_memory) <= 50
+     and not exists (
+       select 1 from jsonb_array_elements(p_memory) e
+        where jsonb_typeof(e) <> 'string' or length(e #>> '{}') not between 1 and 300
+     )
+$$;
+
+create or replace function public.memory_claim(p_user uuid, p_conversation uuid, p_lease_seconds integer default 90)
+returns table (outcome text, lease uuid, memory jsonb, version integer, memory_cursor timestamptz, failures integer, retry_at timestamptz)
+language plpgsql security definer set search_path = public as $$
+declare c public.conversations;
+begin
+  select * into c from public.conversations v where v.id = p_conversation and v.user_id = p_user for update;
+  if not found then
+    return query select 'not_found'::text, null::uuid, null::jsonb, null::integer, null::timestamptz, null::integer, null::timestamptz;
+    return;
+  end if;
+  if c.memory_lease is not null and c.memory_lease_until > now() then
+    return query select 'busy'::text, null::uuid, c.memory, c.memory_version, c.memory_cursor, c.memory_failures, c.memory_retry_at;
+    return;
+  end if;
+  if c.memory_retry_at is not null and c.memory_retry_at > now() then
+    return query select 'backoff'::text, null::uuid, c.memory, c.memory_version, c.memory_cursor, c.memory_failures, c.memory_retry_at;
+    return;
+  end if;
+  update public.conversations v
+     set memory_lease = gen_random_uuid(),
+         memory_lease_until = now() + make_interval(secs => greatest(10, least(coalesce(p_lease_seconds, 90), 300)))
+   where v.id = c.id
+   returning v.memory_lease into c.memory_lease;
+  return query select 'claimed'::text, c.memory_lease, c.memory, c.memory_version, c.memory_cursor, c.memory_failures, c.memory_retry_at;
+end $$;
+
+create or replace function public.memory_save(
+  p_user uuid, p_conversation uuid, p_lease uuid, p_expected_version integer, p_memory jsonb, p_cursor timestamptz)
+returns text
+language plpgsql security definer set search_path = public as $$
+declare c public.conversations;
+begin
+  if p_memory is null or not public.memory_is_valid(p_memory) or p_cursor is null then return 'invalid'; end if;
+  select * into c from public.conversations v where v.id = p_conversation and v.user_id = p_user for update;
+  if not found then return 'not_found'; end if;
+  if p_lease is null or c.memory_lease is distinct from p_lease or c.memory_version <> p_expected_version then
+    return 'conflict';
+  end if;
+  update public.conversations v
+     set memory = p_memory,
+         memory_version = c.memory_version + 1,
+         memory_cursor = greatest(coalesce(c.memory_cursor, p_cursor), p_cursor),
+         memory_updated_at = now(),
+         memory_failures = 0,
+         memory_retry_at = null,
+         memory_lease = null,
+         memory_lease_until = null
+   where v.id = c.id;
+  return 'saved';
+end $$;
+
+create or replace function public.memory_fail(p_user uuid, p_conversation uuid, p_lease uuid)
+returns table (outcome text, failures integer, retry_at timestamptz)
+language plpgsql security definer set search_path = public as $$
+declare c public.conversations; n integer; r timestamptz;
+begin
+  select * into c from public.conversations v where v.id = p_conversation and v.user_id = p_user for update;
+  if not found then
+    return query select 'not_found'::text, null::integer, null::timestamptz;
+    return;
+  end if;
+  if p_lease is null or c.memory_lease is distinct from p_lease then
+    return query select 'conflict'::text, c.memory_failures, c.memory_retry_at;
+    return;
+  end if;
+  n := c.memory_failures + 1;
+  r := now() + make_interval(mins => least(60, power(2, least(n - 1, 10))::integer));
+  update public.conversations v
+     set memory_failures = n, memory_retry_at = r, memory_lease = null, memory_lease_until = null
+   where v.id = c.id;
+  return query select 'recorded'::text, n, r;
+end $$;
+
+create or replace function public.memory_release(p_user uuid, p_conversation uuid, p_lease uuid)
+returns boolean
+language plpgsql security definer set search_path = public as $$
+begin
+  update public.conversations v
+     set memory_lease = null, memory_lease_until = null
+   where v.id = p_conversation and v.user_id = p_user and v.memory_lease = p_lease;
+  return found;
+end $$;
+
+do $$
+declare f text;
+begin
+  foreach f in array array[
+    'memory_is_valid(jsonb)',
+    'memory_claim(uuid, uuid, integer)',
+    'memory_save(uuid, uuid, uuid, integer, jsonb, timestamptz)',
+    'memory_fail(uuid, uuid, uuid)',
+    'memory_release(uuid, uuid, uuid)'
+  ] loop
+    execute format('revoke execute on function public.%s from public, anon, authenticated', f);
+    execute format('grant execute on function public.%s to service_role', f);
+  end loop;
+end $$;
+insert into supabase_migrations.schema_migrations (version, name) values ('0023', 'memory_d1');
+
+-- ===================================================================== 0024_partner_identity.sql
+-- 0024 · Identidad de la pareja (Mujer, Hombre, No binario).
+--
+-- La identidad la elige SIEMPRE el usuario al crear la pareja o al editarla; nunca se deduce del nombre, la descripción
+-- ni el retrato. Con ella se muestran las cuatro voces que le corresponden.
+--
+-- Cambios (no destructivos; no tocan precios, planes, créditos ni datos existentes):
+--   1. characters.identity: 'woman' | 'man' | 'nonbinary', o null = sin indicar (todas las parejas anteriores). Las
+--      parejas existentes conservan su voz, retrato, conversación y demás datos; el usuario puede completar la
+--      identidad desde «Editar pareja» y el chat funciona igual mientras tanto.
+--   2. partner_create y partner_update con p_identity. Las firmas anteriores se mantienen y llaman a las nuevas con
+--      identidad null, para que el código ya desplegado siga funcionando hasta publicar el nuevo.
+-- Solo el servidor (service_role) puede ejecutar las funciones; el navegador sigue teniendo solo lectura.
+
+alter table public.characters add column if not exists identity text;
+do $$ begin
+  if not exists (select 1 from pg_constraint where conname = 'characters_identity_check') then
+    alter table public.characters add constraint characters_identity_check check (identity in ('woman', 'man', 'nonbinary'));
+  end if;
+end $$;
+
+-- Crea la pareja con su identidad (misma lógica atómica que 0019). outcome: created | account_limit | plan_limit | invalid_identity
+create or replace function public.partner_create(p_user uuid, p_id uuid, p_name text, p_appearance text, p_age integer,
+  p_portrait_path text, p_voice_id text, p_identity text)
+returns text language plpgsql security definer set search_path = public as $$
+declare verdict text;
+begin
+  if p_identity is not null and p_identity not in ('woman', 'man', 'nonbinary') then return 'invalid_identity'; end if;
+  perform public.billing_ensure_user(p_user);
+  verdict := public.partner_can_create(p_user); -- toma el cerrojo del usuario hasta el final de la transacción
+  if verdict <> 'allowed' then return verdict; end if;
+  insert into public.characters (id, user_id, name, appearance, age, portrait_path, voice_id, identity, active, last_used_at)
+  values (p_id, p_user, p_name, p_appearance, p_age, p_portrait_path, p_voice_id, p_identity, true, now());
+  insert into public.conversations (user_id, character_id) values (p_user, p_id);
+  -- Los retratos de la pareja nueva empiezan de cero.
+  update public.trial_state set portrait_generations = 0 where user_id = p_user;
+  return 'created';
+end $$;
+
+-- Firma anterior (código desplegado antes de 0024): crea la pareja sin identidad.
+create or replace function public.partner_create(p_user uuid, p_id uuid, p_name text, p_appearance text, p_age integer,
+  p_portrait_path text, p_voice_id text)
+returns text language sql security definer set search_path = public as $$
+  select public.partner_create(p_user, p_id, p_name, p_appearance, p_age, p_portrait_path, p_voice_id, null::text)
+$$;
+
+-- Datos editables (nombre, descripción, voz, identidad); null = sin cambios. outcome: ok | not_found | invalid_identity
+create or replace function public.partner_update(p_user uuid, p_character uuid, p_name text, p_appearance text,
+  p_voice_id text, p_identity text)
+returns text language plpgsql security definer set search_path = public as $$
+begin
+  if p_identity is not null and p_identity not in ('woman', 'man', 'nonbinary') then return 'invalid_identity'; end if;
+  update public.characters
+     set name = coalesce(p_name, name), appearance = coalesce(p_appearance, appearance),
+         voice_id = coalesce(p_voice_id, voice_id), identity = coalesce(p_identity, identity), updated_at = now()
+   where id = p_character and user_id = p_user;
+  return case when found then 'ok' else 'not_found' end;
+end $$;
+
+-- Firma anterior: no toca la identidad.
+create or replace function public.partner_update(p_user uuid, p_character uuid, p_name text, p_appearance text, p_voice_id text)
+returns text language sql security definer set search_path = public as $$
+  select public.partner_update(p_user, p_character, p_name, p_appearance, p_voice_id, null::text)
+$$;
+
+do $$ declare f text; begin
+  foreach f in array array[
+    'partner_create(uuid, uuid, text, text, integer, text, text, text)',
+    'partner_create(uuid, uuid, text, text, integer, text, text)',
+    'partner_update(uuid, uuid, text, text, text, text)',
+    'partner_update(uuid, uuid, text, text, text)'
+  ] loop
+    execute format('revoke execute on function public.%s from public, anon, authenticated', f);
+    execute format('grant execute on function public.%s to service_role', f);
+  end loop;
+end $$;
+insert into supabase_migrations.schema_migrations (version, name) values ('0024', 'partner_identity');
 
 commit;

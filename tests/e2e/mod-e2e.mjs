@@ -28,7 +28,7 @@ const check = (label, ok, detail = "") => { ok ? pass++ : fail++; console.log(`$
 console.log("\n== Visual reference age ==");
 for (const [age, visual] of [[18, 25], [19, 25], [22, 25], [23, 23], [30, 30]]) {
   await reset();
-  const p = await post("/api/companion/portrait", { name: "Lucy", appearance, age });
+  const p = await post("/api/companion/portrait", { name: "Lucy", appearance, age, identity: "woman" });
   const s = await state();
   const prompt = s.generates[0] ?? "";
   const cls = s.classifier[0] ?? "";
@@ -200,7 +200,7 @@ res = await post("/api/chat/video", { character: character(19), history: [], mem
 s = await state();
 check("classifier receives CHARACTER_NAME (video)", /CHARACTER_NAME[^\n]*: Lucy/.test(s.classifier.at(-1)));
 await reset();
-res = await post("/api/companion/portrait", { name: "Lucy", appearance, age: 18 });
+res = await post("/api/companion/portrait", { name: "Lucy", appearance, age: 18, identity: "woman" });
 s = await state();
 check("classifier receives CHARACTER_NAME (portrait)", /CHARACTER_NAME[^\n]*: Lucy/.test(s.classifier[0]));
 

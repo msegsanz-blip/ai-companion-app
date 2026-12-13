@@ -39,7 +39,7 @@ const accessToken = async (api) => {
     const token = await accessToken(api);
 
     // Retrato y pareja.
-    const character = { name: "Lucy", appearance: "Mujer morena de pelo ondulado y ojos verdes, sonrisa cálida", age: 30 };
+    const character = { name: "Lucy", appearance: "Mujer morena de pelo ondulado y ojos verdes, sonrisa cálida", age: 30, identity: "woman" };
     const gen = await (await api.post("/api/companion/portrait", { data: character })).json();
     const cj = await (await api.post("/api/companion", { data: { ...character, portrait: gen.image, token: gen.token, voiceId: gen.voice?.id } })).json();
     const PID = cj.partnerId;

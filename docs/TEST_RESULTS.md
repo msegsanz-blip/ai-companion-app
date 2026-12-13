@@ -1,5 +1,21 @@
 # Resultados de pruebas
 
+## 2026-12-13 · «Identidad» de la pareja y selección de voz (solo local, sin push)
+- PostgreSQL local: `npm run test:db` 463 PASS, 0 FAIL (incluye `partner-identity` 19 y `rollback-0024`: migración
+  sobre datos existentes, idempotencia, reversión a un esquema idéntico, datos conservados). NO aplicada al Supabase real.
+- `npm test` 374/374 (nuevas: `tests/unit/voice-identity.test.ts`, 6); `tsc`, `eslint src`, `npm run build`: OK.
+- `tests/e2e/identity-voice-e2e.js` (Supabase y Venice simulados, Chromium a 390 y 320 px): 55/55. Identidad obligatoria
+  y persistente; sin «Género»; voz inicial del grupo; 4 tarjetas por identidad; voz actual marcada; sin reproducción
+  automática; reproducir/pausar/reanudar; una sola muestra a la vez; error si falta el archivo; 0 llamadas a Venice al
+  escuchar; muestras tras la puerta de edad; guardar solo con «Guardar cambios» y bloqueo si la voz no es del grupo;
+  pareja antigua sin identidad: chat, voz y retrato intactos y puede completarla; sin desbordamiento a 320/390 px.
+- Regresión: errors 72, credits 50, locked-photo 17, voice-billing 40, chat-mobile 86, offer-conversion 55,
+  video-provenance 26, video-lifecycle 59, memory-d1 32, auth 23, age-gate 36, csp-report 8, http-security 23,
+  storage-writes 14: todo OK. `mod-e2e` falla igual que antes (mismas 11). No ejecutadas (necesitan el Supabase real):
+  multi-partner, partner-switch, account-deletion; se actualizaron para enviar `identity`.
+- Muestras: 1/8 generada (`sulafat.mp3`, 5,6 s); Venice 402 (saldo) en las demás. Gasto real ≈ 0,013 $.
+- No verificado: Safari real de iPhone y Android real (solo Chromium con emulación de tamaño y táctil).
+
 ## 2026-12-13 · Corrección del vídeo en la Preview (`f1c9091`, `dpl_98iH125wBPcaK2ThjbanryhdFnuX`)
 - Prueba de humo (sin Venice): 43/43; recuentos de datos reales idénticos antes y después.
 - Generación real (UNA, autorizada; presupuesto `/video/quote` 0,28 $; además las llamadas de texto/visión de la propia
