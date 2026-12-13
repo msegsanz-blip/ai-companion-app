@@ -1,5 +1,19 @@
 # Resultados de pruebas
 
+## 2026-12-13 · Las 8 muestras de voz (solo local, sin push)
+- Generación real autorizada (tope 0,18 $): 7 llamadas a Venice (Gemini TTS), 0 reintentos, 0 errores; coste estimado
+  0,0892 $. `sulafat.mp3` no se regeneró (MD5 idéntico).
+- Archivos: sulafat 5,62 s · vindemiatrix 5,30 · autonoe 6,10 · gacrux 5,18 · achird 5,38 · algieba 5,33 · puck 5,33 ·
+  charon 5,26; todos MP3 24 kHz mono 128 kbps, distintos entre sí y decodificados por completo con ffmpeg sin errores.
+- Asociación voz → archivo: cada archivo se pidió con el nombre de su voz y se guarda con ese nombre; la prueba unitaria
+  comprueba que cada uno de los 12 perfiles apunta al archivo de su voz de Gemini. Un análisis aproximado del tono
+  NO distingue con claridad voces graves femeninas (Gacrux) de masculinas cálidas (Achird): conviene escucharlas.
+- `npm test` 374/374 (la prueba de muestras exige ya los 8 archivos); `tests/e2e/identity-voice-e2e.js` 60/60: las 12
+  tarjetas reproducen su archivo (el audio avanza), ninguna en error, estado de error con un archivo bloqueado a
+  propósito, una sola muestra a la vez, 0 peticiones a `/api/` y 0 llamadas a Venice al escuchar. `tsc`, `eslint src`
+  y `npm run build`: OK. Sin cambios en `src/` ni `supabase/` respecto a `1dea3ae`.
+- No verificado: Safari real de iPhone y Android real (Chromium con tamaño móvil).
+
 ## 2026-12-13 · «Identidad» de la pareja y selección de voz (solo local, sin push)
 - PostgreSQL local: `npm run test:db` 463 PASS, 0 FAIL (incluye `partner-identity` 19 y `rollback-0024`: migración
   sobre datos existentes, idempotencia, reversión a un esquema idéntico, datos conservados). NO aplicada al Supabase real.
@@ -13,7 +27,7 @@
   video-provenance 26, video-lifecycle 59, memory-d1 32, auth 23, age-gate 36, csp-report 8, http-security 23,
   storage-writes 14: todo OK. `mod-e2e` falla igual que antes (mismas 11). No ejecutadas (necesitan el Supabase real):
   multi-partner, partner-switch, account-deletion; se actualizaron para enviar `identity`.
-- Muestras: 1/8 generada (`sulafat.mp3`, 5,6 s); Venice 402 (saldo) en las demás. Gasto real ≈ 0,013 $.
+- Muestras: 1/8 generada en esta sesión (`sulafat.mp3`, 5,6 s; ≈ 0,013 $); Venice 402 (saldo) en las demás (ver la entrada siguiente).
 - No verificado: Safari real de iPhone y Android real (solo Chromium con emulación de tamaño y táctil).
 
 ## 2026-12-13 · Corrección del vídeo en la Preview (`f1c9091`, `dpl_98iH125wBPcaK2ThjbanryhdFnuX`)

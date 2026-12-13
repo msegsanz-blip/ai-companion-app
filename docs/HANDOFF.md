@@ -1,6 +1,14 @@
 # Continuación
 
-**Última sesión:** 2026-12-13 (ver 5d) · Anterior: 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
+**Última sesión:** 2026-12-13 (ver 5e) · Anterior: 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
+
+## Sesión 5e (2026-12-13): las 8 muestras de voz generadas (solo local, sin push)
+- Tras la recarga de saldo, generadas las 7 pendientes con `generate-voice-samples.mjs --apply --max-usd 0.18`:
+  7 llamadas, 0 reintentos, 0 errores; `sulafat.mp3` reutilizada sin cambios (mismo MD5). Coste estimado de esta
+  ejecución 0,0892 $ (68 caracteres × 7 × 187,50 $/M); acumulado ≈ 0,102 $ de 0,20 $.
+- 8 MP3 en `public/voices/` (24 kHz, mono, 128 kbps), 5,18–6,10 s, misma frase, sin errores de decodificación.
+- Pendiente igual que en 5d: aplicar 0024 al Supabase real (antes del push), push/Preview autorizado y prueba en iPhone
+  (Safari) y Android reales. Commits sin subir: `6bfd7b8`, `1dea3ae` y el de esta sesión.
 
 ## Sesión 5d (2026-12-13): «Identidad» de la pareja y selección de voz (solo local, sin push)
 - Migración `0024_partner_identity.sql` (+ `supabase/rollback/0024_rollback.sql`): columna `characters.identity`
@@ -14,10 +22,8 @@
   «Escuchar», estados cargando/reproduciendo/en pausa/error, una sola muestra a la vez y guardado solo con
   «Guardar cambios» (bloqueado si la voz no es del grupo; la API responde `voice_identity_mismatch`). Parejas antiguas:
   identidad «sin indicar», chat intacto, pueden completarla.
-- Muestras: archivos estáticos `public/voices/<voz>.mp3` (misma frase, sin créditos ni llamadas). **Solo existe
-  `sulafat.mp3` (5,6 s)**: Venice respondió 402 (saldo insuficiente) al resto. Gasto real ≈ 0,013 $ de 0,20 $.
-  Faltan 7: recargar saldo y ejecutar `node scripts/generate-voice-samples.mjs --apply --max-usd 0.18`.
-  Mientras falten, sus tarjetas muestran «Muestra no disponible».
+- Muestras: archivos estáticos `public/voices/<voz>.mp3` (misma frase, sin créditos ni llamadas). En esta sesión solo
+  `sulafat.mp3` (Venice 402 por saldo; ≈ 0,013 $); las otras 7 se generaron en la sesión 5e.
 - Pendiente para publicar: muestras restantes, aplicar 0024 al Supabase real (con autorización y antes del push: el
   código nuevo lee `identity`), push/Preview autorizado y prueba en iPhone real (Safari) y Android. `6bfd7b8` sigue
   sin subir.

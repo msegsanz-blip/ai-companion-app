@@ -77,9 +77,13 @@ test("muestras: archivo estático por voz de Gemini, la misma frase neutra, bajo
   assert.ok(VOICES.every((v) => /^\/voices\/[a-z]+\.mp3$/.test(voiceSample(v))));
   assert.ok(VOICE_SAMPLE_TEXT.length > 40 && VOICE_SAMPLE_TEXT.length < 90);
   assert.ok(isKnownAppPath("/voices/sulafat.mp3"));
-  // La única muestra generada hasta ahora existe y es un MP3.
-  const f = "public/voices/sulafat.mp3";
-  assert.ok(existsSync(f));
-  const head = readFileSync(f).subarray(0, 3);
-  assert.ok(head.toString("latin1") === "ID3" || (head[0] === 0xff && (head[1] & 0xe0) === 0xe0));
+  // Las 8 muestras existen, son MP3 y cada perfil apunta a la de su voz de Gemini.
+  for (const v of VOICES) {
+    const f = `public${voiceSample(v)}`;
+    assert.ok(existsSync(f), f);
+    assert.equal(voiceSample(v), `/voices/${geminiVoice(v).toLowerCase()}.mp3`, v.id);
+    const head = readFileSync(f).subarray(0, 3);
+    assert.ok(head.toString("latin1") === "ID3" || (head[0] === 0xff && (head[1] & 0xe0) === 0xe0), f);
+    assert.ok(readFileSync(f).length > 40_000, `${f}: demasiado pequeño`);
+  }
 });

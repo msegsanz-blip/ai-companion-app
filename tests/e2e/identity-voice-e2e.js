@@ -136,6 +136,9 @@ async function account(browser, label, viewport) {
     // 4. Reproducción (Mujer · Cálida tiene muestra; el resto aún no): estados, pausa, una sola a la vez, sin Venice.
     await p.getByRole("radio", { name: "Mujer" }).check({ force: true });
     const venBefore = paidCalls(await get(VEN, "/__state"));
+    const listenReqs = [];
+    const onReq = (r) => listenReqs.push(r.url());
+    p.on("request", onReq);
     const btnFor = (id) => p.locator(`li[data-voice="${id}"] button`);
     await btnFor("f-calida").click();
     await p.waitForFunction(() => document.querySelector('li[data-voice="f-calida"] button')?.getAttribute("aria-label")?.startsWith("Pausar"), null, { timeout: 10000 });
@@ -149,14 +152,43 @@ async function account(browser, label, viewport) {
     await btnFor("f-calida").click();
     await p.waitForFunction(() => document.querySelector('li[data-voice="f-calida"] button')?.getAttribute("aria-label")?.startsWith("Pausar"), null, { timeout: 5000 }).catch(() => {});
     check("muestra: y reanudar", (await btnFor("f-calida").getAttribute("aria-label")) === "Pausar la muestra de la voz Cálida");
-    // Otra voz: detiene la anterior. Su muestra aún no existe → estado de error, sin romper la pantalla.
+    // Otra voz: detiene la anterior y suena.
     await btnFor("f-serena").click();
-    await p.waitForSelector('li[data-voice="f-serena"] >> text=Muestra no disponible', { timeout: 10000 }).catch(() => {});
+    await p.waitForFunction(() => document.querySelector('li[data-voice="f-serena"] button')?.getAttribute("aria-label")?.startsWith("Pausar"), null, { timeout: 10000 }).catch(() => {});
     check("muestra: empezar otra detiene la anterior", (await btnFor("f-calida").getAttribute("aria-label")) === "Escuchar la muestra de la voz Cálida");
-    check("muestra: si falta el archivo se muestra el estado de error", (await p.locator('li[data-voice="f-serena"]', { hasText: "Muestra no disponible" }).count()) === 1);
+    check("muestra: la segunda voz se reproduce", (await btnFor("f-serena").getAttribute("aria-label")) === "Pausar la muestra de la voz Serena");
+    // Las 12 tarjetas (3 identidades × 4) reproducen su muestra sin errores.
+    const played = [];
+    for (const idn of ["Hombre", "No binario", "Mujer"]) {
+      await p.getByRole("radio", { name: idn }).check({ force: true });
+      for (const id of await ids()) {
+        await btnFor(id).click();
+        const ok = await p
+          .waitForFunction((v) => document.querySelector(`li[data-voice="${v}"] button`)?.getAttribute("aria-label")?.startsWith("Pausar"), id, { timeout: 10000 })
+          .then(() => p.waitForFunction(() => [...window.__audio.els].some((e) => !e.paused && e.currentTime > 0.2), null, { timeout: 10000 }))
+          .then(() => true)
+          .catch(() => false);
+        played.push(`${id}:${ok ? "ok" : "NO"}`);
+      }
+    }
+    check("muestra: las 12 voces reproducen su archivo (avanza el audio)", played.length === 12 && played.every((x) => x.endsWith(":ok")), played.join(" "));
+    check("muestra: ninguna tarjeta en estado de error", (await p.locator("text=Muestra no disponible").count()) === 0);
+    const srcs = await p.evaluate(() => window.__audio.plays.map((s) => s.split("/").pop()));
+    check("muestra: cada perfil pide la muestra de su voz de Gemini", ["achird", "algieba", "puck", "charon", "autonoe", "vindemiatrix", "gacrux", "sulafat"].every((g) => srcs.includes(`${g}.mp3`)), [...new Set(srcs)].join(","));
+    // Estado de error: si el archivo no llega (simulado), se avisa sin romper la pantalla.
+    await p.route("**/voices/gacrux.mp3", (route) => route.fulfill({ status: 404, body: "" }));
+    await btnFor("f-calida").click(); // «Profunda» era la última en sonar: se empieza otra para que el clic la cargue de nuevo
+    await p.waitForTimeout(300);
+    await btnFor("f-profunda").click();
+    await p.waitForSelector('li[data-voice="f-profunda"] >> text=Muestra no disponible', { timeout: 10000 }).catch(() => {});
+    check("muestra: si falta el archivo se muestra el estado de error", (await p.locator('li[data-voice="f-profunda"]', { hasText: "Muestra no disponible" }).count()) === 1);
+    await p.unroute("**/voices/gacrux.mp3");
+    p.off("request", onReq);
+    const apiReqs = listenReqs.filter((u) => u.includes("/api/"));
+    check("muestra: escuchar no hace ninguna petición a la API de Kascai (ni créditos ni TTS)", apiReqs.length === 0 && listenReqs.some((u) => u.includes("/voices/")), `${listenReqs.length} peticiones, ${apiReqs.length} a /api/`);
     const pr = await probe();
     check("muestra: nunca suenan dos a la vez (un único elemento de audio)", pr.max <= 1, `max=${pr.max}`);
-    check("muestra: solo se piden archivos estáticos /voices/*.mp3", pr.plays.length >= 2 && pr.plays.every((s) => /\/voices\/[a-z]+\.mp3$/.test(s)), pr.plays.map((s) => s.replace(BASE, "")).join(","));
+    check("muestra: solo se piden archivos estáticos /voices/*.mp3", pr.plays.length >= 14 && pr.plays.every((s) => /\/voices\/[a-z]+\.mp3$/.test(s)), `${pr.plays.length} reproducciones`);
     check("muestra: escuchar no llama a Venice (0 llamadas de pago)", paidCalls(await get(VEN, "/__state")) === venBefore);
     const sample = await A.api.get(`${BASE}/voices/sulafat.mp3`);
     check("muestra: el archivo se sirve como audio/mpeg", sample.status() === 200 && /audio\/mpeg/.test(sample.headers()["content-type"] ?? ""), `${sample.status()} ${sample.headers()["content-type"]}`);
