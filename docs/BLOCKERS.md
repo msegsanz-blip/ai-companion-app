@@ -11,6 +11,7 @@
 | B-6 | Datos empresariales | Razón social, NIF, domicilio, contacto, DPO si aplica | LEG-1/2, facturación |
 | B-7 | ~~Verificación de edad certificada~~ **Decisión 2026-12-13: no se contrata proveedor para el lanzamiento.** Se mantiene la autodeclaración (+18, normas de contenido, bloqueo de menores), que NO es una verificación efectiva. Pendiente: valoración jurídica del riesgo (L-1 en `docs/PLAN_CORRECCION_UX_KASCAI.md`) | Asesoría legal | AGE-1, producción |
 | B-8 | Dominio comercial | Dominio y DNS | Producción, correo |
+| B-9 | Dirección real y operativa de soporte (decisión k). El código la lee de `NEXT_PUBLIC_SUPPORT_EMAIL` y no muestra nada mientras no exista; no se inventa | Buzón propio (idealmente en el dominio de B-8) | Producción, LAND-2 |
 
 Al resolver B-1, añade también en Vercel (Preview): `AUTH_GOOGLE_ENABLED=true` solo cuando Google esté configurado y
 probado. Supabase → Authentication → URL Configuration: Site URL de la Preview y Redirect URL `<preview>/auth/callback`.

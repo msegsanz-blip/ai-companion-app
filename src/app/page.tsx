@@ -3,7 +3,11 @@ import { KascaiLogo } from "@/components/kascai/brand";
 import { ChatPreview } from "@/components/kascai/chat-preview";
 import { Icon } from "@/components/kascai/icons";
 import { ButtonLink, Pill, SectionHeading } from "@/components/kascai/ui";
-import { CREDIT_PACKS, CREDIT_PRICES, FAQ, FEATURES, PLANS, STEPS } from "@/lib/kascai/content";
+import { PLAN_TAGLINE, PlanCard } from "@/components/kascai/plan-card";
+import { SupportLink } from "@/components/kascai/support";
+import { FEATURES, STEPS, faq } from "@/lib/kascai/content";
+import { COMMON_FEATURES, POPULAR_PLAN_ID, creditPricesLine, euros, planFeatures, trialFeatures } from "@/lib/kascai/offer";
+import { publicOffer } from "@/lib/server/offer";
 
 const NAV = [
   { href: "#como-funciona", label: "Cómo funciona" },
@@ -12,7 +16,9 @@ const NAV = [
   { href: "#faq", label: "FAQ" },
 ];
 
-export default function Landing() {
+export default async function Landing() {
+  // Planes, precios y créditos del catálogo de la base de datos (una sola fuente; en caché de servidor).
+  const offer = await publicOffer();
   return (
     <div className="min-h-dvh bg-cream text-ink">
       <header className="sticky top-0 z-30 border-b border-line/70 bg-cream/85 backdrop-blur-xl">
@@ -54,8 +60,8 @@ export default function Landing() {
                 Tu pareja virtual, <span className="text-brand">a tu manera</span>.
               </h1>
               <p className="mt-5 max-w-[46ch] text-[18px] leading-relaxed text-ink-soft text-pretty">
-                Descríbela en una frase, conoce su cara y su voz, y empieza a hablar. Texto, fotos, vídeos y notas de voz con
-                alguien que se acuerda de ti.
+                Descríbela en una frase, conoce su cara y empieza a hablar. Texto, fotos, vídeos y notas de voz con alguien
+                que se acuerda de ti.
               </p>
               <div className="mt-8 flex flex-wrap gap-3">
                 <ButtonLink href="/crear" variant="brand" size="lg">
@@ -109,60 +115,69 @@ export default function Landing() {
           </div>
         </section>
 
-        {/* Planes (visual, sin pasarela de pago) */}
+        {/* Planes: datos del catálogo (plans, credit_packs, content_prices, app_settings) */}
         <section id="planes" className="scroll-mt-24 border-y border-line/70 bg-cream-2/50 py-20 md:py-28">
           <div className="mx-auto max-w-6xl px-5">
-            <SectionHeading eyebrow="Planes" title="Empieza gratis y sube cuando quieras" intro="Precios provisionales: los pagos todavía no están disponibles." />
-            <div className="mt-14 grid gap-5 lg:grid-cols-3">
-              {PLANS.map((p) => (
-                <article
+            <SectionHeading
+              eyebrow="Planes"
+              title="Empieza gratis y sube cuando quieras"
+              intro="Sin tarjeta para empezar. Suscríbete cuando quieras y cancela desde «Planes» cuando lo necesites."
+            />
+            <p className="mx-auto mt-4 max-w-2xl text-center text-[15px] text-ink-soft">{COMMON_FEATURES}</p>
+            <div className="mt-12 grid items-stretch gap-6 lg:grid-cols-3">
+              <PlanCard
+                testId="plan-trial"
+                name="Prueba gratuita"
+                price={offer ? euros(0) : "Gratis"}
+                period="para empezar"
+                tagline={PLAN_TAGLINE.trial}
+                features={offer ? trialFeatures(offer.trial) : ["Tu primera pareja, con retrato y voz", "Mensajes de prueba para conoceros"]}
+                action={
+                  <ButtonLink href="/crear" variant="primary" className="w-full">
+                    Empezar gratis
+                  </ButtonLink>
+                }
+              />
+              {offer?.plans.map((p) => (
+                <PlanCard
                   key={p.id}
-                  className={`relative flex flex-col rounded-[1.75rem] border p-7 ${p.highlight ? "border-brand bg-paper shadow-lift" : "border-line bg-paper"}`}
-                >
-                  {p.highlight && (
-                    <span className="absolute -top-3 left-7 rounded-full bg-brand px-3 py-1 text-xs font-semibold text-paper">Más elegido</span>
-                  )}
-                  <h3 className="font-display text-xl font-bold">{p.name}</h3>
-                  <p className="mt-1 text-sm text-ink-soft">{p.tagline}</p>
-                  <p className="mt-6 flex items-baseline gap-2">
-                    <span className="font-display text-4xl font-extrabold tracking-tight">{p.price}</span>
-                    <span className="text-sm text-ink-soft">{p.period}</span>
-                  </p>
-                  <ul className="mt-6 flex-1 space-y-3 text-[15px]">
-                    {p.features.map((f) => (
-                      <li key={f.label} className={`flex gap-3 ${f.included ? "" : "text-ink-soft/70 line-through decoration-ink-soft/30"}`}>
-                        <Icon name={f.included ? "check" : "minus"} className={`mt-0.5 h-5 w-5 shrink-0 ${f.included ? "text-brand" : "text-ink-soft/60"}`} />
-                        {f.label}
-                      </li>
-                    ))}
-                  </ul>
-                  {p.id === "gratis" ? (
-                    <ButtonLink href="/crear" variant="primary" className="mt-8 w-full">
-                      Empezar gratis
+                  testId={`plan-${p.id}`}
+                  name={p.name}
+                  price={euros(p.price_cents, p.currency)}
+                  period="al mes"
+                  tagline={PLAN_TAGLINE[p.id]}
+                  features={planFeatures(p)}
+                  popular={p.id === POPULAR_PLAN_ID}
+                  action={
+                    <ButtonLink href="/planes" variant={p.id === POPULAR_PLAN_ID ? "brand" : "primary"} className="w-full">
+                      Elegir {p.name}
                     </ButtonLink>
-                  ) : (
-                    <button type="button" disabled className="mt-8 h-11 w-full rounded-full border border-line bg-cream-2 text-[15px] font-semibold text-ink-soft">
-                      Próximamente
-                    </button>
-                  )}
-                </article>
+                  }
+                />
               ))}
             </div>
-            <div className="mt-8 rounded-[1.75rem] border border-line bg-paper p-7">
-              <h3 className="font-display text-xl font-bold">Kascai Credits</h3>
-              <p className="mt-2 max-w-2xl text-[15px] text-ink-soft">
-                Con o sin suscripción, puedes comprar créditos para fotos, notas de voz y vídeos. No caducan, siempre ves el
-                coste antes de usarlos y, si una generación falla, no se descuentan.
+            {!offer && (
+              <p className="mt-6 text-center text-[15px] text-ink-soft">
+                Consulta los planes y sus precios en «Planes», dentro de tu cuenta.
               </p>
-              <div className="mt-5 flex flex-wrap gap-3 text-[15px]">
-                {CREDIT_PACKS.map((c) => (
-                  <span key={c.price} className="rounded-full border border-line bg-cream px-4 py-2">
-                    <strong>{c.price}</strong> · {c.credits} créditos
-                  </span>
-                ))}
+            )}
+            {offer && offer.packs.length > 0 && (
+              <div className="mt-8 rounded-[1.75rem] border border-line bg-paper p-6 sm:p-7" data-testid="credits-box">
+                <h3 className="font-display text-xl font-bold">Kascai Credits</h3>
+                <p className="mt-2 max-w-2xl text-[15px] text-ink-soft">
+                  Con o sin suscripción, para fotos, notas de voz y vídeos (no para enviar mensajes). No caducan, te pedimos
+                  confirmación antes de gastarlos y, si una generación falla, no se descuentan.
+                </p>
+                <div className="mt-5 flex flex-wrap gap-3 text-[15px]">
+                  {offer.packs.map((c) => (
+                    <span key={c.id} className="rounded-full border border-line bg-cream px-4 py-2">
+                      <strong>{euros(c.price_cents, c.currency)}</strong> · {c.credits} créditos
+                    </span>
+                  ))}
+                </div>
+                <p className="mt-4 text-sm text-ink-soft">{creditPricesLine(offer.prices)}</p>
               </div>
-              <p className="mt-4 text-sm text-ink-soft">{CREDIT_PRICES.map((c) => `${c.label}: ${c.credits} ${c.credits === 1 ? "crédito" : "créditos"}`).join(" · ")}</p>
-            </div>
+            )}
           </div>
         </section>
 
@@ -171,7 +186,7 @@ export default function Landing() {
           <div className="mx-auto max-w-3xl px-5">
             <SectionHeading eyebrow="Preguntas frecuentes" title="Lo que suele preguntarse" />
             <div className="mt-12 divide-y divide-line rounded-[1.75rem] border border-line bg-paper">
-              {FAQ.map((f) => (
+              {faq(offer).map((f) => (
                 <details key={f.q} className="group px-6 py-5 [&_summary::-webkit-details-marker]:hidden">
                   <summary className="flex cursor-pointer list-none items-center justify-between gap-4 font-semibold">
                     {f.q}
@@ -212,7 +227,10 @@ export default function Landing() {
             <Link href="/legal/contratacion" className="hover:text-ink">Contratación</Link>
           </nav>
         </div>
-        <p className="border-t border-line/70 py-5 text-center text-xs text-ink-soft">© 2026 Kascai</p>
+        <p className="border-t border-line/70 py-5 text-center text-xs text-ink-soft">
+          © 2026 Kascai
+          <SupportLink className="ml-1" prefix=" · Soporte: " />
+        </p>
       </footer>
     </div>
   );

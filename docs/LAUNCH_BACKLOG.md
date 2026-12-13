@@ -55,7 +55,7 @@ Una tarea solo es `done` si sus criterios de aceptación están comprobados por 
 | ID | Tarea | Criterios | Estado |
 | --- | --- | --- | --- |
 | LAND-1 | Planes de la landing alineados con el modelo (Prueba/Basic/Premium + créditos), sin afirmaciones de funciones no disponibles | Captura móvil | **done** |
-| LAND-2 | Acceso a registro e inicio de sesión, contacto/soporte, privacidad y seguridad en la landing | E2E | doing: enlace «Entrar»; faltan contacto/soporte |
+| LAND-2 | Acceso a registro e inicio de sesión, contacto/soporte, privacidad y seguridad en la landing | E2E | doing: enlace «Entrar»; enlace de soporte preparado (`NEXT_PUBLIC_SUPPORT_EMAIL`), falta la dirección real (B-9) |
 | LEG-1 | Borradores de textos legales con campos `[PENDIENTE]` | Revisión por `kascai-compliance` | todo |
 | LEG-2 | Páginas legales publicadas (hoy «en preparación») | E2E | todo (tras LEG-1) |
 | MKT-1 | SEO técnico: metadatos, Open Graph, `sitemap.xml`, `robots.txt` | Build + validación | todo |

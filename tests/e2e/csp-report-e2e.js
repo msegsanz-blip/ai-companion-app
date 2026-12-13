@@ -36,10 +36,14 @@ const check = (label, ok, detail = "") => { ok ? pass++ : fail++; console.log(`$
     await p.request.post(BASE + "/api/chat/photo", { data: { partnerId: cj.partnerId, request: "una foto en la cocina", fromChat: false, idempotencyKey: crypto.randomUUID(), confirmCredits: true } });
     const visited = [];
     for (const path of ["/", "/crear", "/chat", "/parejas", "/planes", "/cuenta", "/legal/terminos"]) {
-      const r = await p.goto(BASE + path, { waitUntil: "networkidle" });
+      // «load» + margen y no «networkidle»: desde la fase 2 la landing es ISR (cacheLife «hours») y Chromium deja abierta
+      // la revalidación en segundo plano de su precarga (/?_rsc), así que la red nunca queda «inactiva».
+      const r = await p.goto(BASE + path, { waitUntil: "load" });
+      await p.waitForTimeout(1200);
       visited.push(`${path}:${r?.status()}`);
     }
-    await p.goto(BASE + "/chat", { waitUntil: "networkidle" });
+    await p.goto(BASE + "/chat", { waitUntil: "load" });
+    await p.waitForTimeout(1500);
     const imgs = await p.$$eval("img", (list) => list.map((i) => ({ src: i.currentSrc, ok: i.complete && i.naturalWidth > 0 })));
     const storageImgs = imgs.filter((i) => i.src.startsWith(SB) || i.src.includes("/api/media/"));
     check(`${name}: páginas visitadas`, visited.every((v) => /:(200|304)$/.test(v)), visited.join(" "));

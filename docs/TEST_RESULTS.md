@@ -1,8 +1,31 @@
 # Resultados de pruebas
 
+## 2026-12-13 · Fase 2 UX: oferta coherente y conversión (solo entorno aislado)
+- Unitarias: 338/338 (nuevas en `offer.test.ts`: importes, prestaciones por plan desde el catálogo, reglas de la prueba,
+  textos de créditos y FAQ, «Popular», umbral del 80 % del contador, correo de soporte). `tsc`, `eslint`, `next build`: OK.
+- **Todo SIMULADO**: app real (`next build` + `next start`) con Supabase y Venice simulados. El catálogo del simulador
+  reproduce los valores de las migraciones (Basic 9,99 €, Premium 19,99 €, 50 mensajes de prueba…). Stripe no se ejercita:
+  los planes Basic/Premium se activan con el control del simulador (`/__plan`), como tras un pago confirmado.
+- `offer-conversion-e2e` **55/55**: landing y FAQ desde el catálogo, sin textos prohibidos, «Popular» solo en Basic,
+  prestaciones idénticas landing ↔ `/planes`; usuario gratuito (contador en `/planes`, contador del chat desde el 80 %
+  con datos del servidor, mensaje 50 → «prueba terminada», 402 `trial_limit` desde otra pestaña, conversación conservada
+  tras recargar); Basic (mismo hilo, el chat responde, `trial` nulo, «Tu plan»); Premium (cuotas de voz y vídeo);
+  diseño en 320×568, 375×667, 390×844, 430×932, 768×1024 y 1440×900 (sin desbordamiento, «Popular» dentro de su tarjeta
+  y sin tapar el título, tarjetas alineadas en escritorio, CTA ≥ 44 px, contador en una línea sobre el compositor).
+- Respaldo de la landing con el catálogo caído (compilada con el fallo `catalog` del simulador): 200, sin precios ni
+  prestaciones, texto genérico; `Cache-Control: s-maxage=60`. Al volver el catálogo se recupera sola (~66 s).
+- Regresión: auth 23/23, age-gate 36/36 (el «40/40» de la fase 1 estaba mal contado: el código de la fase 1 da 36/36
+  con la misma prueba), locked-photo 16/16, csp-report 8/8, voice-billing 40/40, http-security 23/23,
+  storage-writes 14/14, video-provenance 26/26.
+- `csp-report-e2e` cambia `networkidle` por `load` + espera: con la landing ISR (`cacheLife("hours")`), Chromium deja
+  abierta la revalidación en segundo plano de la precarga de «/», y la red nunca queda «inactiva». Comprobado que la
+  navegación real no se ve afectada (clic al logo → landing en ~60 ms) y que el código de la fase 1 no lo provocaba.
+- **No probado**: Safari en iPhone y Chrome en Android reales, Stripe Checkout de pruebas con el nuevo flujo, Preview,
+  Supabase real.
+
 ## 2026-12-13 · Fase 1 UX: edad, consentimiento y legales (solo entorno aislado)
 - Unitarias: 331/331 (nuevas en `age-gate.test.ts`: fecha por selectores, 29/2, límites de 18 años, formato estricto). `tsc`, `eslint`, `next build`: OK.
-- Simulado (app `next start` + Supabase y Venice simulados): **age-gate 40/40** (nuevo: validación, bloqueo persistente,
+- Simulado (app `next start` + Supabase y Venice simulados): **age-gate 40/40** (corrección 2026-12-13: son 36/36) (nuevo: validación, bloqueo persistente,
   API, legales, 7 resoluciones de 320×568 a 1440×900 y horizontal, axe sin violaciones en 390 y 1440), auth 23/23,
   locked-photo 16/16, csp-report 8/8.
 - `create-e2e.js` falla tras la puerta de edad porque es una prueba antigua del modo local (sin cuentas): no relacionado.

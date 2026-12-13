@@ -24,6 +24,7 @@ import { cleanTranscript, toSpokenText, voiceFailureNotice } from "@/lib/voice/t
 import { wantsSpokenReply } from "@/lib/voice/intent";
 import { DuplicateMessageError, insertMessages, listMessageAudio, messageAudioPath, replayMessage, saveMediaForCharacter, uploadMedia, type Session } from "@/lib/server/store";
 import { captureDelivered, chatMessage, chatRefund, release, reserveVoice, type VoiceReservation } from "@/lib/server/billing";
+import { trialStatus } from "@/lib/server/offer";
 import type { ChatMessage, ModerationResult } from "@/lib/types";
 
 export const maxDuration = 60;
@@ -47,6 +48,7 @@ export async function POST(request: Request) {
   const ref = crypto.randomUUID().slice(0, 8);
   const startedAt = Date.now();
   let chatCounted: Session | null = null;
+  let trialAfter: Promise<{ used: number; limit: number } | null> | null = null;
   // Reserva de la nota de voz (bloque C): se cobra al entregarla o se libera si no llega.
   let voiceHold: { session: Session; id: string } | null = null;
   let voiceNotice: VoiceNotice | null = null;
@@ -73,7 +75,13 @@ export async function POST(request: Request) {
       const usage = await chatMessage(ctx.session);
       if (usage?.outcome === "trial_limit") {
         return NextResponse.json(
-          { error: `Has usado los ${usage.max_allowed} mensajes de la prueba gratuita. Para seguir conversando, mira los planes.`, code: "payment_required", reason: "trial_limit", ref },
+          {
+            error: `Has usado los ${usage.max_allowed} mensajes de tu prueba gratuita. Tu conversación se guarda: elige un plan para seguir hablando.`,
+            code: "payment_required",
+            reason: "trial_limit",
+            trial: usage.max_allowed ? { used: usage.max_allowed, limit: usage.max_allowed } : null,
+            ref,
+          },
           { status: 402 },
         );
       }
@@ -81,6 +89,8 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "Has alcanzado el límite de uso razonable de hoy. Podrás seguir mañana.", code: "fair_use_limit", ref }, { status: 429 });
       }
       chatCounted = ctx.session;
+      // Contador de la prueba (fase 2 UX): se lee del servidor en paralelo con la respuesta y viaja con ella.
+      trialAfter = trialStatus(ctx.session).catch(() => null);
     }
 
     if (audio) {
@@ -373,7 +383,8 @@ export async function POST(request: Request) {
       });
     // Modo local: memoria y cursor nuevos para el navegador (si la nota de voz falló, no se guarda memoria de ese turno).
     const memoryOut = localMemory && !voiceFailed ? { memory: localMemory.memory, memoryCursor: localMemory.cursor } : {};
-    return NextResponse.json({ messages, ...memoryOut, ...(audioResult ? { audio: audioResult } : {}), ...(voiceNotice ? { voice: voiceNotice } : {}) });
+    const trial = trialAfter ? await trialAfter : undefined;
+    return NextResponse.json({ messages, ...memoryOut, ...(audioResult ? { audio: audioResult } : {}), ...(voiceNotice ? { voice: voiceNotice } : {}), ...(trial !== undefined ? { trial } : {}) });
   } catch (e) {
     // La respuesta no se generó: el mensaje no cuenta para la prueba ni para el uso diario, y la nota no se cobra.
     if (chatCounted) await chatRefund(chatCounted).catch(() => {});

@@ -42,7 +42,28 @@ const T = { characters: [], conversations: [], messages: [], media_items: [], me
 const FAIL = new Set(); // fallos simulados: provenance_insert | provenance_rpc | download
 const OBJ = new Map(); // "bucket/path" -> { bytes, mime }
 const B = new Map(); // usuario -> { visible, blurred, balance, reserved, holds: Map }
-const bill = (id) => { if (!B.has(id)) B.set(id, { visible: 0, blurred: 0, balance: 0, reserved: 0, holds: new Map(), audioPlan: 0, voiceAuto: false, chatLimit: false, chatCount: 0, chatRefunds: 0, voiceReserves: 0 }); return B.get(id); };
+const bill = (id) => { if (!B.has(id)) B.set(id, { visible: 0, blurred: 0, balance: 0, reserved: 0, holds: new Map(), audioPlan: 0, voiceAuto: false, chatLimit: false, chatCount: 0, chatRefunds: 0, voiceReserves: 0, plan: null }); return B.get(id); };
+// Catálogo comercial con los valores de las migraciones 0008/0019 (sin inventar precios): planes, packs, tarifas y ajustes.
+const CATALOG = {
+  plans: [
+    { id: "basic", name: "Basic", price_cents: 999, currency: "EUR", monthly_photos: 30, monthly_audio: 0, monthly_videos: 0, max_partners: 2, chat_daily_fair_use: null, active: true },
+    { id: "premium", name: "Premium", price_cents: 1999, currency: "EUR", monthly_photos: 60, monthly_audio: 30, monthly_videos: 5, max_partners: 3, chat_daily_fair_use: null, active: true },
+  ],
+  credit_packs: [
+    { id: "pack_10", price_cents: 1000, currency: "EUR", credits: 50, active: true, sort: 1 },
+    { id: "pack_20", price_cents: 2000, currency: "EUR", credits: 110, active: true, sort: 2 },
+    { id: "pack_50", price_cents: 5000, currency: "EUR", credits: 300, active: true, sort: 3 },
+  ],
+  content_prices: [
+    { kind: "photo", credits: 1, active: true }, { kind: "audio", credits: 1, active: true }, { kind: "audio_long", credits: 2, active: true },
+    { kind: "video_5s", credits: 5, active: true }, { kind: "video_10s", credits: 10, active: false }, { kind: "video_15s", credits: 15, active: false },
+  ],
+  app_settings: [
+    { key: "trial.visible_photos", value: 1 }, { key: "trial.blurred_photos", value: 3 }, { key: "trial.chat_messages", value: 50 },
+    { key: "partners.trial_max", value: 1 }, { key: "portrait.max_generations", value: 5 }, { key: "audio.long_threshold_chars", value: 600 },
+  ],
+};
+const TRIAL_CHAT = () => CATALOG.app_settings.find((x) => x.key === "trial.chat_messages").value;
 const ownerOf = (row) => row.user_id ?? T.conversations.find((c) => c.id === row.conversation_id)?.user_id;
 function filterRows(rows, url) {
   let out = rows;
@@ -54,7 +75,7 @@ function filterRows(rows, url) {
     else { const m = v.match(/^(gt|gte|lt|lte|neq)\.(.*)$/); if (m) { const cmp = (a) => (typeof a === "number" ? a - Number(m[2]) : String(a ?? "").localeCompare(m[2])); out = out.filter((r) => ({ gt: cmp(r[k]) > 0, gte: cmp(r[k]) >= 0, lt: cmp(r[k]) < 0, lte: cmp(r[k]) <= 0, neq: String(r[k]) !== m[2] })[m[1]]); } }
   }
   const order = url.searchParams.get("order");
-  if (order) { const [col, dir] = order.split("."); out = [...out].sort((a, b) => String(a[col] ?? "").localeCompare(String(b[col] ?? "")) * (dir === "desc" ? -1 : 1)); }
+  if (order) { const [col, dir] = order.split("."); out = [...out].sort((a, b) => (typeof a[col] === "number" && typeof b[col] === "number" ? a[col] - b[col] : String(a[col] ?? "").localeCompare(String(b[col] ?? ""))) * (dir === "desc" ? -1 : 1)); }
   const limit = Number(url.searchParams.get("limit"));
   return limit ? out.slice(0, limit) : out;
 }
@@ -78,6 +99,9 @@ async function extended(req, res, url, p, raw, body, u, admin) {
   if (p === "/__voice") { const b = bill(url.searchParams.get("user")); if (url.searchParams.has("plan")) b.audioPlan = Number(url.searchParams.get("plan")); if (url.searchParams.has("auto")) b.voiceAuto = url.searchParams.get("auto") === "1"; return json(res, 200, { ...b, holds: [...b.holds.values()] }); }
   // Reserva de voz huérfana (petición anterior cortada antes de guardar): la clave queda «en curso» hasta caducar.
   if (p === "/__hold") { const b = bill(url.searchParams.get("user")); const h = { id: crypto.randomUUID(), key: url.searchParams.get("key"), kind: "audio", source: "credits", credits: 1, status: "reserved" }; b.holds.set(h.key, h); return json(res, 200, h); }
+  // Fase 2 UX: plan activo del usuario (none | basic | premium), mensajes de prueba usados y catálogo caído.
+  if (p === "/__plan") { const b = bill(url.searchParams.get("user")); const id = url.searchParams.get("id"); b.plan = id === "none" ? null : id; return json(res, 200, { plan: b.plan }); }
+  if (p === "/__trial") { const b = bill(url.searchParams.get("user")); if (url.searchParams.has("chat")) b.chatCount = Number(url.searchParams.get("chat")); return json(res, 200, { chat: b.chatCount, limit: TRIAL_CHAT() }); }
   if (p === "/__chatlimit") { const b = bill(url.searchParams.get("user")); b.chatLimit = url.searchParams.get("on") === "1"; return json(res, 200, { chatLimit: b.chatLimit }); }
   if (p === "/__billing") { const b = bill(url.searchParams.get("user")); return json(res, 200, { ...b, holds: [...b.holds.values()] }); }
   if (p === "/__object") { const o = OBJ.get(url.searchParams.get("key")); return o ? json(res, 200, { sha: crypto.createHash("sha256").update(o.bytes).digest("hex"), size: o.bytes.length }) : json(res, 404, {}); }
@@ -252,12 +276,19 @@ async function extended(req, res, url, p, raw, body, u, admin) {
       return json(res, 200, [{ outcome: "reserved", hold_id: h.id, source: h.source, credits: h.credits, kind, auto_enabled: b.voiceAuto }]);
     }
     if (fn === "billing_set_voice_auto") { b.voiceAuto = body.p_enabled === true; return json(res, 200, b.voiceAuto); }
-    if (fn === "billing_chat_message") {
-      if (b.chatLimit) return json(res, 200, [{ outcome: "trial_limit", used_count: 50, max_allowed: 50 }]);
-      b.chatCount++;
-      return json(res, 200, [{ outcome: "allowed", used_count: b.chatCount, max_allowed: 50 }]);
+    if (fn === "billing_current_plan") {
+      const pl = CATALOG.plans.find((x) => x.id === b.plan);
+      return json(res, 200, pl ? [{ plan_id: pl.id, status: "active", period_start: new Date(Date.now() - 86400000).toISOString(), period_end: new Date(Date.now() + 29 * 86400000).toISOString(), monthly_photos: pl.monthly_photos, monthly_audio: pl.monthly_audio, monthly_videos: pl.monthly_videos }] : []);
     }
-    if (fn === "billing_chat_refund") { b.chatCount--; b.chatRefunds++; return json(res, 200, null); }
+    if (fn === "billing_chat_message") {
+      // Como 0010: con plan, uso razonable (sin límite mientras chat_daily_fair_use sea null); sin plan, prueba por cuenta.
+      if (b.plan) { b.planChat = (b.planChat ?? 0) + 1; return json(res, 200, [{ outcome: "allowed", used_count: b.planChat, max_allowed: null }]); }
+      const lim = TRIAL_CHAT();
+      if (b.chatLimit || b.chatCount >= lim) return json(res, 200, [{ outcome: "trial_limit", used_count: Math.max(b.chatCount, lim), max_allowed: lim }]);
+      b.chatCount++;
+      return json(res, 200, [{ outcome: "allowed", used_count: b.chatCount, max_allowed: lim }]);
+    }
+    if (fn === "billing_chat_refund") { if (b.plan) b.planChat--; else b.chatCount--; b.chatRefunds++; return json(res, 200, null); }
     // 0016: en el simulador no hay reservas de vídeo que caduquen (probado en PostgreSQL y con Supabase real).
     if (fn === "billing_expire_holds") return json(res, 200, []);
     const hold = [...b.holds.values()].find((h) => h.id === body.p_hold);
@@ -295,6 +326,21 @@ async function extended(req, res, url, p, raw, body, u, admin) {
     if (rows.some((r) => !/^[0-9a-f]{64}$/.test(r.sha256) || !r.path.startsWith(r.user_id + "/"))) return json(res, 400, { code: "23514", message: "check violation" });
     T.media_provenance.push(...rows.map((r) => ({ id: crypto.randomUUID(), checking_until: null, ...r })));
     return json(res, 201, []);
+  }
+  // Catálogo público y estado de la prueba / suscripción del usuario (lectura).
+  const cat = p.match(/^\/rest\/v1\/(plans|credit_packs|content_prices|app_settings)$/);
+  if (cat && req.method === "GET") { if (FAIL.has("catalog")) return json(res, 500, { code: "XX000", message: "db down" }); return json(res, 200, filterRows(CATALOG[cat[1]], url)); }
+  if (p === "/rest/v1/trial_state" && req.method === "GET") {
+    const rows = [...B.entries()].map(([user_id, b]) => ({ user_id, chat_messages_used: b.chatCount, visible_photos_used: b.visible, blurred_photos_used: b.blurred }));
+    return json(res, 200, filterRows(admin ? rows : rows.filter((r) => r.user_id === uid), url));
+  }
+  if (p === "/rest/v1/subscriptions" && req.method === "GET") {
+    const rows = [...B.entries()].filter(([, b]) => b.plan).map(([user_id, b]) => ({ user_id, plan_id: b.plan, status: "active", current_period_start: new Date(Date.now() - 86400000).toISOString(), current_period_end: new Date(Date.now() + 29 * 86400000).toISOString(), cancel_at_period_end: false }));
+    return json(res, 200, filterRows(admin ? rows : rows.filter((r) => r.user_id === uid), url));
+  }
+  if (p === "/rest/v1/wallets" && req.method === "GET") {
+    const rows = [...B.entries()].map(([user_id, b]) => ({ user_id, balance: b.balance, reserved: b.reserved, voice_auto_credits: b.voiceAuto }));
+    return json(res, 200, filterRows(admin ? rows : rows.filter((r) => r.user_id === uid), url));
   }
   const tm = p.match(/^\/rest\/v1\/(characters|conversations|messages|media_items)$/);
   if (tm) {

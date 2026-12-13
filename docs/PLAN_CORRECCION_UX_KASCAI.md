@@ -127,6 +127,12 @@ Base: `docs/AUDITORIA_UX_UI_FUNCIONAL_KASCAI.md` (46 hallazgos; commit local `95
 
 ## Fase 2 · Oferta coherente y conversión (P1)
 
+> **Estado (2026-12-13): implementada en local** (commit local, sin push ni despliegue), con las decisiones definitivas
+> (e) «Popular», (f) contador desde el 80 % en el chat y siempre en `/planes`, (g) catálogo único y (k) correo de
+> soporte configurable (`NEXT_PUBLIC_SUPPORT_EMAIL`; sin dirección hasta que exista una real). Diferencias con esta
+> propuesta: el panel de fin de prueba no añade la línea «lo que incluye Basic» (los planes se ven en `/planes`, a un
+> toque) y los mensajes sugeridos [M] quedan fuera de la fase. Pruebas: `docs/TEST_RESULTS.md`.
+
 **Incidencias**
 - [D] UX-004: la landing dice que no hay pagos.
 - [D] UX-005: «escúchala».

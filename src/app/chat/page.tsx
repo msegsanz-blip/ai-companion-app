@@ -14,6 +14,7 @@ import { MAX_MESSAGE_LENGTH, moderateText } from "@/lib/safety/moderation";
 import { voiceById, voiceSummary } from "@/lib/voice/catalog";
 import { wantsSpokenReply } from "@/lib/voice/intent";
 import type { Character, ChatMessage, StorageMode } from "@/lib/types";
+import { trialView, type TrialUsage } from "@/lib/kascai/offer";
 
 type Pending = null | "text" | "image" | "video" | "voice";
 /** Audio de la respuesta, decidido y generado en el servidor (una sola vez). */
@@ -29,7 +30,7 @@ const browserTimeZone = () => {
   }
 };
 
-type Sent = { messages: ChatMessage[]; memory?: string[]; memoryCursor?: string; media?: { kind: "image" | "video"; request: string }; audio?: SpokenAudio; voice?: VoiceOffer };
+type Sent = { messages: ChatMessage[]; memory?: string[]; memoryCursor?: string; media?: { kind: "image" | "video"; request: string }; audio?: SpokenAudio; voice?: VoiceOffer; trial?: TrialUsage | null };
 const VOICE_OFFER_DISMISSED = "kascai.voiceOfferDismissed";
 
 const POLL_MS = 6000;
@@ -78,6 +79,9 @@ export default function ChatPage() {
   const [autoplayId, setAutoplayId] = useState<string | null>(null);
   // Aviso comercial de la interfaz (sin presión): opciones cuando no quedan fotos ni créditos.
   const [paywall, setPaywall] = useState<string | null>(null);
+  // Prueba gratuita (fase 2 UX): mensajes usados y límite, siempre del servidor (carga, cada respuesta y el 402).
+  const [trial, setTrial] = useState<TrialUsage | null>(null);
+  const trialInfo = trialView(trial);
   const [voiceOffer, setVoiceOffer] = useState<VoiceOffer | null>(null);
   const [voiceOfferState, setVoiceOfferState] = useState<"idle" | "busy" | "done" | "error">("idle");
   const [unlocking, setUnlocking] = useState<string | null>(null);
@@ -111,6 +115,7 @@ export default function ChatPage() {
         if (seq !== loadSeq.current) return;
         setLoadError(null);
         if (res.features) setFeatures(res.features);
+        setTrial(res.trial ?? null);
         if (res.mode === "local") {
           const state = await localStore.load();
           if (!state) return router.replace("/crear");
@@ -331,6 +336,15 @@ export default function ChatPage() {
     }
   }
 
+  /** Fin de la prueba (402 trial_limit): en lugar de un aviso, el compositor pasa a «prueba terminada». */
+  function trialEnded(e: unknown): boolean {
+    if (!(e instanceof ApiError) || e.status !== 402 || e.data.reason !== "trial_limit") return false;
+    const t = e.data.trial as TrialUsage | null | undefined;
+    setTrial((prev) => (t && t.limit > 0 ? t : { used: prev?.limit ?? 1, limit: prev?.limit ?? 1 }));
+    setPaywall(null);
+    return true;
+  }
+
   async function sendMessage() {
     const text = input.trim();
     const image = attachment;
@@ -363,11 +377,14 @@ export default function ChatPage() {
       setMessages(base);
       setInput(text);
       setAttachment(image);
-      if (e instanceof ApiError && e.status === 402) setPaywall(e.message);
-      else flash(errorText(e, "No se pudo enviar el mensaje."));
+      if (!trialEnded(e)) {
+        if (e instanceof ApiError && e.status === 402) setPaywall(e.message);
+        else flash(errorText(e, "No se pudo enviar el mensaje."));
+      }
       setPending(null);
       return;
     }
+    if (res.trial !== undefined) setTrial(res.trial);
     // Si entretanto se cambió de pareja, la respuesta (ya guardada en su conversación) no se pinta en otra.
     if (partnerRef.current !== pid) return setPending(null);
     const list = await withReplyAudio([...base, ...res.messages], res.audio);
@@ -479,11 +496,14 @@ export default function ChatPage() {
     } catch (e) {
       setMessages(base);
       voiceNote.restore(note);
-      if (e instanceof ApiError && e.status === 402) setPaywall(e.message);
-      else flash(errorText(e, "No se pudo enviar la nota de voz."));
+      if (!trialEnded(e)) {
+        if (e instanceof ApiError && e.status === 402) setPaywall(e.message);
+        else flash(errorText(e, "No se pudo enviar la nota de voz."));
+      }
       setPending(null);
       return;
     }
+    if (res.trial !== undefined) setTrial(res.trial);
     if (partnerRef.current !== pid) return setPending(null);
     // La grabación se conserva: en Supabase la sirve el servidor; en modo local, IndexedDB.
     const saved = res.messages.map((m) => (m.id === optimistic.id && m.kind === "audio" ? { ...m, mediaUrl: m.mediaUrl ?? note.url } : m));
@@ -792,7 +812,28 @@ export default function ChatPage() {
             </p>
           )}
 
-          {voiceNote.state !== "idle" ? (
+          {trialInfo?.showInChat && !trialInfo.exhausted && (
+            <p data-testid="trial-counter" role="status" className="mb-2 flex items-center gap-2 px-1 text-[13px] text-ink-soft">
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-brand" aria-hidden />
+              <span className="flex-1">{trialInfo.text}</span>
+              <Link href="/planes" className="inline-flex min-h-8 items-center font-semibold text-brand-deep underline-offset-2 hover:underline">
+                Ver planes
+              </Link>
+            </p>
+          )}
+
+          {trialInfo?.exhausted && voiceNote.state === "idle" ? (
+            <div data-testid="trial-ended" className="rounded-3xl border border-brand/30 bg-brand-soft/60 p-4">
+              <p className="font-semibold text-ink">Has terminado tu prueba gratuita</p>
+              <p className="mt-1 text-sm leading-snug text-ink-soft">
+                Has usado los {trialInfo.limit} mensajes de prueba. {character.name} y vuestra conversación se guardan: elige un plan
+                para seguir hablando justo donde lo dejasteis.
+              </p>
+              <Link href="/planes" className={`${btn.base} ${btn.brand} ${btn.size.md} mt-3 w-full sm:w-auto`}>
+                Ver planes
+              </Link>
+            </div>
+          ) : voiceNote.state !== "idle" ? (
             <VoiceNotePanel rec={voiceNote} busy={busy} onSend={() => void sendVoiceNote()} />
           ) : (
           <>

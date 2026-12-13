@@ -81,6 +81,8 @@ export type CompanionResponse = {
   partners?: Omit<PartnersResponse, "mode">;
   partnerId?: string | null;
   blocked?: boolean;
+  /** Prueba gratuita sin plan: mensajes usados y límite (null con plan o sin límite). */
+  trial?: { used: number; limit: number } | null;
 };
 
 /** Última pareja abierta en este navegador (solo una preferencia: el servidor verifica siempre la pareja). */

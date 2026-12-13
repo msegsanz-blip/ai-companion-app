@@ -1,6 +1,16 @@
 # Continuación
 
-**Última sesión:** 2026-12-13 (ver 4v) · Anterior: 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
+**Última sesión:** 2026-12-13 (ver 4w) · Anterior: 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
+
+## Sesión 4w (2026-12-13): fase 2 UX, oferta coherente y conversión (solo local, sin push)
+- Catálogo único (`src/lib/kascai/offer.ts` + `src/lib/server/offer.ts`): landing, FAQ y `/planes` muestran los mismos
+  precios y prestaciones desde la base de datos. «Popular» en Basic. Sin «pagos no disponibles», «escúchala» ni
+  «memoria completa» de pago. Botón de voz retirado de `/crear`.
+- Prueba gratuita: contador en `/planes` y en el chat desde el 80 %; al agotarse, panel con CTA a planes (sin créditos)
+  y la conversación se conserva; tras activar un plan se sigue en el mismo hilo.
+- Correo de soporte configurable (`NEXT_PUBLIC_SUPPORT_EMAIL`), sin dirección real todavía (B-9).
+- Todo probado solo en simulado (`docs/TEST_RESULTS.md`). **Esperando aprobación para la fase 3.**
+- Pendiente detectado: tras iniciar sesión, `/acceder` ignora `next` (p. ej. `/planes`) y lleva a `/crear` o `/chat`.
 
 ## Sesión 4v (2026-12-13): auditoría UX/UI y fase 1 UX (solo local, sin push)
 - Auditoría integral: `docs/AUDITORIA_UX_UI_FUNCIONAL_KASCAI.md` (46 hallazgos) y capturas en `docs/auditoria-ux/`.
