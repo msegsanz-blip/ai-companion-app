@@ -1,5 +1,44 @@
 # Resultados de pruebas
 
+## 2026-12-13 · Fase 4 UX: créditos, fotos bloqueadas, vídeos y notas de voz (solo entorno aislado)
+- Unitarias: 350/350 (nuevas en `credits-ui.test.ts`: plural y concordancia, saldo antes/después o lo que falta con
+  0, 1 y 10 créditos, cuota del plan antes que créditos, botón de la foto bloqueada con precio, estado del servidor,
+  origen del vídeo, precio de las notas de voz). `tsc`, `eslint`, `npm run build`: OK.
+- **Todo SIMULADO** (Chromium con emulación móvil, app real con Supabase y Venice simulados; sin Stripe ni pagos). El
+  simulador de Supabase reproduce ahora las tarifas y el orden de `billing_reserve` (0015) y `billing_unlock` (0008):
+  vídeo de 5 s = 5 créditos, cuotas de fotos y vídeos del plan y prueba gratuita solo para fotos. Antes daba gratis el
+  primer vídeo como «foto de prueba», algo que la base real no hace: `video-provenance` y `storage-writes` se ajustan.
+- `credits-e2e` **50/50**:
+  - foto bloqueada con «Desbloquear · 1 crédito» antes de pulsar (botón de 44 px);
+  - saldo 0: diálogo con coste, «Tienes 0 créditos; te falta 1 crédito» y «Comprar créditos», sin cobro;
+  - saldo 10: contenido, vista previa, «Saldo: 10 → 9 créditos»; Cancelar, Escape y tocar fuera no cobran;
+  - error de red y error del servidor dentro del diálogo, sin desbloqueo ficticio ni cobro, con «Reintentar»;
+  - respuesta tardía (2 s): «Procesando…» deshabilitado, Escape no cierra y la burbuja dice «Desbloqueando…»;
+  - doble pulsación: una sola petición y un solo crédito, que envía el precio mostrado (`expectedCredits`);
+  - vídeo: explica origen, 5 s, espera, que nunca se usan fotos del usuario y el coste (9 → 4);
+  - vídeo con la última foto bloqueada: se avisa antes y se ofrece desbloquearla, sin llamar al servidor;
+  - vídeo con doble pulsación: una petición, sin segundo diálogo, y 5 créditos cobrados al entregarse;
+  - foto con créditos: cancelar no genera nada; con respuesta tardía hay una sola foto y un solo cobro;
+  - Premium usa la cuota del plan («te quedan 5 de 5», sin créditos) y, agotada, pasa a créditos (7 → 2);
+  - si el precio confirmado no coincide con el vigente, el servidor no cobra y vuelve a preguntar;
+  - Basic sin fotos ni créditos ve «Comprar créditos»; con saldo 1, 1 → 0;
+  - voz con 0 créditos: «Comprar créditos» sin «Activar»; con créditos, precio del catálogo y «Activar»; ya autorizada,
+    la nota se cobra sin ninguna confirmación;
+  - teclado **simulado** (visualViewport a 480 px): el diálogo cabe en lo visible, el foco sale del cuadro y el texto se
+    conserva;
+  - diálogos completos y botones ≥ 44 px en 320×568, 375×667, 390×844, 430×932, 768×1024, 1440×900, 568×320 y
+    844×390; ningún `window.confirm` y ningún error de JavaScript.
+- Regresión: locked-photo 17/17 (adaptada al diálogo propio), voice-billing 40/40, chat-mobile 86/86,
+  offer-conversion 55/55, video-provenance 26/26, memory-d1 32/32, auth 23/23, age-gate 36/36, csp-report 8/8,
+  http-security 23/23, storage-writes 14/14.
+- Defecto previo corregido: al confirmar créditos de una foto o vídeo, el estado «preparando…» desaparecía en el acto
+  (`return generateMedia` sin `await` dentro de `catch` ejecutaba el `finally`). Lo detectó `credits-e2e`.
+- **No ejecutado**: `partner-switch-e2e` y `multi-partner-e2e` (Supabase real, prohibido), `voice-e2e2`, `video-ui-test`
+  y `create-e2e` (modo local antiguo). Los diálogos propios de `/crear` y de «Eliminar pareja» (modo local) no tienen
+  prueba E2E en esta fase.
+- **No probado**: Supabase real (funciones SQL con el nuevo `expectedCredits`, que no cambia SQL), Stripe, compras reales,
+  dispositivos reales (Safari iPhone, Chrome Android), teclado real, VoiceOver/TalkBack.
+
 ## 2026-12-13 · Fase 3 UX: chat en móvil (solo entorno aislado)
 - Unitarias: 343/343 (nuevas en `chat-ui.test.ts`: cola de avisos, área visible con teclado, seguimiento del final,
   alto máximo del compositor). `tsc`, `eslint`, `next build`: OK.

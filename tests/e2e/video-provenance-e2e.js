@@ -57,6 +57,8 @@ async function login(api, email) {
   };
 
   // 1. Vídeo desde el retrato: sin comprobación de edad adicional, fotograma = retrato registrado.
+  // Como en la base de datos real (0015): un vídeo de 5 s cuesta 5 créditos; la prueba gratuita solo incluye fotos.
+  await sb(`/__credits?user=${uid}&n=5`);
   let v = await video("sonríe y saluda");
   let log = queuedLogs().at(-1);
   check("vídeo desde el retrato: en cola, 0 comprobaciones de edad añadidas", v.status === 200 && v.queued === 1 && v.ageChecks === 0, `${v.status} ${v.j.error ?? ""} checks=${v.ageChecks}`);
@@ -66,12 +68,13 @@ async function login(api, email) {
   check("vídeo entregado y cobrado una vez (reserva confirmada)", st.status === "completed" && (await billing()).holds.at(-1).status === "captured");
 
   // 2. Foto bloqueada (sin créditos) → no se anima hasta desbloquearla; sin cobro y sin sustituirla por otra.
+  await sb(`/__trial?user=${uid}&visible=1`); // la foto visible de la prueba ya usada: la siguiente, sin créditos, llega difuminada
   const locked = await photo("una foto en el sofá");
   const lockedMsg = locked.j.messages?.find((m) => m.role === "assistant" && m.kind === "image");
   prov = await sb("/__provenance");
   const lRow = prov.find((r) => r.media_item_id === lockedMsg?.mediaItemId);
   check("foto bloqueada: procedencia del original registrada (bucket protegido)", lockedMsg?.locked === true && lRow?.bucket === "locked" && lRow?.validation === "verified");
-  await sb(`/__credits?user=${uid}&n=30`);
+  await sb(`/__credits?user=${uid}&n=200`);
   v = await video("haz un vídeo de la última foto");
   check("foto aún bloqueada: no se anima ni se usa otra en su lugar (422), sin cobro", v.status === 422 && v.j.rule === "provenance_locked" && v.queued === 0 && holdsReleased(v.before, v.after), `${v.status} ${v.j.rule}`);
   const un = await api.post("/api/media/unlock", { data: { mediaItemId: lockedMsg.mediaItemId, confirm: true } });

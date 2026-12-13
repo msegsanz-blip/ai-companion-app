@@ -10,7 +10,7 @@ import { logModeration, moderationContext, resolveChatContext, type ChatContext,
 import { badRequest, photoContext, readJson, signImage, toDataUrl } from "@/lib/server/http";
 import { getMessage, insertMessages, saveLockedPhoto, saveMediaForCharacter } from "@/lib/server/store";
 import { recordProvenance } from "@/lib/server/provenance";
-import { bindMessage, captureDelivered, deliveredMessageId, paymentMessage, release, reserve, reusedKeyMessage, type Reservation } from "@/lib/server/billing";
+import { bindMessage, captureDelivered, deliveredMessageId, paymentMessage, release, reserve, reusedKeyMessage, type Reservation, availableCredits, creditsConfirmed } from "@/lib/server/billing";
 import { makeLockedPreview } from "@/lib/media/locked-preview";
 import { logMedia, mediaFailure, MediaStageError, PROVIDER_REJECTED } from "@/lib/server/media-failure";
 import type { ChatMessage, MediaStage } from "@/lib/types";
@@ -29,7 +29,7 @@ export const maxDuration = 120;
  * nunca se sustituye la escena pedida.
  */
 export async function POST(request: Request) {
-  const body = await readJson<LocalPayload & { request?: string; fromChat?: boolean; idempotencyKey?: string; confirmCredits?: boolean }>(request);
+  const body = await readJson<LocalPayload & { request?: string; fromChat?: boolean; idempotencyKey?: string; confirmCredits?: boolean; expectedCredits?: number }>(request);
   const detail = body?.request?.trim() ?? "";
   const fromChat = body?.fromChat === true;
   if (detail.length > MAX_MESSAGE_LENGTH) return badRequest("Petición demasiado larga.");
@@ -50,7 +50,7 @@ export async function POST(request: Request) {
     // opciones. Si la composición o la moderación paran la foto, la reserva se libera (catch). La clave idempotente evita cobrar dos veces un reintento.
     if (ctx.mode === "supabase" && ctx.session) {
       const key = typeof body?.idempotencyKey === "string" && /^[\w-]{8,80}$/.test(body.idempotencyKey) ? body.idempotencyKey : crypto.randomUUID();
-      const r = await reserve(ctx.session, "photo", key, body?.confirmCredits === true);
+      const r = await reserve(ctx.session, "photo", key, await creditsConfirmed(ctx.session, "photo", body?.confirmCredits, body?.expectedCredits));
       // Clave ya usada: nunca se genera otra vez con ella (ni gratis ni cobrando de nuevo).
       if (r.outcome === "completed" || r.outcome === "in_progress" || r.outcome === "released" || r.outcome === "key_conflict") {
         logMedia({ ref, kind: "image", outcome: "reused_key", reason: r.outcome });
@@ -68,7 +68,7 @@ export async function POST(request: Request) {
       if (r.outcome !== "reserved") {
         logMedia({ ref, kind: "image", outcome: "payment_required", reason: r.outcome, credits: r.credits });
         return NextResponse.json(
-          { error: paymentMessage(r), code: r.outcome === "confirmation_required" ? "confirm_credits" : "payment_required", reason: r.outcome, credits: r.credits, idempotencyKey: key, ref },
+          { error: paymentMessage(r), code: r.outcome === "confirmation_required" ? "confirm_credits" : "payment_required", reason: r.outcome, credits: r.credits, balance: await availableCredits(ctx.session), idempotencyKey: key, ref },
           { status: 402 },
         );
       }

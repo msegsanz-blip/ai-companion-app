@@ -1,6 +1,17 @@
 # Continuación
 
-**Última sesión:** 2026-12-13 (ver 4x) · Anterior: 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
+**Última sesión:** 2026-12-13 (ver 4y) · Anterior: 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
+
+## Sesión 4y (2026-12-13): fase 4 UX, créditos, fotos bloqueadas y vídeos (solo local, sin push)
+- Diálogo propio (`src/components/kascai/sheet.tsx`, `useConfirmSheet`): hoja inferior en móvil, centrado desde 640 px;
+  Escape, tocar fuera, foco atrapado y devuelto; una sola operación por confirmación. Sin `window.confirm` en la app.
+- Gasto de créditos: contenido, coste, saldo y saldo resultante (del servidor: las respuestas 402 incluyen `balance`);
+  sin saldo, «Comprar créditos». Precio en la foto bloqueada («Desbloquear · 1 crédito» o «incluida en tu plan»).
+- Vídeo: diálogo previo (`chat/video-sheet.tsx`) con origen, 5 s, espera y cuota/créditos; foto bloqueada avisada antes.
+- Servidor: `creditsConfirmed` (no cobra si el precio confirmado no es el vigente), `availableCredits`, plural (UX-013).
+- Defecto previo corregido: `return generateMedia` sin `await` en un `catch` quitaba «preparando…» antes de tiempo.
+- Simulador de Supabase: tarifas por tipo (vídeo 5 créditos), cuotas de plan para fotos y vídeos, `/__usage`.
+- **Esperando aprobación para la fase 5.**
 
 ## Sesión 4x (2026-12-13): fase 3 UX, chat en móvil (solo local, sin push)
 - Cabecera: nombre completo a 320 px; cambio de pareja tocando nombre o retrato (⌄); sin «en línea» ni punto verde;

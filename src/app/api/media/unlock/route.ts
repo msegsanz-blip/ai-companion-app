@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { assertPartnerActive, getSession, isSupabaseConfigured } from "@/lib/server/store";
-import { paymentMessage, unlock } from "@/lib/server/billing";
+import { availableCredits, creditsConfirmed, paymentMessage, unlock } from "@/lib/server/billing";
 import { badRequest, errorResponse, readJson } from "@/lib/server/http";
 
 /**
@@ -9,7 +9,7 @@ import { badRequest, errorResponse, readJson } from "@/lib/server/http";
  */
 export async function POST(request: Request) {
   if (!isSupabaseConfigured()) return badRequest("No disponible.", 404);
-  const body = await readJson<{ mediaItemId?: string; confirm?: boolean }>(request);
+  const body = await readJson<{ mediaItemId?: string; confirm?: boolean; expectedCredits?: number }>(request);
   const id = body?.mediaItemId ?? "";
   if (!/^[0-9a-f-]{36}$/i.test(id)) return badRequest("Foto no válida.");
   try {
@@ -18,14 +18,14 @@ export async function POST(request: Request) {
     const { data: item } = await session.supabase.from("media_items").select("character_id").eq("id", id).maybeSingle();
     if (!item) return badRequest("Foto no encontrada.", 404);
     if (item.character_id) await assertPartnerActive(session, item.character_id);
-    const r = await unlock(session, id, body?.confirm === true);
+    const r = await unlock(session, id, await creditsConfirmed(session, "photo", body?.confirm, body?.expectedCredits));
     console.info(JSON.stringify({ event: "billing", op: "unlock", outcome: r.outcome, credits: r.credits }));
     if (r.outcome === "unlocked" || r.outcome === "already_unlocked") {
       return NextResponse.json({ ok: true, url: `/api/media/item/${id}?v=${Date.now()}`, charged: r.outcome === "unlocked" ? r.credits : 0 });
     }
     if (r.outcome === "not_found") return badRequest("Foto no encontrada.", 404);
     return NextResponse.json(
-      { error: paymentMessage({ outcome: r.outcome as "confirmation_required", credits: r.credits }, "desbloquear esta foto"), code: r.outcome, credits: r.credits },
+      { error: paymentMessage({ outcome: r.outcome as "confirmation_required", credits: r.credits }, "desbloquear esta foto"), code: r.outcome, credits: r.credits, balance: await availableCredits(session) },
       { status: 402 },
     );
   } catch (e) {

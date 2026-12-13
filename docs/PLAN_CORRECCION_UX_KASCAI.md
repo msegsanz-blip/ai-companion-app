@@ -252,6 +252,13 @@ Base: `docs/AUDITORIA_UX_UI_FUNCIONAL_KASCAI.md` (46 hallazgos; commit local `95
 
 ## Fase 4 · Créditos y multimedia (P1–P2)
 
+> **Estado (2026-12-13): implementada en local** (commit local, sin push ni despliegue). Decisión (j): saldo solo en los
+> diálogos y en `/planes`. Diferencias con esta propuesta: el chip «Pedir vídeo» no cambia de texto; abre un diálogo
+> previo que explica origen, duración, espera y coste (o la cuota del plan) y, si la última foto sigue bloqueada, ofrece
+> desbloquearla sin llamar al servidor. El error de vídeo con «⚠️» y referencia (UX-014) queda para la fase 5; con la
+> fase 4 ya no se llega a él por una foto bloqueada. También se sustituyen los `window.confirm` de `/crear` y de
+> «Eliminar pareja» (modo local). Pruebas: `docs/TEST_RESULTS.md`.
+
 **Incidencias**
 - [R] UX-010: `window.confirm`.
 - [D] UX-012: foto bloqueada sin precio.

@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Session } from "@/lib/server/store";
+import { costQuestion, creditsText } from "@/lib/kascai/credits";
 import { StoreError } from "@/lib/server/store";
 
 /**
@@ -139,13 +140,36 @@ export async function unlock(session: Session, mediaId: string, confirmCredits: 
   return first(await rpc<{ outcome: string; credits: number }[]>(session, "billing_unlock", { p_media: mediaId, p_confirm_credits: confirmCredits })) ?? { outcome: "not_found", credits: 0 };
 }
 
+/**
+ * Saldo disponible (comprado menos reservado) para mostrarlo junto al coste antes de confirmar (fase 4 UX).
+ * Solo informativo: el cobro lo decide siempre la base de datos. Si no se puede leer, null (la interfaz lo omite).
+ */
+export async function availableCredits(session: Session): Promise<number | null> {
+  const { data, error } = await session.db.from("wallets").select("balance,reserved").eq("user_id", session.userId).maybeSingle();
+  if (error) return null;
+  return Math.max(0, (data?.balance ?? 0) - (data?.reserved ?? 0));
+}
+
+/**
+ * ¿Hay una confirmación válida para usar créditos? Además de `confirmCredits`, si el cliente indica el coste que
+ * mostró (`expectedCredits`), debe coincidir con la tarifa vigente: si la tarifa cambió, no se cobra y el servidor
+ * vuelve a pedir confirmación con el precio real. Sin `expectedCredits` (clientes anteriores) basta la confirmación.
+ */
+export async function creditsConfirmed(session: Session, kind: ContentKind, confirm: unknown, expected: unknown): Promise<boolean> {
+  if (confirm !== true) return false;
+  if (expected === undefined || expected === null) return true;
+  if (typeof expected !== "number" || !Number.isInteger(expected)) return false;
+  const { data, error } = await session.db.from("content_prices").select("credits").eq("kind", kind).maybeSingle();
+  return !error && data?.credits === expected;
+}
+
 /** Mensajes para el usuario cuando no se puede generar (sin presión: información y opciones). */
 export function paymentMessage(r: Pick<Reservation, "outcome" | "credits">, what = "esta foto") {
   switch (r.outcome) {
     case "confirmation_required":
-      return `${what[0].toUpperCase()}${what.slice(1)} cuesta ${r.credits} ${r.credits === 1 ? "crédito" : "créditos"}. ¿Quieres usarlos?`;
+      return costQuestion(what, r.credits);
     case "insufficient_credits":
-      return `No tienes créditos suficientes: ${what} cuesta ${r.credits} ${r.credits === 1 ? "crédito" : "créditos"}. Puedes comprar créditos o ver los planes.`;
+      return `No tienes créditos suficientes: ${what} cuesta ${creditsText(r.credits)}. Puedes comprar créditos o ver los planes.`;
     case "limit_reached":
       return "Has usado las fotos de la prueba gratuita. Para seguir, puedes comprar créditos o ver los planes.";
     default:

@@ -17,6 +17,9 @@ import type { Character, ChatMessage, StorageMode } from "@/lib/types";
 import { trialView, type TrialUsage } from "@/lib/kascai/offer";
 import { composerMaxHeight, noticeQueue } from "@/lib/kascai/chat-ui";
 import { InfoSheet, useChatScroll, useKeyboardViewport } from "@/components/kascai/chat/layout";
+import { useConfirmSheet } from "@/components/kascai/sheet";
+import { VideoSheet } from "@/components/kascai/chat/video-sheet";
+import { latestPartnerPhoto, quote, snapshotFromSummary, unlockLabel, voicePriceText, type BillingSnapshot } from "@/lib/kascai/credits";
 
 type Pending = null | "text" | "image" | "video" | "voice";
 /** Audio de la respuesta, decidido y generado en el servidor (una sola vez). */
@@ -86,6 +89,11 @@ export default function ChatPage() {
   const [voiceOffer, setVoiceOffer] = useState<VoiceOffer | null>(null);
   const [voiceOfferState, setVoiceOfferState] = useState<"idle" | "busy" | "done" | "error">("idle");
   const [unlocking, setUnlocking] = useState<string | null>(null);
+  // Fase 4 UX: diálogos propios (sin window.confirm) y estado de facturación del servidor (precios, saldo, cuota).
+  const { askCredits, confirm: askConfirm, dialog } = useConfirmSheet();
+  const [billing, setBilling] = useState<BillingSnapshot | null>(null);
+  const [billingLoading, setBillingLoading] = useState(false);
+  const [videoAsk, setVideoAsk] = useState<{ detail: string } | null>(null);
   // Varias parejas (con cuenta): lista para el selector y pareja bloqueada por el plan (sin acceso al chat).
   const [partners, setPartners] = useState<PartnerSummary[]>([]);
   const [canCreate, setCanCreate] = useState(false);
@@ -167,6 +175,29 @@ export default function ChatPage() {
     void load(fromUrl ?? lastPartner());
   }, [load]);
 
+  /** Precios, saldo y cuota del plan (solo con cuenta). Se consulta al abrir, al volver a la pestaña y tras cada gasto. */
+  const refreshBilling = useCallback(async () => {
+    setBillingLoading(true);
+    try {
+      const snap = snapshotFromSummary(await api<unknown>("/api/billing/summary"));
+      setBilling(snap);
+      return snap;
+    } catch {
+      return null; // sin estado: la interfaz no muestra precios y el servidor sigue pidiendo confirmación
+    } finally {
+      setBillingLoading(false);
+    }
+  }, []);
+  useEffect(() => {
+    if (mode !== "supabase") return;
+    // refreshBilling solo actualiza el estado tras la respuesta del servidor (asíncrono).
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void refreshBilling();
+    const onVisible = () => document.visibilityState === "visible" && void refreshBilling();
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [mode, refreshBilling]);
+
   // Modo local: persistir en IndexedDB cada cambio.
   useEffect(() => {
     if (mode === "local" && character) void localStore.saveMessages(messages);
@@ -232,9 +263,12 @@ export default function ChatPage() {
             continue;
           }
           const data = await res.json();
-          if (data.status === "completed" && data.message) replaceMessage(video.id, data.message);
-          else if (data.status === "failed") {
+          if (data.status === "completed" && data.message) {
+            replaceMessage(video.id, data.message);
+            if (mode === "supabase") void refreshBilling();
+          } else if (data.status === "failed") {
             replaceMessage(video.id, data.message ?? { ...video, status: "failed", job: undefined, content: data.error });
+            if (mode === "supabase") void refreshBilling();
           } else if (!res.ok) flash(data.error ?? "No se pudo consultar el vídeo.");
         } catch {
           /* se reintenta en la siguiente vuelta */
@@ -248,7 +282,7 @@ export default function ChatPage() {
       clearInterval(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- se reinicia solo cuando cambia el conjunto de vídeos pendientes
-  }, [pendingKey, mode, replaceMessage, flash]);
+  }, [pendingKey, mode, replaceMessage, flash, refreshBilling]);
 
   /**
    * Cambia de pareja sin recargar: el chat deja de mostrar la anterior en el acto (nada de lo escrito, adjuntado o
@@ -410,21 +444,27 @@ export default function ChatPage() {
   }
 
   /** Accesos rápidos «Pedir foto / vídeo» (el texto escrito se usa como detalle). */
-  async function requestMedia(kind: "image" | "video") {
+  async function requestMedia(kind: "image" | "video", confirmed?: { confirmCredits: boolean; expectedCredits?: number }) {
     if (busy || !character || attachment) return;
     const detail = input.trim();
     const mod = moderateText(detail, { media: true });
     if (!mod.allowed) return flash(mod.reason);
     clearNotice();
+    // Vídeo: antes de pedir nada se explica de qué imagen parte, cuánto dura y qué cuesta (fase 4 UX, UX-017).
+    if (kind === "video" && !confirmed) {
+      setVideoAsk({ detail });
+      if (mode === "supabase") void refreshBilling();
+      return;
+    }
     setInput("");
-    const ok = await generateMedia(kind, detail, { fromChat: false, list: messages });
+    const ok = await generateMedia(kind, detail, { fromChat: false, list: messages, ...confirmed });
     if (!ok) setInput(detail);
   }
 
   async function generateMedia(
     kind: "image" | "video",
     request: string,
-    opts: { fromChat: boolean; list: ChatMessage[]; idempotencyKey?: string; confirmCredits?: boolean },
+    opts: { fromChat: boolean; list: ChatMessage[]; idempotencyKey?: string; confirmCredits?: boolean; expectedCredits?: number },
   ): Promise<boolean> {
     setPending(kind);
     const pid = character!.id;
@@ -432,7 +472,14 @@ export default function ChatPage() {
     const idempotencyKey = opts.idempotencyKey ?? crypto.randomUUID();
     try {
       const res = await api<Sent>(kind === "image" ? "/api/chat/photo" : "/api/chat/video", {
-        body: { ...payload(true, opts.list, kind === "video"), request, fromChat: opts.fromChat, idempotencyKey, confirmCredits: opts.confirmCredits === true },
+        body: {
+          ...payload(true, opts.list, kind === "video"),
+          request,
+          fromChat: opts.fromChat,
+          idempotencyKey,
+          confirmCredits: opts.confirmCredits === true,
+          ...(opts.confirmCredits ? { expectedCredits: opts.expectedCredits } : {}),
+        },
       });
       if (partnerRef.current !== pid) return true;
       // Una petición ya entregada se recupera de la conversación (replay): sin duplicarla si ya se ve.
@@ -441,14 +488,32 @@ export default function ChatPage() {
         return [...m, ...res.messages.filter((x) => !seen.has(x.id))];
       });
       setPaywall(null);
+      if (mode === "supabase") void refreshBilling();
       return true;
     } catch (e) {
       const data = e instanceof ApiError ? e.data : {};
       // Sin derecho a generar: se informa del coste ANTES de consumir nada (interfaz de Kascai, no el personaje).
       if (e instanceof ApiError && e.status === 402) {
         setPending(null);
-        if (data.code === "confirm_credits" && window.confirm(e.message)) {
-          return generateMedia(kind, request, { ...opts, idempotencyKey: String(data.idempotencyKey ?? idempotencyKey), confirmCredits: true });
+        const price = Number(data.credits) || 0;
+        const balance = typeof data.balance === "number" ? data.balance : null;
+        // Con créditos (o sin bastantes): diálogo propio con el contenido, el coste y el saldo (antes window.confirm).
+        if (price > 0 && (data.code === "confirm_credits" || data.reason === "insufficient_credits")) {
+          const ok = await askCredits({
+            title: kind === "image" ? "Pedir una foto" : "Pedir un vídeo",
+            body:
+              kind === "image"
+                ? `${character!.name} te enviará una foto${request ? ` («${request.slice(0, 80)}»)` : ""}.`
+                : `${character!.name} te enviará un vídeo corto (unos 5 s). Tarda unos minutos; puedes seguir conversando.`,
+            price,
+            balance: data.code === "confirm_credits" ? balance : (balance ?? 0),
+            note: "Solo se cobra si se entrega: si no se puede generar, no se descuenta nada.",
+          });
+          if (ok && data.code === "confirm_credits") {
+            // «return await»: sin await, el finally de esta llamada quitaría «preparando…» antes de que llegue la foto.
+            return await generateMedia(kind, request, { ...opts, idempotencyKey: String(data.idempotencyKey ?? idempotencyKey), confirmCredits: true, expectedCredits: price });
+          }
+          return false;
         }
         if (data.code === "payment_required") setPaywall(e.message);
         return false;
@@ -576,21 +641,50 @@ export default function ChatPage() {
   }
 
   /**
-   * Desbloquear una foto difuminada: el servidor informa del coste y pide confirmación; tras pagar se muestra
-   * exactamente la imagen original (no se regenera). Desbloquearla otra vez no vuelve a cobrar.
+   * Desbloquear una foto difuminada: el servidor informa del coste y del saldo, y el diálogo propio lo muestra antes de
+   * cobrar nada; tras pagar se muestra exactamente la imagen original (no se regenera). Con cuota del plan se desbloquea
+   * sin diálogo (el botón ya decía «incluida en tu plan»). Desbloquearla otra vez no vuelve a cobrar.
    */
-  async function unlockPhoto(m: ChatMessage, confirm = false) {
+  async function unlockPhoto(m: ChatMessage) {
     if (!m.mediaItemId || unlocking) return;
+    const id = m.mediaItemId;
+    const call = (confirm: boolean, expectedCredits?: number) =>
+      api<{ url: string; charged?: number }>("/api/media/unlock", { body: { mediaItemId: id, confirm, ...(confirm ? { expectedCredits } : {}) } });
+    const show = (url: string) => {
+      setMessages((list) => list.map((x) => (x.id === m.id ? { ...x, locked: false, mediaUrl: url } : x)));
+      setPaywall(null);
+      void refreshBilling();
+    };
     setUnlocking(m.id);
     try {
-      const res = await api<{ url: string }>("/api/media/unlock", { body: { mediaItemId: m.mediaItemId, confirm } });
-      setMessages((list) => list.map((x) => (x.id === m.id ? { ...x, locked: false, mediaUrl: res.url } : x)));
-      setPaywall(null);
+      show((await call(false)).url);
     } catch (e) {
       const data = e instanceof ApiError ? e.data : {};
-      if (e instanceof ApiError && e.status === 402 && data.code === "confirmation_required") {
-        setUnlocking(null);
-        if (window.confirm(e.message)) return unlockPhoto(m, true);
+      if (e instanceof ApiError && e.status === 402 && (data.code === "confirmation_required" || data.code === "insufficient_credits")) {
+        const price = Number(data.credits) || 0;
+        const balance = typeof data.balance === "number" ? data.balance : null;
+        setUnlocking(null); // el diálogo es modal: la burbuja vuelve a su estado mientras se decide
+        await askCredits({
+          title: "Desbloquear esta foto",
+          preview: m.mediaUrl ? { src: m.mediaUrl, alt: "Vista previa difuminada" } : undefined,
+          body: `Verás la foto original que te envió ${character!.name}, sin difuminar. Queda desbloqueada en esta conversación.`,
+          price,
+          balance: data.code === "insufficient_credits" ? (balance ?? 0) : balance,
+          note: "La misma foto nunca se cobra dos veces.",
+          run: async () => {
+            setUnlocking(m.id);
+            try {
+              show((await call(true, price)).url);
+            } catch (err) {
+              setUnlocking(null);
+              // Respuesta del servidor: la operación no se ha hecho. Sin respuesta (red): no se sabe, y reintentar es seguro.
+              if (err instanceof ApiError && err.status > 0) {
+                throw new Error(err.status === 402 ? errorText(err, "No se ha podido desbloquear.") : "No se ha podido desbloquear la foto. No se ha cobrado nada; inténtalo de nuevo.");
+              }
+              throw new Error("No hay conexión. Reintentar es seguro: la misma foto nunca se cobra dos veces.");
+            }
+          },
+        });
         return;
       }
       if (e instanceof ApiError && e.status === 402) setPaywall(e.message);
@@ -602,7 +696,13 @@ export default function ChatPage() {
 
   async function deletePartner() {
     if (mode !== "local") return router.push("/parejas");
-    if (!confirm(`¿Eliminar a ${character!.name}? Se borrarán vuestra conversación, fotos, vídeos y notas de voz. No se puede deshacer.`)) return;
+    const ok = await askConfirm({
+      title: `¿Eliminar a ${character!.name}?`,
+      body: "Se borrarán vuestra conversación, fotos, vídeos y notas de voz. No se puede deshacer.",
+      confirmLabel: "Eliminar",
+      destructive: true,
+    });
+    if (!ok) return;
     try {
       await localStore.reset();
       router.push("/crear");
@@ -611,6 +711,9 @@ export default function ChatPage() {
     }
   }
 
+  // Precio visible en la foto bloqueada (cuota del plan o créditos) y última foto de la pareja (origen del vídeo).
+  const unlockText = mode === "supabase" ? unlockLabel(quote("photo", billing)) : "Desbloquear";
+  const latestPhoto = latestPartnerPhoto(messages);
   const status =
     pending === "text" ? "escribiendo…" : pending === "voice" ? "grabando un audio…" : pending === "image" ? "preparando una foto…" : pending === "video" ? "preparando un vídeo…" : "IA · disponible";
   // Un solo aviso visible a la vez (error > pago > oferta de voz > contador de prueba); los demás esperan su turno.
@@ -738,6 +841,7 @@ export default function ChatPage() {
               autoPlay={autoplayId === m.id}
               onUnlock={m.locked ? () => void unlockPhoto(m) : undefined}
               unlocking={unlocking === m.id}
+              unlockText={unlockText}
             />
           ))}
 
@@ -785,12 +889,12 @@ export default function ChatPage() {
               ) : (
                 <p className="text-ink-soft">
                   {voiceOffer.reason === "needs_activation"
-                    ? "Respuesta por escrito: tu plan no incluye más notas de voz. Con créditos: 1 por nota, 2 si es larga."
-                    : "Respuesta por escrito: no te quedan notas de voz incluidas ni créditos suficientes."}
+                    ? `Respuesta por escrito: no te quedan notas de voz incluidas. Con tus créditos: ${voicePriceText(billing?.prices, voiceOffer.credits)}, sin confirmar cada vez.`
+                    : `Respuesta por escrito: te has quedado sin notas de voz incluidas y sin créditos suficientes. Con créditos: ${voicePriceText(billing?.prices, voiceOffer.credits)}.`}
                 </p>
               )}
               <div className="mt-2 flex flex-wrap items-center gap-2">
-                {voiceOfferState !== "done" && !voiceOffer.autoEnabled && (
+                {voiceOfferState !== "done" && voiceOffer.reason === "needs_activation" && !voiceOffer.autoEnabled && (
                   <button
                     type="button"
                     onClick={() => void activateVoiceCredits()}
@@ -801,8 +905,8 @@ export default function ChatPage() {
                   </button>
                 )}
                 {voiceOfferState !== "done" && voiceOffer.reason === "no_credits" && (
-                  <Link href="/planes#creditos-h" className="inline-flex min-h-9 items-center rounded-full border border-line px-3.5 font-semibold text-ink hover:bg-cream-2">
-                    Ver créditos
+                  <Link href="/planes#creditos-h" className="inline-flex min-h-9 items-center rounded-full bg-brand px-3.5 font-semibold text-paper">
+                    Comprar créditos
                   </Link>
                 )}
                 {voiceOfferState === "error" && <span className="text-brand-deep">No se pudo activar. Inténtalo de nuevo.</span>}
@@ -973,6 +1077,28 @@ export default function ChatPage() {
           onDelete={() => void deletePartner()}
         />
       )}
+      {videoAsk && (
+        <VideoSheet
+          name={character.name}
+          detail={videoAsk.detail}
+          latest={latestPhoto}
+          portraitUrl={character.portraitUrl}
+          quote={mode === "supabase" ? quote("video_5s", billing) : null}
+          loading={mode === "supabase" && billingLoading && !billing}
+          billed={mode === "supabase"}
+          onClose={() => setVideoAsk(null)}
+          onUnlock={() => {
+            setVideoAsk(null);
+            if (latestPhoto) void unlockPhoto(latestPhoto);
+          }}
+          onConfirm={(q) => {
+            // El diálogo sigue visible un instante («Pidiendo…»): un segundo toque no cae sobre el cuadro de texto.
+            setTimeout(() => setVideoAsk(null), 350);
+            void requestMedia("video", q?.mode === "credits" ? { confirmCredits: true, expectedCredits: q.price } : { confirmCredits: false });
+          }}
+        />
+      )}
+      {dialog}
       {viewer && <Lightbox src={viewer.src} alt={viewer.alt} onClose={() => setViewer(null)} />}
     </div>
   );
@@ -1068,6 +1194,7 @@ function Bubble({
   autoPlay,
   onUnlock,
   unlocking,
+  unlockText = "Desbloquear",
 }: {
   m: ChatMessage;
   name: string;
@@ -1075,6 +1202,7 @@ function Bubble({
   autoPlay?: boolean;
   onUnlock?: () => void;
   unlocking?: boolean;
+  unlockText?: string;
 }) {
   const mine = m.role === "user";
   const time = new Date(m.createdAt).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
@@ -1113,8 +1241,8 @@ function Bubble({
             <img src={m.mediaUrl} alt="Foto bloqueada" className="aspect-[3/4] w-full object-cover" />
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-ink/35 p-4 text-center text-paper">
               <span className="text-sm font-semibold">Foto bloqueada</span>
-              <button type="button" onClick={onUnlock} disabled={unlocking} className="rounded-full bg-paper px-4 py-2 text-sm font-semibold text-ink disabled:opacity-60">
-                {unlocking ? "Desbloqueando…" : "Desbloquear"}
+              <button type="button" onClick={onUnlock} disabled={unlocking} className="min-h-11 rounded-full bg-paper px-4 py-2 text-sm font-semibold text-ink disabled:opacity-60">
+                {unlocking ? "Desbloqueando…" : unlockText}
               </button>
               <Link href="/planes" className="text-xs underline underline-offset-2">Ver planes</Link>
             </div>

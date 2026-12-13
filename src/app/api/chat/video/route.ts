@@ -12,7 +12,7 @@ import { logMedia, mediaFailure, MediaStageError } from "@/lib/server/media-fail
 import { getMessage, insertMessages } from "@/lib/server/store";
 import { ensureValidated, loadVerifiedImage, PROVENANCE_MESSAGES, ProvenanceError, provenanceForVideo, type ProvenanceRow } from "@/lib/server/provenance";
 import { refersToUserPhoto } from "@/lib/video-source";
-import { deliveredMessageId, paymentMessage, release, reserve, reusedKeyMessage, type Reservation } from "@/lib/server/billing";
+import { deliveredMessageId, paymentMessage, release, reserve, reusedKeyMessage, type Reservation, availableCredits, creditsConfirmed } from "@/lib/server/billing";
 import type { ChatMessage, MediaStage } from "@/lib/types";
 
 export const maxDuration = 60;
@@ -34,7 +34,7 @@ type Frame = { image: DecodedImage; provenance: "verified" | "checked" | "signed
  * Venice lo procesa en cola; el navegador consulta el estado en /api/chat/video/status.
  */
 export async function POST(request: Request) {
-  const body = await readJson<LocalPayload & { request?: string; fromChat?: boolean; photos?: LocalPhoto[]; idempotencyKey?: string; confirmCredits?: boolean }>(request);
+  const body = await readJson<LocalPayload & { request?: string; fromChat?: boolean; photos?: LocalPhoto[]; idempotencyKey?: string; confirmCredits?: boolean; expectedCredits?: number }>(request);
   const detail = body?.request?.trim() ?? "";
   const fromChat = body?.fromChat === true;
   if (detail.length > MAX_MESSAGE_LENGTH) return badRequest("Petición demasiado larga.");
@@ -104,7 +104,7 @@ export async function POST(request: Request) {
     // está listo (/api/chat/video/status) y se libera si falla. Una clave ya usada nunca genera otro vídeo.
     if (ctx.mode === "supabase" && ctx.session) {
       const key = typeof body?.idempotencyKey === "string" && /^[\w-]{8,80}$/.test(body.idempotencyKey) ? body.idempotencyKey : crypto.randomUUID();
-      const r = await reserve(ctx.session, "video_5s", key, body?.confirmCredits === true);
+      const r = await reserve(ctx.session, "video_5s", key, await creditsConfirmed(ctx.session, "video_5s", body?.confirmCredits, body?.expectedCredits));
       if (r.outcome === "completed" || r.outcome === "in_progress" || r.outcome === "released" || r.outcome === "key_conflict") {
         logMedia({ ref, kind: "video", outcome: "reused_key", reason: r.outcome });
         if (r.outcome === "completed" && ctx.conversation) {
@@ -117,7 +117,7 @@ export async function POST(request: Request) {
       if (r.outcome !== "reserved") {
         logMedia({ ref, kind: "video", outcome: "payment_required", reason: r.outcome, credits: r.credits });
         return NextResponse.json(
-          { error: paymentMessage(r, "este vídeo"), code: r.outcome === "confirmation_required" ? "confirm_credits" : "payment_required", reason: r.outcome, credits: r.credits, idempotencyKey: key, ref },
+          { error: paymentMessage(r, "este vídeo"), code: r.outcome === "confirmation_required" ? "confirm_credits" : "payment_required", reason: r.outcome, credits: r.credits, balance: await availableCredits(ctx.session), idempotencyKey: key, ref },
           { status: 402 },
         );
       }

@@ -64,7 +64,9 @@ const check = (label, ok, detail = "") => { ok ? pass++ : fail++; console.log(`$
 
   // 4. Vídeo: control de edad del fotograma y vídeo entregado guardado por el servidor.
   await fetch(VEN + "/__reset");
-  const video = await api.post("/api/chat/video", { data: { partnerId, request: "sonríe y saluda", fromChat: true, idempotencyKey: crypto.randomUUID() } });
+  // Como en la base de datos real (0015): el vídeo se paga (5 créditos, confirmados); la prueba gratuita solo incluye fotos.
+  await fetch(`${SB}/__credits?user=${voiceUser}&n=5`);
+  const video = await api.post("/api/chat/video", { data: { partnerId, request: "sonríe y saluda", fromChat: true, idempotencyKey: crypto.randomUUID(), confirmCredits: true } });
   const vdj = await video.json();
   const vmsg = vdj.messages?.find((m) => m.kind === "video");
   const vs = await ven("/__state");

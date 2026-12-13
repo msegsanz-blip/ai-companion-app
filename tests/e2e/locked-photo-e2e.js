@@ -57,28 +57,37 @@ const check = (label, ok, detail = "") => { ok ? pass++ : fail++; console.log(`$
   const direct = await fetch(`${SB}/storage/v1/object/${original}`, { headers: { Authorization: `Bearer ${(await ctx.cookies()).length ? "token-usuario" : ""}` } });
   check("el original no se puede descargar directamente del almacenamiento", direct.status >= 400);
 
-  // 3. Desbloquear sin créditos: se informa (sin cobrar nada)
-  await p.click("text=Desbloquear");
-  await p.waitForSelector("text=No tienes créditos suficientes");
-  check("desbloquear sin créditos: aviso con opciones (planes / créditos)", (await p.locator("text=Ver planes").count()) >= 1 && (await sb(`/__billing?user=${user.id}`)).balance === 0);
+  // 3. Desbloquear sin créditos: se informa en el diálogo de Kascai (sin cobrar nada). Fase 4 UX: sin window.confirm.
+  const sheet = p.getByTestId("credit-sheet");
+  await p.locator("main button", { hasText: /^Desbloquear/ }).click();
+  await sheet.waitFor();
+  check("desbloquear sin créditos: diálogo con coste y «Comprar créditos»", /te falta 1 crédito/.test(await sheet.innerText()) && (await sheet.getByRole("link", { name: "Comprar créditos" }).count()) === 1 && (await sb(`/__billing?user=${user.id}`)).balance === 0);
+  await sheet.getByRole("button", { name: "Ahora no" }).click();
 
   // 4. Con créditos: confirmar coste → se muestra el original exacto
   await fetch(`${SB}/__credits?user=${user.id}&n=2`);
-  await p.click("text=Desbloquear");
+  await p.locator("main button", { hasText: /^Desbloquear/ }).click();
+  await sheet.waitFor();
+  const asked = await sheet.innerText();
+  await sheet.getByRole("button", { name: "Usar 1 crédito" }).click();
   await p.waitForFunction(() => !document.body.innerText.includes("Foto bloqueada"), null, { timeout: 10000 });
   const after = await p.locator(`main img[src*='${item}']`).getAttribute("src");
   const unlockedSha = sha(await (await p.request.get(BASE + after)).body());
   const bill = await sb(`/__billing?user=${user.id}`);
-  check("se pide confirmar el coste antes de desbloquear", dialogs.some((d) => d.includes("1 crédito")), dialogs.join(" | "));
+  check("se pide confirmar el coste antes de desbloquear (con saldo 2 → 1)", /Coste\s*1 crédito/.test(asked) && /2 → 1 crédito/.test(asked), asked.replace(/\n/g, " / "));
   check("desbloqueada: se ve EXACTAMENTE el original (no se regenera)", unlockedSha === originalSha);
   check("se cobra 1 crédito", bill.balance === 1);
   const again = await p.request.post(BASE + "/api/media/unlock", { data: { mediaItemId: item, confirm: true } });
   check("desbloquear de nuevo no vuelve a cobrar", again.status() === 200 && (await sb(`/__billing?user=${user.id}`)).balance === 1);
 
   // 5. Con 1 crédito, la siguiente foto pide confirmación y es visible
-  dialogs.length = 0;
-  await askPhoto();
-  check("con créditos: se confirma el coste y la foto es visible", dialogs.some((d) => d.includes("1 crédito")) && (await sb(`/__billing?user=${user.id}`)).balance === 0);
+  await p.click("text=Pedir foto");
+  await sheet.waitFor();
+  const askedPhoto = await sheet.innerText();
+  await sheet.getByRole("button", { name: "Usar 1 crédito" }).click();
+  await idle();
+  await p.waitForTimeout(300);
+  check("con créditos: se confirma el coste y la foto es visible", /1 → 0 créditos/.test(askedPhoto) && (await sb(`/__billing?user=${user.id}`)).balance === 0);
 
   // 6. Sin créditos: 2 difuminadas más (3 en total) y después límite sin generar nada
   await askPhoto();
@@ -113,6 +122,7 @@ const check = (label, ok, detail = "") => { ok ? pass++ : fail++; console.log(`$
   check("Storage: todas las subidas las hace el servidor (clave de servicio)", ups.length > 0 && ups.every((u) => u.admin), ups.map((u) => `${u.key.split("/").slice(-1)[0]}:${u.admin ? "servicio" : "usuario"}`).join(", "));
   check("Storage: ninguna subida fuera de la carpeta de su usuario", ups.every((u) => /^(media|locked)\/[0-9a-f-]{36}\//.test(u.key)));
 
+  check("ningún diálogo nativo del navegador", dialogs.length === 0, dialogs.join(" | "));
   check("sin errores de JavaScript", errs.length === 0, errs.join(" | "));
   console.log(`\n${pass} passed, ${fail} failed`);
   await b.close();

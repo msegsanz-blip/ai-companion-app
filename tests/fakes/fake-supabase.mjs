@@ -100,8 +100,9 @@ async function extended(req, res, url, p, raw, body, u, admin) {
   // Reserva de voz huérfana (petición anterior cortada antes de guardar): la clave queda «en curso» hasta caducar.
   if (p === "/__hold") { const b = bill(url.searchParams.get("user")); const h = { id: crypto.randomUUID(), key: url.searchParams.get("key"), kind: "audio", source: "credits", credits: 1, status: "reserved" }; b.holds.set(h.key, h); return json(res, 200, h); }
   // Fase 2 UX: plan activo del usuario (none | basic | premium), mensajes de prueba usados y catálogo caído.
+  if (p === "/__usage") { const b = bill(url.searchParams.get("user")); b.used ??= {}; for (const k of ["photo", "video"]) if (url.searchParams.has(k)) b.used[k] = Number(url.searchParams.get(k)); return json(res, 200, b.used); }
   if (p === "/__plan") { const b = bill(url.searchParams.get("user")); const id = url.searchParams.get("id"); b.plan = id === "none" ? null : id; return json(res, 200, { plan: b.plan }); }
-  if (p === "/__trial") { const b = bill(url.searchParams.get("user")); if (url.searchParams.has("chat")) b.chatCount = Number(url.searchParams.get("chat")); return json(res, 200, { chat: b.chatCount, limit: TRIAL_CHAT() }); }
+  if (p === "/__trial") { const b = bill(url.searchParams.get("user")); if (url.searchParams.has("chat")) b.chatCount = Number(url.searchParams.get("chat")); if (url.searchParams.has("visible")) b.visible = Number(url.searchParams.get("visible")); return json(res, 200, { chat: b.chatCount, limit: TRIAL_CHAT() }); }
   if (p === "/__chatlimit") { const b = bill(url.searchParams.get("user")); b.chatLimit = url.searchParams.get("on") === "1"; return json(res, 200, { chatLimit: b.chatLimit }); }
   if (p === "/__billing") { const b = bill(url.searchParams.get("user")); return json(res, 200, { ...b, holds: [...b.holds.values()] }); }
   if (p === "/__object") { const o = OBJ.get(url.searchParams.get("key")); return o ? json(res, 200, { sha: crypto.createHash("sha256").update(o.bytes).digest("hex"), size: o.bytes.length }) : json(res, 404, {}); }
@@ -242,17 +243,30 @@ async function extended(req, res, url, p, raw, body, u, admin) {
       const prev = b.holds.get(body.p_idempotency_key);
       // Como la migración 0015: una clave usada nunca autoriza otra generación.
       if (prev) {
-        const outcome = prev.status === "reserved" ? "in_progress" : prev.status === "captured" ? "completed" : "released";
+        const outcome = prev.kind && prev.kind !== body.p_kind ? "key_conflict" : prev.status === "reserved" ? "in_progress" : prev.status === "captured" ? "completed" : "released";
         return json(res, 200, [{ outcome, hold_id: prev.id, source: prev.source, credits: prev.credits, locked: prev.source === "trial_blurred" }]);
       }
-      const mk = (source, credits) => { const h = { id: crypto.randomUUID(), key: body.p_idempotency_key, source, credits, status: "reserved" }; b.holds.set(h.key, h); return h; };
+      if (FAIL.has("reserve")) return json(res, 500, { code: "XX000", message: "db down" });
+      // Orden de 0015: tarifa del catálogo → prueba (solo fotos, sin plan) → cuota del plan → créditos confirmados → difuminada.
+      const kind = body.p_kind;
+      const price = CATALOG.content_prices.find((x) => x.kind === kind && x.active)?.credits;
+      if (!price) return json(res, 200, [{ outcome: "unavailable", hold_id: null, source: null, credits: 0, locked: false }]);
+      const counter = kind.startsWith("video") ? "video" : kind;
+      const pl = CATALOG.plans.find((x) => x.id === b.plan);
+      const mk = (source, credits) => { const h = { id: crypto.randomUUID(), key: body.p_idempotency_key, kind, counter, source, credits, status: "reserved" }; b.holds.set(h.key, h); return h; };
       let h;
-      if (b.visible < 1) { b.visible++; h = mk("trial_visible", 0); }
-      else if (b.balance - b.reserved >= 1) {
-        if (!body.p_confirm_credits) return json(res, 200, [{ outcome: "confirmation_required", hold_id: null, source: "credits", credits: 1, locked: false }]);
-        b.reserved++; h = mk("credits", 1);
-      } else if (b.blurred < 3) { b.blurred++; h = mk("trial_blurred", 0); }
-      else return json(res, 200, [{ outcome: "limit_reached", hold_id: null, source: null, credits: 1, locked: false }]);
+      const units = counter === "video" ? price / 5 : 1;
+      const allowance = pl ? (counter === "photo" ? pl.monthly_photos : counter === "video" ? pl.monthly_videos : 0) : 0;
+      b.used ??= {};
+      if (kind === "photo" && !pl && b.visible < 1) { b.visible++; h = mk("trial_visible", 0); }
+      else if (pl && (b.used[counter] ?? 0) + units <= allowance) { b.used[counter] = (b.used[counter] ?? 0) + units; h = mk("plan", 0); }
+      else if (b.balance - b.reserved >= price) {
+        if (!body.p_confirm_credits) return json(res, 200, [{ outcome: "confirmation_required", hold_id: null, source: "credits", credits: price, locked: false }]);
+        b.reserved += price; h = mk("credits", price);
+      } else if (kind === "photo" && !pl) {
+        if (b.blurred < 3) { b.blurred++; h = mk("trial_blurred", 0); }
+        else return json(res, 200, [{ outcome: "limit_reached", hold_id: null, source: null, credits: price, locked: false }]);
+      } else return json(res, 200, [{ outcome: "insufficient_credits", hold_id: null, source: null, credits: price, locked: false }]);
       return json(res, 200, [{ outcome: "reserved", hold_id: h.id, source: h.source, credits: h.credits, locked: h.source === "trial_blurred" }]);
     }
     // 0022 (emulación mínima; la lógica real se prueba en PostgreSQL: tests/db/voice-billing.test.sql).
@@ -278,7 +292,8 @@ async function extended(req, res, url, p, raw, body, u, admin) {
     if (fn === "billing_set_voice_auto") { b.voiceAuto = body.p_enabled === true; return json(res, 200, b.voiceAuto); }
     if (fn === "billing_current_plan") {
       const pl = CATALOG.plans.find((x) => x.id === b.plan);
-      return json(res, 200, pl ? [{ plan_id: pl.id, status: "active", period_start: new Date(Date.now() - 86400000).toISOString(), period_end: new Date(Date.now() + 29 * 86400000).toISOString(), monthly_photos: pl.monthly_photos, monthly_audio: pl.monthly_audio, monthly_videos: pl.monthly_videos }] : []);
+      b.periodStart ??= new Date(Date.now() - 86400000).toISOString();
+      return json(res, 200, pl ? [{ plan_id: pl.id, status: "active", period_start: b.periodStart, period_end: new Date(Date.now() + 29 * 86400000).toISOString(), monthly_photos: pl.monthly_photos, monthly_audio: pl.monthly_audio, monthly_videos: pl.monthly_videos }] : []);
     }
     if (fn === "billing_chat_message") {
       // Como 0010: con plan, uso razonable (sin límite mientras chat_daily_fair_use sea null); sin plan, prueba por cuenta.
@@ -302,17 +317,23 @@ async function extended(req, res, url, p, raw, body, u, admin) {
     if (fn === "billing_capture" && FAIL.has("capture")) { S.captureFailures = (S.captureFailures ?? 0) + 1; return json(res, 500, { code: "XX000", message: "db down" }); }
     if (fn === "billing_capture") { if (hold?.status === "reserved") { hold.status = "captured"; hold.message_id = body.p_message ?? null; if (hold.credits) { b.balance -= hold.credits; b.reserved -= hold.credits; } } return json(res, 200, hold?.status ?? "captured"); }
     if (fn === "billing_release") {
-      if (hold?.status === "reserved") { hold.status = "released"; if (hold.credits) b.reserved -= hold.credits; if (hold.source === "trial_visible") b.visible--; if (hold.source === "trial_blurred") b.blurred--; if (hold.source === "plan" && hold.kind?.startsWith("audio")) b.audioPlan++; }
+      if (hold?.status === "reserved") { hold.status = "released"; if (hold.credits) b.reserved -= hold.credits; if (hold.source === "trial_visible") b.visible--; if (hold.source === "trial_blurred") b.blurred--; if (hold.source === "plan" && hold.kind?.startsWith("audio")) b.audioPlan++; if (hold.source === "plan" && hold.counter && b.used) b.used[hold.counter] -= hold.counter === "video" ? hold.credits / 5 || 1 : 1; }
       return json(res, 200, hold?.status ?? "released");
     }
     if (fn === "billing_unlock") {
+      if (FAIL.has("unlock")) return json(res, 500, { code: "XX000", message: "db down" });
       const m = T.media_items.find((x) => x.id === body.p_media && x.user_id === body.p_user);
       if (!m) return json(res, 200, [{ outcome: "not_found", credits: 0 }]);
       if (!m.locked) return json(res, 200, [{ outcome: "already_unlocked", credits: 0 }]);
-      if (b.balance - b.reserved < 1) return json(res, 200, [{ outcome: "insufficient_credits", credits: 1 }]);
-      if (!body.p_confirm_credits) return json(res, 200, [{ outcome: "confirmation_required", credits: 1 }]);
-      m.locked = false; b.balance -= 1;
-      return json(res, 200, [{ outcome: "unlocked", credits: 1 }]);
+      // Como 0008: cuota de fotos del plan → créditos (con confirmación) → sin saldo.
+      const price = CATALOG.content_prices.find((x) => x.kind === "photo").credits;
+      const pl = CATALOG.plans.find((x) => x.id === b.plan);
+      b.used ??= {};
+      if (pl && (b.used.photo ?? 0) < pl.monthly_photos) { b.used.photo = (b.used.photo ?? 0) + 1; m.locked = false; return json(res, 200, [{ outcome: "unlocked", credits: 0 }]); }
+      if (b.balance - b.reserved < price) return json(res, 200, [{ outcome: "insufficient_credits", credits: price }]);
+      if (!body.p_confirm_credits) return json(res, 200, [{ outcome: "confirmation_required", credits: price }]);
+      m.locked = false; b.balance -= price; b.unlocks = (b.unlocks ?? 0) + 1;
+      return json(res, 200, [{ outcome: "unlocked", credits: price }]);
     }
     if (fn === "billing_portrait_attempt") return json(res, 200, [{ outcome: "allowed", used_count: 1, used: 1, max_allowed: 50 }]);
     return json(res, 200, null);
@@ -337,6 +358,10 @@ async function extended(req, res, url, p, raw, body, u, admin) {
   if (p === "/rest/v1/subscriptions" && req.method === "GET") {
     const rows = [...B.entries()].filter(([, b]) => b.plan).map(([user_id, b]) => ({ user_id, plan_id: b.plan, status: "active", current_period_start: new Date(Date.now() - 86400000).toISOString(), current_period_end: new Date(Date.now() + 29 * 86400000).toISOString(), cancel_at_period_end: false }));
     return json(res, 200, filterRows(admin ? rows : rows.filter((r) => r.user_id === uid), url));
+  }
+  if (p === "/rest/v1/usage_counters" && req.method === "GET") {
+    const rows = [...B.entries()].flatMap(([user_id, b]) => Object.entries(b.used ?? {}).map(([kind, used]) => ({ user_id, period_start: (b.periodStart ??= new Date(Date.now() - 86400000).toISOString()), kind, used })));
+    return json(res, 200, filterRows(admin ? rows : rows.filter((r) => r.user_id === uid), url).map(({ kind, used }) => ({ kind, used })));
   }
   if (p === "/rest/v1/wallets" && req.method === "GET") {
     const rows = [...B.entries()].map(([user_id, b]) => ({ user_id, balance: b.balance, reserved: b.reserved, voice_auto_credits: b.voiceAuto }));

@@ -7,6 +7,7 @@ import { KascaiLogo } from "@/components/kascai/brand";
 import { Icon } from "@/components/kascai/icons";
 import { AccountMenu } from "@/components/kascai/account-menu";
 import { btn } from "@/components/kascai/ui";
+import { useConfirmSheet } from "@/components/kascai/sheet";
 import { api, ApiError, type CompanionResponse, errorText, type PartnersResponse, rememberPartner } from "@/lib/client/api";
 import { localStore } from "@/lib/client/local-store";
 import { MAX_APPEARANCE_LENGTH, moderateText } from "@/lib/safety/moderation";
@@ -27,6 +28,8 @@ type NoSlot = { code: "plan_limit" | "account_limit"; planLimit: number; account
  */
 export default function CreatePartnerPage() {
   const router = useRouter();
+  // Fase 4 UX: confirmaciones con el diálogo propio de Kascai (sin window.confirm).
+  const { confirm: askConfirm, dialog } = useConfirmSheet();
   const [name, setName] = useState("");
   const [age, setAge] = useState("");
   const [appearance, setAppearance] = useState("");
@@ -95,7 +98,16 @@ export default function CreatePartnerPage() {
 
   async function confirm() {
     if (!portrait || stale) return;
-    if (existing && !window.confirm(`${portrait.for.split("\n")[0]} sustituirá a ${existing.name} y se borrará vuestra conversación. ¿Continuar?`)) return;
+    if (
+      existing &&
+      !(await askConfirm({
+        title: `¿Sustituir a ${existing.name}?`,
+        body: `${portrait.for.split("\n")[0]} sustituirá a ${existing.name} y se borrará vuestra conversación.`,
+        confirmLabel: "Sustituir",
+        destructive: true,
+      }))
+    )
+      return;
     setError(null);
     setSaving(true);
     try {
@@ -132,7 +144,13 @@ export default function CreatePartnerPage() {
 
   async function deleteExisting() {
     if (!existing) return;
-    if (!window.confirm(`¿Eliminar a ${existing.name}? Se borrarán vuestra conversación, fotos, vídeos y notas de voz. No se puede deshacer.`)) return;
+    const ok = await askConfirm({
+      title: `¿Eliminar a ${existing.name}?`,
+      body: "Se borrarán vuestra conversación, fotos, vídeos y notas de voz. No se puede deshacer.",
+      confirmLabel: "Eliminar",
+      destructive: true,
+    });
+    if (!ok) return;
     try {
       if (mode === "local") await localStore.reset();
       setExisting(null);
@@ -366,6 +384,7 @@ export default function CreatePartnerPage() {
           </div>
         )}
       </main>
+      {dialog}
     </div>
   );
 }

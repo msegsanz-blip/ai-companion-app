@@ -202,7 +202,7 @@ const wallet = async (uid) => { const b = await sb(`/__billing?user=${uid}`); re
   r = await photo(crypto.randomUUID(), { confirmCredits: true });
   j = await r.json();
   await fetch(`${SB}/__fail?op=capture&on=0`);
-  const ph = (await sb(`/__billing?user=${P.uid}`)).holds.filter((x) => !x.kind).at(-1);
+  const ph = (await sb(`/__billing?user=${P.uid}`)).holds.filter((x) => !x.kind || x.kind === "photo").at(-1);
   check("cobro fallido tras guardar la foto: 200 y reserva abierta con su mensaje (no se regala)",
     r.status() === 200 && ph?.status === "reserved" && ph?.pending_message_id === j.messages.at(-1).id && (await wallet(P.uid)) === "3/1", `${r.status()} ${ph?.status} ${await wallet(P.uid)}`);
   r = await photo(crypto.randomUUID(), { confirmCredits: true });
