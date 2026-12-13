@@ -125,7 +125,7 @@ async function login(label) {
   for (const op of ["table:messages", "table:conversations", "table:characters"]) await sb(`/__fail?op=${op}&on=0`);
   const e500 = errs.filter((e) => e.status >= 500);
   check("errores de base de datos: respuesta sin texto interno (relation, secreto, pg)", e500.length > 0 && errs.every((e) => !/relation|_secreto|pg internal|42P01|does not exist/i.test(e.text)), errs.map((e) => `${e.p}:${e.status}`).join(" "));
-  check("errores 500: mensaje genérico con referencia, detalle solo en el registro", e500.every((e) => /ref\. [0-9a-f]{8}/.test(e.text)) && fs.readFileSync(APPLOG, "utf8").includes("_secreto"), e500.map((e) => e.text.slice(0, 80)).join(" | "));
+  check("errores 500: mensaje genérico, referencia aparte (código de soporte), detalle solo en el registro", e500.every((e) => { const j = JSON.parse(e.text); return /^[0-9a-f]{8}$/.test(j.ref) && !j.error.includes(j.ref) && !/Error \d{3}/.test(j.error); }) && fs.readFileSync(APPLOG, "utf8").includes("_secreto"), e500.map((e) => e.text.slice(0, 80)).join(" | "));
 
   // 6. Límite por IP de auth/verify (30 cada 15 min), con correos distintos para no tocar el límite por correo.
   const ipApi = await request.newContext({ baseURL: BASE, extraHTTPHeaders: { Origin: ORIGIN, "x-forwarded-for": "10.99.0.7" } });

@@ -6,6 +6,7 @@ import { suggestAlternative, type MediaKind } from "@/lib/media-intent";
 import type { ChatContext } from "@/lib/server/context";
 import type { ChatMessage, MediaStage, ModerationCategory, SafetySystem } from "@/lib/types";
 import { logSafety } from "@/lib/safety/log";
+import { publicText, statusMessage } from "@/lib/kascai/errors";
 
 /** Error con la fase exacta del flujo en la que se produjo. */
 export class MediaStageError extends Error {
@@ -27,14 +28,14 @@ export const STAGE_LABEL: Record<MediaStage, string> = {
   detection: "detección",
   composition: "composición de la escena",
   moderation: "moderación",
-  generation: "generación en Venice",
-  provider_filter: "filtro de contenido de Venice",
+  generation: "generación",
+  provider_filter: "filtro de contenido",
   age_check: "control de edad de la imagen",
   storage: "almacenamiento",
 };
 
-/** Mensaje común cuando el proveedor de generación (Venice) rechaza la petición. */
-export const PROVIDER_REJECTED = "El proveedor de generación ha rechazado esta solicitud.";
+/** Mensaje común cuando el proveedor de generación rechaza la petición (sin nombrarlo: UX-014/UX-015). */
+export const PROVIDER_REJECTED = "Esta petición no ha superado los filtros de contenido.";
 
 /** Registro técnico de cada petición: sin contenido del usuario ni claves. */
 export function logMedia(data: Record<string, unknown>) {
@@ -60,7 +61,7 @@ export async function mediaFailure(opts: {
   const { error, kind, ref } = opts;
   let stage = opts.stage;
   let status = 500;
-  let reason = "Error inesperado.";
+  let reason = statusMessage(500);
   let category: ModerationCategory | undefined;
   let code = "internal";
   let layer: SafetySystem | undefined;
@@ -69,14 +70,15 @@ export async function mediaFailure(opts: {
   if (error instanceof MediaStageError) {
     stage = error.stage;
     status = error.status;
-    reason = error.message;
+    reason = publicText(error.message, error.status);
     category = error.category;
     code = stage;
     layer = error.layer ?? (stage === "age_check" ? "vision_age" : stage === "provider_filter" ? "provider" : undefined);
     rule = error.rule;
   } else if (error instanceof VeniceError) {
     status = error.status;
-    reason = error.message;
+    // Sin nombres de proveedores ni datos internos (UX-014): el texto original queda en el registro por su código.
+    reason = publicText(error.message, error.status);
     code = error.code;
     if (error.code === "content_policy" && stage === "generation") {
       stage = "provider_filter";
@@ -89,7 +91,8 @@ export async function mediaFailure(opts: {
   } else if (error instanceof StoreError) {
     status = error.status;
     // Errores internos (500): el texto de Postgres o Storage solo va al registro, nunca al usuario ni al chat (S-8).
-    reason = error.status === 500 ? `Ha fallado el servidor. Inténtalo de nuevo (ref. ${ref}).` : error.message;
+    // La referencia va aparte (código de soporte), no dentro del mensaje.
+    reason = error.status === 500 ? statusMessage(500) : error.message;
     if (error.status === 500) console.error(JSON.stringify({ event: "internal_error", ref, message: error.message.slice(0, 500) }));
     code = (error as StoreError & { code?: string }).code ?? "storage";
     if (stage !== "context") stage = "storage";

@@ -8,7 +8,7 @@ import { Icon } from "@/components/kascai/icons";
 import { AccountMenu } from "@/components/kascai/account-menu";
 import { btn } from "@/components/kascai/ui";
 import { useConfirmSheet } from "@/components/kascai/sheet";
-import { api, ApiError, type CompanionResponse, errorText, type PartnersResponse, rememberPartner } from "@/lib/client/api";
+import { api, ApiError, type CompanionResponse, errorText, type PartnersResponse, rememberPartner, supportCode } from "@/lib/client/api";
 import { localStore } from "@/lib/client/local-store";
 import { MAX_APPEARANCE_LENGTH, moderateText } from "@/lib/safety/moderation";
 import type { VoiceGender } from "@/lib/voice/catalog";
@@ -36,7 +36,13 @@ export default function CreatePartnerPage() {
   const [portrait, setPortrait] = useState<Portrait | null>(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setErrorText] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<string | null>(null);
+  /** Error para el usuario y, aparte, su código de soporte (UX-014). */
+  const setError = (text: string | null, code: string | null = null) => {
+    setErrorText(text);
+    setErrorCode(code);
+  };
   const [mode, setMode] = useState<"local" | "supabase" | null>(null);
   const [existing, setExisting] = useState<Existing | null>(null);
   const [checked, setChecked] = useState(false);
@@ -90,7 +96,7 @@ export default function CreatePartnerPage() {
       setPortrait({ ...res, for: key });
     } catch (e) {
       if (e instanceof ApiError && (e.code === "plan_limit" || e.code === "account_limit")) await refreshSlots();
-      setError(errorText(e, "No se pudo generar el retrato."));
+      setError(errorText(e, "No se pudo generar el retrato."), supportCode(e));
     } finally {
       setLoading(false);
     }
@@ -130,7 +136,7 @@ export default function CreatePartnerPage() {
       router.push(id ? `/chat?p=${id}` : "/chat");
     } catch (e) {
       if (e instanceof ApiError && (e.code === "plan_limit" || e.code === "account_limit")) await refreshSlots();
-      setError(e instanceof ApiError ? e.message : "No se pudo guardar tu pareja.");
+      setError(errorText(e, "No se pudo guardar tu pareja."), supportCode(e));
       setSaving(false);
     }
   }
@@ -155,7 +161,7 @@ export default function CreatePartnerPage() {
       if (mode === "local") await localStore.reset();
       setExisting(null);
     } catch (e) {
-      setError(errorText(e, "No se pudo eliminar la pareja."));
+      setError(errorText(e, "No se pudo eliminar la pareja."), supportCode(e));
     }
   }
 
@@ -306,6 +312,11 @@ export default function CreatePartnerPage() {
                 {error && (
                   <p role="alert" className="rounded-2xl border border-brand/30 bg-brand-soft px-4 py-3 text-sm text-brand-deep">
                     {error}
+                    {errorCode && (
+                      <span className="mt-1 block text-[11px] text-ink-soft/80" data-testid="support-code">
+                        Código de soporte: <span className="font-mono">{errorCode}</span>
+                      </span>
+                    )}
                   </p>
                 )}
 
@@ -361,7 +372,7 @@ export default function CreatePartnerPage() {
 
                   {portrait.blurred && (
                     <p className="rounded-2xl border border-line bg-cream-2 px-4 py-3 text-sm text-ink-soft">
-                      Venice ha difuminado el retrato por su filtro de contenido. Prueba a regenerarlo.
+                      El retrato ha salido difuminado por los filtros de contenido. Prueba a regenerarlo.
                     </p>
                   )}
                   {stale && (

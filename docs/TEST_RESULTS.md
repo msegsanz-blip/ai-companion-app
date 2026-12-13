@@ -1,5 +1,47 @@
 # Resultados de pruebas
 
+## 2026-12-13 · Fase 5 UX: errores, 404, proxy y estados de pago (solo entorno aislado)
+- Unitarias: 356/356 (nuevas en `errors-ux.test.ts`: mensajes por código de estado sin «Error NNN» ni datos internos,
+  limpieza de mensajes antiguos con proveedor o referencia, código de soporte, estados de la vuelta de Stripe y rutas
+  conocidas/desconocidas del proxy con variantes codificadas). `tsc`, `eslint`, `npm run build`: OK.
+- **Todo SIMULADO** (app real con `next build` + `next start`, Supabase y Venice simulados). **Stripe no es accesible**
+  desde este entorno: la ruta real `/api/billing/confirm` se ha probado con sesiones inexistentes y mal formadas
+  (→ «no confirmado»); los estados «confirmado» y «pendiente» se han probado simulando la respuesta del servidor en el
+  navegador, y su cálculo en el servidor solo con pruebas unitarias. El portal con `flow_data` no se ha probado contra
+  Stripe.
+- `errors-e2e` **72/72**:
+  - 404 con estado HTTP 404 y en español, sin puerta de edad ni cookie, con «Volver al inicio» e «Ir a mi chat»
+    (que sin verificar lleva a la puerta de edad); sin desbordamiento a 320 px; también 404 con sesión;
+  - rutas privadas sin cookie (`/chat`, `/crear`, `/parejas`, `/planes`, `/cuenta`, `/CHAT`, `/Planes`, `/ch%61t`,
+    `/pl%61nes`) → puerta de edad; APIs (incluida una inexistente) → 403 sin datos;
+  - 500 de la API: mensaje del catálogo y referencia como campo aparte, sin texto de Postgres;
+  - `/parejas` y `/chat` con 500: pantalla con logotipo, mensaje, «Reintentar», «Volver al inicio» y código de
+    soporte; «Reintentar» recupera la página al volver el servidor; botones visibles a 320 px;
+  - corte de red, 429, 404, 503, 502 sin JSON y 403 con mensaje: texto claro en cada caso; 401 → iniciar sesión;
+    403 de edad → verificación de edad;
+  - fotos rechazadas y difuminadas: respuesta y aviso del chat sin proveedor, fase, sistema ni referencia incrustada;
+    «Código de soporte» aparte; retrato difuminado con texto neutro;
+  - `/planes`: sesión inexistente, mal formada o ausente → «No hemos podido confirmar el pago…» con «Comprobar de
+    nuevo», nunca «Pago confirmado»; error del servidor durante los 10 intentos → no confirmado; suscripción
+    sincronizada pero impagada → no confirmado; servidor que confirma → «Pago confirmado» + «Seguir conversando»;
+    pendiente → «Lo estamos confirmando…» y luego «se está procesando», y «Comprobar de nuevo» confirma;
+  - impago: «Actualizar método de pago» pide el portal con `flow: payment_method_update`; sin cliente de Stripe, mensaje
+    claro y la página sigue usable; con URL del portal (simulada), navega a ella;
+  - `/planes` sin catálogo, sin conexión o con 429: bloque de error con «Reintentar» (que recupera la página) y
+    «Volver al chat»; catálogo vacío explicado en las dos secciones; ningún error de JavaScript.
+- Regresión: credits 50/50, locked-photo 17/17, voice-billing 40/40, chat-mobile 86/86, offer-conversion 55/55,
+  video-provenance 26/26, memory-d1 32/32, auth 23/23, age-gate 36/36, csp-report 8/8, http-security 23/23 (adaptada:
+  la referencia de los 500 va ahora en el campo `ref`, no dentro del texto), storage-writes 14/14.
+- Incidencia de la propia prueba: esperar a cualquier `[role=alert]` fallaba a veces porque Next añade el suyo (anunciador
+  de rutas); se espera al texto concreto.
+- **No ejecutado**: `mod-e2e` (modo local antiguo sin cuentas: falla desde sus primeras comprobaciones, ajenas a esta fase;
+  se actualizaron sus textos esperados), `partner-switch-e2e` y `multi-partner-e2e` (Supabase real), `voice-e2e2`,
+  `video-ui-test` y `create-e2e`.
+- **No probado**: Stripe TEST real (sesión pagada, pago asíncrono, impago real y portal en «Actualizar método de pago»),
+  Supabase real, dispositivos reales. Primera visita a `/legal/<inexistente>`: 200 con la página «no encontrada» por el
+  streaming de `cacheComponents` (las siguientes, 404), comportamiento ya conocido de la fase 1.
+- Capturas: `docs/auditoria-ux/fase5/` (las de «antes» son las de la auditoría: E09, E11, E12, E13 y E14).
+
 ## 2026-12-13 · Fase 4 UX: créditos, fotos bloqueadas, vídeos y notas de voz (solo entorno aislado)
 - Unitarias: 350/350 (nuevas en `credits-ui.test.ts`: plural y concordancia, saldo antes/después o lo que falta con
   0, 1 y 10 créditos, cuota del plan antes que créditos, botón de la foto bloqueada con precio, estado del servidor,

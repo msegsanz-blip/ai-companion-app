@@ -1,6 +1,22 @@
 # Continuación
 
-**Última sesión:** 2026-12-13 (ver 4y) · Anterior: 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
+**Última sesión:** 2026-12-13 (ver 4z) · Anterior: 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
+
+## Sesión 4z (2026-12-13): fase 5 UX, errores, 404, proxy y estados de pago (solo local, sin push)
+- Catálogo de mensajes (`src/lib/kascai/errors.ts`): texto humano por código de estado (0/401/403/404/408/413/429/5xx),
+  sin «Error 500», proveedores, fases ni referencias dentro del texto; mensajes antiguos guardados se reescriben al
+  mostrarse. La referencia se muestra aparte como «Código de soporte» (`SupportCode`). El servidor (`errorResponse`,
+  `mediaFailure`, retrato, foto y estado del vídeo) ya no nombra al proveedor; los registros conservan el detalle.
+- Pantalla de error con salida (`components/kascai/error-screen.tsx`) en `/chat` y `/parejas`; `app/error.tsx` y
+  `app/not-found.tsx` en español. El proxy deja ver la 404 sin la puerta de edad solo en rutas que no existen
+  (`isKnownAppPath`: compara la ruta decodificada y en minúsculas; las variantes codificadas siguen protegidas).
+- `/planes`: estado del pago calculado en el servidor (`src/lib/payments/return-state.ts`): «Pago confirmado» solo con
+  el pago verificado y el beneficio registrado; «Lo estamos confirmando…», «se está procesando» y «No hemos podido
+  confirmar el pago…» con «Comprobar de nuevo». Impago: «Actualizar método de pago» abre el portal en ese flujo.
+  Error de carga recuperable con «Reintentar» y catálogo vacío explicado.
+- Pruebas: `tests/unit/errors-ux.test.ts`, `tests/e2e/errors-e2e.js` (Stripe no accesible: estados «confirmado» y
+  «pendiente» con la respuesta del servidor simulada en el navegador).
+- **Esperando aprobación para la fase 6.**
 
 ## Sesión 4y (2026-12-13): fase 4 UX, créditos, fotos bloqueadas y vídeos (solo local, sin push)
 - Diálogo propio (`src/components/kascai/sheet.tsx`, `useConfirmSheet`): hoja inferior en móvil, centrado desde 640 px;

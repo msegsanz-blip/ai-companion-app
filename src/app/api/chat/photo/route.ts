@@ -12,7 +12,7 @@ import { getMessage, insertMessages, saveLockedPhoto, saveMediaForCharacter } fr
 import { recordProvenance } from "@/lib/server/provenance";
 import { bindMessage, captureDelivered, deliveredMessageId, paymentMessage, release, reserve, reusedKeyMessage, type Reservation, availableCredits, creditsConfirmed } from "@/lib/server/billing";
 import { makeLockedPreview } from "@/lib/media/locked-preview";
-import { logMedia, mediaFailure, MediaStageError, PROVIDER_REJECTED } from "@/lib/server/media-failure";
+import { logMedia, mediaFailure, MediaStageError } from "@/lib/server/media-failure";
 import type { ChatMessage, MediaStage } from "@/lib/types";
 
 export const maxDuration = 120;
@@ -122,8 +122,8 @@ export async function POST(request: Request) {
       throw new MediaStageError(
         "provider_filter",
         venicePhotoSafeMode
-          ? `${PROVIDER_REJECTED} Venice ha difuminado la imagen por su filtro de contenido, así que no se ha enviado.`
-          : `${PROVIDER_REJECTED} Venice ha devuelto la imagen difuminada, así que no se ha enviado.`,
+          ? "El resultado no ha superado los filtros de contenido, así que no se ha enviado."
+          : "El resultado ha salido difuminado, así que no se ha enviado.",
         422,
         undefined,
         "provider",

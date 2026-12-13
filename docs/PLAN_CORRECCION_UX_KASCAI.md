@@ -303,6 +303,16 @@ Base: `docs/AUDITORIA_UX_UI_FUNCIONAL_KASCAI.md` (46 hallazgos; commit local `95
 
 ## Fase 5 · Errores, carga, pagos y textos técnicos (P2)
 
+> **Estado (2026-12-13): implementada en local** (commit local, sin push ni despliegue). Alcance exacto: UX-014, 015,
+> 020, 021, 022, 023, 031 y 038. Sin cambios de precios, esquema de Supabase ni arquitectura de facturación: la ruta
+> `/api/billing/confirm` añade un campo `state` calculado con lo que ya verifica (`paymentReturnState`) y
+> `/api/billing/portal` acepta `{ flow: "payment_method_update" }` (función ya activada en la configuración del portal).
+> Diferencias con esta propuesta: la 404 ofrece «Volver al inicio» e «Ir a mi chat» sin leer la sesión (es estática; el
+> chat sigue pidiendo edad y cuenta); el código 404 real se confirma con `curl` (rutas inexistentes → 404; la primera
+> visita a `/legal/<otro>` sigue en 200 por el streaming de `cacheComponents`, como ya se documentó en la fase 1).
+> Decisión (k): el enlace de ayuda junto a «no confirmado» solo aparece si `NEXT_PUBLIC_SUPPORT_EMAIL` está configurado.
+> Pruebas: `docs/TEST_RESULTS.md`.
+
 **Incidencias**
 - [D] UX-014: «fase/sistema/Venice/ref».
 - [D] UX-015: «Venice ha difuminado».

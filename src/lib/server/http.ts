@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { hmac, safeEqual } from "@/lib/age/token";
 import { VeniceError } from "@/lib/venice/config";
 import { StoreError } from "@/lib/server/store";
+import { publicText, statusMessage } from "@/lib/kascai/errors";
 
 /**
  * Respuesta de error. Los mensajes preparados para el usuario se devuelven tal cual; los errores internos (500: base
@@ -11,14 +12,16 @@ import { StoreError } from "@/lib/server/store";
  * genérico con esa referencia, nunca el texto de Postgres, Storage o el proveedor (S-8).
  */
 export function errorResponse(e: unknown) {
-  if (e instanceof VeniceError) return NextResponse.json({ error: e.message, code: e.code }, { status: e.status });
+  // Mensajes del proveedor: sin su nombre ni detalles internos (UX-014); el código técnico se mantiene.
+  if (e instanceof VeniceError) return NextResponse.json({ error: publicText(e.message, e.status), code: e.code }, { status: e.status });
   if (e instanceof StoreError && e.status !== 500) {
     const code = (e as StoreError & { code?: string }).code ?? "storage";
     return NextResponse.json({ error: e.message, code }, { status: e.status });
   }
   const ref = crypto.randomUUID().slice(0, 8);
   console.error(JSON.stringify({ event: "internal_error", ref, name: e instanceof Error ? e.name : typeof e, message: e instanceof Error ? e.message.slice(0, 500) : String(e).slice(0, 500) }));
-  return NextResponse.json({ error: `Error inesperado en el servidor. Inténtalo de nuevo (ref. ${ref}).`, code: "internal", ref }, { status: 500 });
+  // La referencia viaja aparte (el navegador la muestra como «Código de soporte»), no dentro del mensaje.
+  return NextResponse.json({ error: statusMessage(500), code: "internal", ref }, { status: 500 });
 }
 
 export const badRequest = (error: string, status = 400, extra: Record<string, unknown> = {}) =>

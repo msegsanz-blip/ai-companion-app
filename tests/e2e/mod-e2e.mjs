@@ -154,9 +154,9 @@ p = await photoReq("una foto en el sofá [[down]]");
 check("photo classifier down -> fail-closed (503), no generation", p.status === 503 && p.s.edits.length === 0);
 p = await photoReq("una foto en el sofá [[provider_reject]]");
 console.log("   provider response:", JSON.stringify({ status: p.status, layer: p.data.layer, error: p.data.error, stage: p.data.stage }));
-check("Venice rejects -> provider message and layer", p.status === 422 && p.data.layer === "provider" && p.data.error === "El proveedor de generación ha rechazado esta solicitud." && p.data.stage === "provider_filter");
+check("Venice rejects -> provider message and layer", p.status === 422 && p.data.layer === "provider" && p.data.error === "Esta petición no ha superado los filtros de contenido." && !/venice|proveedor/i.test(p.data.message ?? "") && p.data.stage === "provider_filter");
 p = await photoReq("una foto en el sofá [[blur]]");
-check("Venice blurs -> provider layer, not age", p.status === 422 && p.data.layer === "provider" && /proveedor de generación/.test(p.data.error));
+check("Venice blurs -> provider layer, not age", p.status === 422 && p.data.layer === "provider" && /filtros de contenido/.test(p.data.error) && !/venice/i.test(p.data.error));
 
 /* ------------------------------------------------- Real people vs facial expressions */
 console.log("\n== Real people ==");

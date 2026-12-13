@@ -7,7 +7,8 @@ import { KascaiLogo } from "@/components/kascai/brand";
 import { Icon } from "@/components/kascai/icons";
 import { AccountMenu } from "@/components/kascai/account-menu";
 import { btn } from "@/components/kascai/ui";
-import { api, ApiError, errorText, rememberPartner, type PartnerSummary, type PartnersResponse } from "@/lib/client/api";
+import { ErrorScreen } from "@/components/kascai/error-screen";
+import { api, ApiError, errorText, rememberPartner, uiError, type UiError, type PartnerSummary, type PartnersResponse } from "@/lib/client/api";
 import { MAX_APPEARANCE_LENGTH, moderateText } from "@/lib/safety/moderation";
 import { VOICES, voiceSummary } from "@/lib/voice/catalog";
 
@@ -20,6 +21,7 @@ type Data = Omit<PartnersResponse, "mode">;
 export default function PartnersPage() {
   const router = useRouter();
   const [data, setData] = useState<Data | null>(null);
+  const [loadError, setLoadError] = useState<UiError | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
@@ -40,25 +42,18 @@ export default function PartnersPage() {
         if (!d.partners.length) return router.replace("/crear");
         apply(d);
       })
-      .catch((e) => !cancelled && setError(errorText(e, "No se pudieron cargar tus parejas.")));
+      .catch((e) => !cancelled && setLoadError(uiError(e, "No se pudieron cargar tus parejas.")));
     return () => {
       cancelled = true;
     };
   }, [apply, router]);
 
   if (!data) {
+    // Error de carga (UX-020): pantalla con cabecera, mensaje humano, «Reintentar» y «Volver al inicio».
+    if (loadError) return <ErrorScreen title="No se han podido cargar tus parejas" message={loadError.message} code={loadError.code} />;
     return (
       <main className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-cream px-8 text-center text-ink">
-        {error ? (
-          <>
-            <p className="text-ink-soft">{error}</p>
-            <button type="button" onClick={() => window.location.reload()} className={`${btn.base} ${btn.ghost} ${btn.size.md}`}>
-              Reintentar
-            </button>
-          </>
-        ) : (
-          <span role="status" aria-label="Cargando" className="h-7 w-7 animate-spin rounded-full border-2 border-brand border-t-transparent" />
-        )}
+        <span role="status" aria-label="Cargando" className="h-7 w-7 animate-spin rounded-full border-2 border-brand border-t-transparent" />
       </main>
     );
   }

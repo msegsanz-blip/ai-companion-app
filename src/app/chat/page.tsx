@@ -8,7 +8,7 @@ import { Icon } from "@/components/kascai/icons";
 import { AccountMenu } from "@/components/kascai/account-menu";
 import { btn } from "@/components/kascai/ui";
 import { blobToDataUrl, canRecordVoice, fmtTime, Lightbox, prepareUserPhoto, useVoiceNote, VoiceNotePlayer } from "@/components/kascai/chat/media";
-import { api, ApiError, errorText, lastPartner, localPayload, rememberPartner, type AppFeatures, type CompanionResponse, type PartnerSummary } from "@/lib/client/api";
+import { api, ApiError, errorText, lastPartner, supportCode, uiError, type UiError, localPayload, rememberPartner, type AppFeatures, type CompanionResponse, type PartnerSummary } from "@/lib/client/api";
 import { localStore } from "@/lib/client/local-store";
 import { MAX_MESSAGE_LENGTH, moderateText } from "@/lib/safety/moderation";
 import { voiceById, voiceSummary } from "@/lib/voice/catalog";
@@ -19,6 +19,8 @@ import { composerMaxHeight, noticeQueue } from "@/lib/kascai/chat-ui";
 import { InfoSheet, useChatScroll, useKeyboardViewport } from "@/components/kascai/chat/layout";
 import { useConfirmSheet } from "@/components/kascai/sheet";
 import { VideoSheet } from "@/components/kascai/chat/video-sheet";
+import { messageFor, publicText, supportCodeFrom } from "@/lib/kascai/errors";
+import { ErrorScreen } from "@/components/kascai/error-screen";
 import { latestPartnerPhoto, quote, snapshotFromSummary, unlockLabel, voicePriceText, type BillingSnapshot } from "@/lib/kascai/credits";
 
 type Pending = null | "text" | "image" | "video" | "voice";
@@ -39,25 +41,6 @@ type Sent = { messages: ChatMessage[]; memory?: string[]; memoryCursor?: string;
 const VOICE_OFFER_DISMISSED = "kascai.voiceOfferDismissed";
 
 const POLL_MS = 6000;
-/** Sistema de seguridad que ha decidido (aparece en los avisos junto a la referencia). */
-const SYSTEM_LABEL: Record<string, string> = {
-  local_rules: "reglas locales",
-  ai_text: "clasificador",
-  vision_age: "control de edad de la imagen",
-  provider: "proveedor de generación",
-  tts: "audio",
-};
-
-const STAGE_LABEL: Record<string, string> = {
-  context: "contexto",
-  detection: "detección",
-  composition: "composición de la escena",
-  moderation: "moderación",
-  generation: "generación en Venice",
-  provider_filter: "filtro de Venice",
-  age_check: "control de edad",
-  storage: "almacenamiento",
-};
 
 export default function ChatPage() {
   const router = useRouter();
@@ -72,7 +55,9 @@ export default function ChatPage() {
   const [attachment, setAttachment] = useState<string | null>(null);
   const [pending, setPending] = useState<Pending>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  /** Código de soporte del último aviso de error (se muestra aparte, en pequeño). */
+  const [noticeCode, setNoticeCode] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<UiError | null>(null);
   const [showInfo, setShowInfo] = useState(false);
   const [viewer, setViewer] = useState<{ src: string; alt: string } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -159,7 +144,7 @@ export default function ChatPage() {
         const url = `/chat?p=${res.state.character.id}`;
         if (window.location.pathname + window.location.search !== url) window.history.replaceState(null, "", url);
       } catch (e) {
-        if (seq === loadSeq.current) setLoadError(e instanceof ApiError ? e.message : "No se pudo cargar la conversación.");
+        if (seq === loadSeq.current) setLoadError(uiError(e, "No se pudo cargar la conversación."));
       } finally {
         if (seq === loadSeq.current) setSwitching(false);
       }
@@ -225,8 +210,9 @@ export default function ChatPage() {
     el.style.overflowY = el.scrollHeight > cap ? "auto" : "hidden";
   }, [input, keyboard]);
 
-  const flash = useCallback((text: string) => {
+  const flash = useCallback((text: string, code: string | null = null) => {
     setNotice(text);
+    setNoticeCode(code);
     clearTimeout(noticeTimer.current);
     noticeTimer.current = setTimeout(() => setNotice(null), 7000);
   }, []);
@@ -269,7 +255,7 @@ export default function ChatPage() {
           } else if (data.status === "failed") {
             replaceMessage(video.id, data.message ?? { ...video, status: "failed", job: undefined, content: data.error });
             if (mode === "supabase") void refreshBilling();
-          } else if (!res.ok) flash(data.error ?? "No se pudo consultar el vídeo.");
+          } else if (!res.ok) flash(messageFor(res.status, data.error), supportCodeFrom(data));
         } catch {
           /* se reintenta en la siguiente vuelta */
         }
@@ -336,18 +322,11 @@ export default function ChatPage() {
   }
 
   if (!character || !mode) {
+    // Error de carga (UX-020): pantalla con cabecera, mensaje humano, «Reintentar» y «Volver al inicio».
+    if (loadError) return <ErrorScreen title="No se ha podido abrir la conversación" message={loadError.message} code={loadError.code} />;
     return (
       <main className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-cream px-8 text-center text-ink">
-        {loadError ? (
-          <>
-            <p className="text-ink-soft">{loadError}</p>
-            <button type="button" onClick={() => window.location.reload()} className={`${btn.base} ${btn.ghost} ${btn.size.md}`}>
-              Reintentar
-            </button>
-          </>
-        ) : (
-          <span role="status" aria-label="Cargando" className="h-7 w-7 animate-spin rounded-full border-2 border-brand border-t-transparent" />
-        )}
+        <span role="status" aria-label="Cargando" className="h-7 w-7 animate-spin rounded-full border-2 border-brand border-t-transparent" />
       </main>
     );
   }
@@ -425,7 +404,7 @@ export default function ChatPage() {
       setAttachment(image);
       if (!trialEnded(e)) {
         if (e instanceof ApiError && e.status === 402) setPaywall(e.message);
-        else flash(errorText(e, "No se pudo enviar el mensaje."));
+        else flash(errorText(e, "No se pudo enviar el mensaje."), supportCode(e));
       }
       setPending(null);
       return;
@@ -538,7 +517,7 @@ export default function ChatPage() {
         };
         setMessages((m) => [...m, failed]);
       } else {
-        flash(typeof data.ref === "string" && !text.includes(String(data.ref)) ? `${text} (ref ${data.ref})` : text);
+        flash(publicText(text), supportCodeFrom(data));
       }
       return false;
     } finally {
@@ -576,7 +555,7 @@ export default function ChatPage() {
       voiceNote.restore(note);
       if (!trialEnded(e)) {
         if (e instanceof ApiError && e.status === 402) setPaywall(e.message);
-        else flash(errorText(e, "No se pudo enviar la nota de voz."));
+        else flash(errorText(e, "No se pudo enviar la nota de voz."), supportCode(e));
       }
       setPending(null);
       return;
@@ -688,7 +667,7 @@ export default function ChatPage() {
         return;
       }
       if (e instanceof ApiError && e.status === 402) setPaywall(e.message);
-      else flash(errorText(e, "No se pudo desbloquear la foto."));
+      else flash(errorText(e, "No se pudo desbloquear la foto."), supportCode(e));
     } finally {
       setUnlocking(null);
     }
@@ -707,7 +686,7 @@ export default function ChatPage() {
       await localStore.reset();
       router.push("/crear");
     } catch (e) {
-      flash(errorText(e, "No se pudo eliminar la pareja."));
+      flash(errorText(e, "No se pudo eliminar la pareja."), supportCode(e));
     }
   }
 
@@ -858,6 +837,11 @@ export default function ChatPage() {
               <p className="flex-1 py-1">
                 {notice}
                 {notices.moreText && <span className="ml-1.5 text-xs text-ink-soft">· {notices.moreText}</span>}
+                {noticeCode && (
+                  <span className="block text-[11px] text-ink-soft/80" data-testid="support-code">
+                    Código de soporte: <span className="font-mono">{noticeCode}</span>
+                  </span>
+                )}
               </p>
               <button type="button" onClick={clearNotice} aria-label="Cerrar el aviso" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full hover:bg-paper/60">
                 <Icon name="close" className="h-4 w-4" />
@@ -1212,13 +1196,15 @@ function Bubble({
     return (
       <div className="flex justify-center px-2 py-1 animate-rise" role="status">
         <div className="max-w-[92%] rounded-2xl border border-gold/50 bg-gold/10 px-4 py-2.5 text-[13px] leading-relaxed text-ink">
-          <p className="whitespace-pre-wrap">{m.content}</p>
+          {/* Sin fases ni sistemas internos (UX-014): mensaje humano y, aparte, el código de soporte. */}
+          <p className="whitespace-pre-wrap">{publicText(m.content)}</p>
           <p className="mt-1 text-[10px] text-ink-soft">
-            Aviso de la app
-            {m.notice
-              ? ` · fase: ${STAGE_LABEL[m.notice.stage] ?? m.notice.stage}${m.notice.layer ? ` · sistema: ${SYSTEM_LABEL[m.notice.layer] ?? m.notice.layer}` : ""} · ref ${m.notice.ref}`
-              : ""}{" "}
-            · {time}
+            Aviso de la app · {time}
+            {m.notice?.ref && (
+              <span className="block" data-testid="support-code">
+                Código de soporte: <span className="font-mono">{m.notice.ref}</span>
+              </span>
+            )}
           </p>
         </div>
       </div>

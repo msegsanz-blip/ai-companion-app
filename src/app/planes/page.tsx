@@ -8,6 +8,9 @@ import { AccountMenu } from "@/components/kascai/account-menu";
 import { btn } from "@/components/kascai/ui";
 import { PLAN_TAGLINE, PlanCard } from "@/components/kascai/plan-card";
 import { SupportLink } from "@/components/kascai/support";
+import { SupportCode } from "@/components/kascai/error-screen";
+import { messageFor, statusMessage, supportCodeFrom } from "@/lib/kascai/errors";
+import { PAYMENT_RETURN_TEXT, type PaymentReturnState } from "@/lib/payments/return-state";
 import { COMMON_FEATURES, POPULAR_PLAN_ID, creditPricesLine, euros, planFeatures, trialView, type OfferPack, type OfferPlan, type TrialRules } from "@/lib/kascai/offer";
 
 type Plan = OfferPlan;
@@ -35,19 +38,65 @@ const credits = (n: number) => `${n} ${n === 1 ? "crédito" : "créditos"}`;
 /** Planes y créditos: el navegador solo elige; precios, saldo y derechos los decide y comprueba el servidor. */
 export default function PlansPage() {
   const [data, setData] = useState<Summary | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  /** Error de una acción (abrir Checkout o el portal): aviso sobre la página, que sigue visible. */
+  const [error, setError] = useState<{ message: string; code: string | null } | null>(null);
+  /** Error al cargar la cuenta (UX-038): bloque recuperable con «Reintentar», nunca una página en blanco. */
+  const [loadError, setLoadError] = useState<{ message: string; code: string | null } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [paid, setPaid] = useState(false);
+  /** Estado del pago al volver de Stripe (UX-022): lo decide el servidor, nunca los parámetros de la URL. */
+  const [payment, setPayment] = useState<{ state: PaymentReturnState | "checking"; sessionId: string } | null>(null);
+  const [loading, setLoading] = useState(false);
 
   const load = useCallback(async () => {
-    const res = await fetch("/api/billing/summary", { cache: "no-store" });
-    if (res.status === 401) return void window.location.replace("/acceder?next=/planes");
-    if (!res.ok) throw new Error("No se pudo cargar tu cuenta.");
-    const d = (await res.json()) as Summary;
-    setData(d);
-    return d;
+    setLoading(true);
+    try {
+      const res = await fetch("/api/billing/summary", { cache: "no-store" }).catch(() => null);
+      if (res?.status === 401) return void window.location.replace("/acceder?next=/planes");
+      if (!res?.ok) {
+        const body = res ? await res.json().catch(() => ({})) : {};
+        setLoadError({ message: res ? messageFor(res.status, (body as { error?: unknown }).error) : statusMessage(0), code: supportCodeFrom(body) });
+        return;
+      }
+      const d = (await res.json().catch(() => null)) as Summary | null;
+      if (!d || !Array.isArray(d.plans) || !Array.isArray(d.packs)) {
+        setLoadError({ message: statusMessage(500), code: null });
+        return;
+      }
+      setLoadError(null);
+      setData(d);
+      return d;
+    } finally {
+      setLoading(false);
+    }
   }, []);
+
+  /**
+   * Comprueba el pago en el servidor (que consulta Stripe y registra el beneficio). Reintenta mientras esté pendiente
+   * o falle la conexión; se detiene en cuanto el servidor lo confirma o dice que no existe.
+   */
+  const checkPayment = useCallback(
+    async (sessionId: string, isCancelled: () => boolean = () => false) => {
+      setPayment({ state: "checking", sessionId });
+      let state: PaymentReturnState = "unconfirmed";
+      for (let i = 0; i < 10 && !isCancelled(); i++) {
+        if (i > 0) await new Promise((r) => setTimeout(r, 2000));
+        const r = await fetch("/api/billing/confirm", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sessionId }) }).catch(() => null);
+        const body = ((await r?.json().catch(() => null)) ?? null) as { state?: PaymentReturnState } | null;
+        // Sin respuesta o error del servidor: no se sabe nada; se sigue intentando.
+        if (!r || r.status >= 500 || !body?.state) {
+          if (r?.status === 401) return void window.location.replace("/acceder?next=/planes");
+          continue;
+        }
+        state = body.state;
+        if (state === "confirmed" || state === "unconfirmed") break;
+      }
+      if (isCancelled()) return;
+      await load();
+      setPayment({ state, sessionId });
+    },
+    [load],
+  );
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -63,51 +112,38 @@ export default function PlansPage() {
           const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined }).catch(() => null);
           return ((await r?.json().catch(() => null)) ?? null) as { outcome?: string; detail?: string } | null;
         };
-        // Pago confirmado y aplicado: abono de créditos (granted / duplicate si ya lo aplicó el webhook) o plan sincronizado.
-        const applied = (c: { outcome?: string; detail?: string } | null) => c?.outcome === "processed";
         await post("/api/billing/sync");
         if (result === "cancelado") {
           await load();
-          setNotice("Pago cancelado. No se ha realizado ningún cargo.");
+          setNotice(PAYMENT_RETURN_TEXT.cancelled);
           return;
         }
-        if (result === "ok" && sessionId) {
-          setNotice("Pago recibido. Lo estamos confirmando…");
-          for (let i = 0; i < 10 && !cancelled; i++) {
-            if (i > 0) await new Promise((r) => setTimeout(r, 2000));
-            if (applied(await post("/api/billing/confirm", { sessionId }))) {
-              await load();
-              setNotice("Listo: tu compra ya está disponible.");
-              setPaid(true);
-              return;
-            }
-          }
+        // Vuelta de Checkout: solo se muestra «Pago confirmado» cuando el servidor lo ha verificado (UX-022).
+        if (result === "ok" && sessionId) return await checkPayment(sessionId, () => cancelled);
+        if (result === "ok") {
           await load();
-          if (!cancelled) setNotice("Pago recibido. Si tu saldo o tu plan no se actualizan en unos minutos, recarga esta página.");
+          setPayment({ state: "unconfirmed", sessionId: "" });
           return;
         }
         await load();
-      } catch (e) {
-        if (!cancelled) setError(e instanceof Error ? e.message : "No se pudo cargar tu cuenta.");
+      } catch {
+        if (!cancelled) setLoadError({ message: statusMessage(500), code: null });
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [load]);
+  }, [load, checkPayment]);
 
   async function go(endpoint: string, body: object | null, key: string) {
     setBusy(key);
     setError(null);
-    try {
-      const res = await fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
-      const d = await res.json().catch(() => ({}));
-      if (!res.ok || !d.url) throw new Error(d.error ?? "No se pudo continuar. Inténtalo de nuevo.");
-      window.location.assign(d.url);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "No se pudo continuar.");
-      setBusy(null);
-    }
+    const res = await fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined }).catch(() => null);
+    const d = ((await res?.json().catch(() => null)) ?? {}) as { url?: unknown; error?: unknown };
+    if (res?.status === 401) return void window.location.replace("/acceder?next=/planes");
+    if (res?.ok && typeof d.url === "string") return void window.location.assign(d.url);
+    setError({ message: res ? messageFor(res.ok ? 500 : res.status, d.error) : statusMessage(0), code: supportCodeFrom(d) });
+    setBusy(null);
   }
 
   const sub = data?.subscription;
@@ -136,17 +172,33 @@ export default function PlansPage() {
         )}
 
         {notice && (
-          <div role="status" className="mt-5 flex flex-wrap items-center gap-3 rounded-2xl border border-line bg-cream-2 px-4 py-3 text-sm text-ink">
-            <span className="flex-1">{notice}</span>
-            {paid && (
-              <Link href="/chat" className={`${btn.base} ${btn.brand} ${btn.size.md}`}>
-                Seguir conversando
-              </Link>
-            )}
+          <div role="status" className="mt-5 rounded-2xl border border-line bg-cream-2 px-4 py-3 text-sm text-ink">
+            {notice}
           </div>
         )}
-        {error && <p role="alert" className="mt-5 rounded-2xl border border-brand/30 bg-brand-soft px-4 py-3 text-sm text-brand-deep">{error}</p>}
-        {!data && !error && <p className="py-20 text-center text-ink-soft">Cargando…</p>}
+        {payment && <PaymentBanner state={payment.state} busy={payment.state === "checking"} onCheck={payment.sessionId ? () => void checkPayment(payment.sessionId) : undefined} />}
+        {error && (
+          <div role="alert" className="mt-5 rounded-2xl border border-brand/30 bg-brand-soft px-4 py-3 text-sm text-brand-deep">
+            {error.message}
+            <SupportCode code={error.code} className="mt-1" />
+          </div>
+        )}
+        {!data && loadError && (
+          <div role="alert" data-testid="planes-load-error" className="mt-8 rounded-[1.75rem] border border-line bg-paper p-6 text-center shadow-soft">
+            <p className="font-display text-xl font-bold">No hemos podido cargar tus planes y créditos</p>
+            <p className="mt-2 text-sm text-ink-soft">{loadError.message}</p>
+            <div className="mt-4 flex flex-wrap justify-center gap-3">
+              <button type="button" disabled={loading} onClick={() => void load()} className={`${btn.base} ${btn.primary} ${btn.size.md}`}>
+                {loading ? "Cargando…" : "Reintentar"}
+              </button>
+              <Link href="/chat" className={`${btn.base} ${btn.ghost} ${btn.size.md}`}>
+                Volver al chat
+              </Link>
+            </div>
+            <SupportCode code={loadError.code} className="mt-3" />
+          </div>
+        )}
+        {!data && !loadError && <p className="py-20 text-center text-ink-soft">Cargando…</p>}
 
         {data && (
           <>
@@ -177,9 +229,23 @@ export default function PlansPage() {
                         {data.activePlan.videos > 0 && <li>Vídeos: {used("video")} de {data.activePlan.videos}</li>}
                       </ul>
                     )}
-                    <button type="button" disabled={!!busy || !data.paymentsEnabled} onClick={() => void go("/api/billing/portal", null, "portal")} className={`${btn.base} ${btn.ghost} ${btn.size.md} mt-4`}>
-                      {busy === "portal" ? "Abriendo…" : "Cambiar de plan o cancelar"}
-                    </button>
+                    <div className="mt-4 flex flex-wrap gap-2">
+                      {/* Impago (UX-023): el portal se abre directamente en «Actualizar método de pago». */}
+                      {sub!.status === "past_due" && (
+                        <button
+                          type="button"
+                          data-testid="update-payment-method"
+                          disabled={!!busy || !data.paymentsEnabled}
+                          onClick={() => void go("/api/billing/portal", { flow: "payment_method_update" }, "payment-method")}
+                          className={`${btn.base} ${btn.brand} ${btn.size.md}`}
+                        >
+                          {busy === "payment-method" ? "Abriendo…" : "Actualizar método de pago"}
+                        </button>
+                      )}
+                      <button type="button" disabled={!!busy || !data.paymentsEnabled} onClick={() => void go("/api/billing/portal", null, "portal")} className={`${btn.base} ${btn.ghost} ${btn.size.md}`}>
+                        {busy === "portal" ? "Abriendo…" : "Cambiar de plan o cancelar"}
+                      </button>
+                    </div>
                   </>
                 ) : (
                   <>
@@ -198,6 +264,7 @@ export default function PlansPage() {
             <section className="mt-10" aria-labelledby="planes-h">
               <h2 id="planes-h" className="font-display text-2xl font-bold">Suscripciones</h2>
               <p className="mt-1 text-sm text-ink-soft">{COMMON_FEATURES}</p>
+              {data.plans.length === 0 && <EmptyCatalog what="Ahora mismo no hay suscripciones disponibles." onRetry={() => void load()} />}
               <div className="mt-6 grid items-stretch gap-6 md:grid-cols-2">
                 {data.plans.map((p) => {
                   const isCurrent = subActive && sub!.plan_id === p.id;
@@ -240,6 +307,7 @@ export default function PlansPage() {
             <section className="mt-10" aria-labelledby="creditos-h">
               <h2 id="creditos-h" className="font-display text-2xl font-bold">Comprar créditos</h2>
               <p className="mt-1 text-sm text-ink-soft">Compra única, sin suscripción. Sirven para fotos, notas de voz y vídeos; no para enviar mensajes.</p>
+              {data.packs.length === 0 && <EmptyCatalog what="Ahora mismo no hay paquetes de créditos disponibles." onRetry={() => void load()} />}
               <div className="mt-4 grid gap-3 sm:grid-cols-3">
                 {data.packs.map((p) => (
                   <button
@@ -289,6 +357,44 @@ export default function PlansPage() {
           <SupportLink prefix="¿Dudas sobre tu plan o un pago? Escríbenos a " />
         </p>
       </main>
+    </div>
+  );
+}
+
+/** Resultado del pago al volver de Stripe (UX-022): confirmado solo con la verificación del servidor. */
+function PaymentBanner({ state, busy, onCheck }: { state: PaymentReturnState | "checking"; busy: boolean; onCheck?: () => void }) {
+  const tone = state === "confirmed" ? "border-emerald-600/30 bg-emerald-50" : state === "unconfirmed" ? "border-brand/30 bg-brand-soft" : "border-line bg-cream-2";
+  return (
+    <div role="status" aria-live="polite" data-testid="payment-state" data-state={state} className={`mt-5 rounded-2xl border px-4 py-3 text-sm text-ink ${tone}`}>
+      <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center">
+        <p className="flex-1">
+          {state === "confirmed" && <strong className="font-semibold">Pago confirmado. </strong>}
+          {state === "confirmed" ? "Tu compra ya está disponible." : PAYMENT_RETURN_TEXT[state]}
+        </p>
+        {state === "confirmed" && (
+          <Link href="/chat" className={`${btn.base} ${btn.brand} ${btn.size.md}`}>
+            Seguir conversando
+          </Link>
+        )}
+        {(state === "pending" || state === "unconfirmed") && onCheck && (
+          <button type="button" disabled={busy} onClick={onCheck} className={`${btn.base} ${btn.ghost} ${btn.size.md}`}>
+            Comprobar de nuevo
+          </button>
+        )}
+      </div>
+      {state === "unconfirmed" && <SupportLink className="mt-1 block text-xs text-ink-soft" prefix="Si necesitas ayuda con un cobro, escríbenos a " />}
+    </div>
+  );
+}
+
+/** Sección del catálogo sin artículos (UX-038): se explica y se ofrece reintentar, nunca un hueco vacío. */
+function EmptyCatalog({ what, onRetry }: { what: string; onRetry: () => void }) {
+  return (
+    <div data-testid="empty-catalog" className="mt-4 flex flex-wrap items-center gap-3 rounded-2xl border border-line bg-cream-2 px-4 py-3 text-sm text-ink-soft">
+      <span className="flex-1">{what} Vuelve a intentarlo en unos minutos.</span>
+      <button type="button" onClick={onRetry} className={`${btn.base} ${btn.ghost} ${btn.size.md}`}>
+        Reintentar
+      </button>
     </div>
   );
 }

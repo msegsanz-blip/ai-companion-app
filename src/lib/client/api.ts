@@ -1,6 +1,7 @@
 "use client";
 
 import type { CompanionState, StorageMode } from "@/lib/types";
+import { messageFor, statusMessage, supportCodeFrom } from "@/lib/kascai/errors";
 
 export class ApiError extends Error {
   constructor(
@@ -25,7 +26,7 @@ export async function api<T>(path: string, init?: { method?: string; body?: unkn
       cache: "no-store",
     });
   } catch {
-    throw new ApiError("Sin conexión. Revisa tu red e inténtalo de nuevo.", 0);
+    throw new ApiError(statusMessage(0), 0);
   }
   if (res.status === 401 && path.startsWith("/api/")) {
     // Sesión caducada o cerrada: la cuenta es necesaria (la decisión la toma el servidor).
@@ -40,16 +41,26 @@ export async function api<T>(path: string, init?: { method?: string; body?: unkn
   }
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));
-    throw new ApiError(data.error ?? `Error ${res.status}`, res.status, data.code, data);
+    // Mensaje humano por código de estado (nunca «Error 500» ni datos internos); la referencia va aparte.
+    throw new ApiError(messageFor(res.status, data.error), res.status, data.code, data);
   }
   return res.json() as Promise<T>;
 }
 
-/** Mensaje de error para el usuario, con la referencia técnica para localizarlo en los registros. */
+/** Mensaje de error para el usuario (sin la referencia técnica: ver supportCode). */
 export function errorText(e: unknown, fallback: string): string {
-  if (!(e instanceof ApiError)) return fallback;
-  const ref = typeof e.data.ref === "string" ? e.data.ref : null;
-  return ref ? `${e.message} (ref ${ref})` : e.message;
+  return e instanceof ApiError ? e.message : fallback;
+}
+
+/** Código de soporte del error (referencia del registro del servidor), para mostrarlo aparte y discreto. */
+export function supportCode(e: unknown): string | null {
+  return e instanceof ApiError ? supportCodeFrom(e.data) : null;
+}
+
+/** Error con su código de soporte, para las pantallas y avisos de error. */
+export type UiError = { message: string; code: string | null; status?: number };
+export function uiError(e: unknown, fallback: string): UiError {
+  return { message: errorText(e, fallback), code: supportCode(e), status: e instanceof ApiError ? e.status : undefined };
 }
 
 export type AppFeatures = { voiceNotes: boolean; userPhotos: boolean };

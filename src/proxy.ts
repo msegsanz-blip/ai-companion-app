@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { AGE_COOKIE, verifyAgeToken } from "@/lib/age/token";
-import { isPublicPath } from "@/lib/age/public-paths";
+import { isKnownAppPath, isPublicPath } from "@/lib/age/public-paths";
 import { isAccountRequiredPath } from "@/lib/auth/config";
 import { deploymentMode } from "@/lib/deployment";
 import { isSameOriginRequest, needsOriginCheck } from "@/lib/request-origin";
@@ -23,6 +23,9 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(new URL("/bloqueado", request.url));
   }
   if (isPublicPath(pathname)) return NextResponse.next(); // sin contenido privado ni llamadas de pago
+  // Ruta que no existe: se muestra la 404 en español sin pasar por la puerta de edad (UX-031). La 404 es estática y
+  // sin contenido privado; las rutas reales (y cualquier variante codificada de ellas) siguen protegidas.
+  if (!isKnownAppPath(pathname)) return NextResponse.next();
   // Configuración incompleta (o Vercel sin Supabase): nunca se abre en modo local, sin cuentas ni cobros.
   if (deploymentMode() === "misconfigured") {
     console.error(JSON.stringify({ event: "security", op: "deployment_mode", outcome: "misconfigured", path: pathname }));

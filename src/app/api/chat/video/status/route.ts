@@ -58,8 +58,8 @@ export async function POST(request: Request) {
       if (e instanceof VeniceError && (e.code === "content_policy" || e.code === "not_found")) {
         const error =
           e.code === "content_policy"
-            ? "Venice ha rechazado el vídeo por su política de contenido. No se han descontado créditos."
-            : "El vídeo ya no está disponible en Venice. No se han descontado créditos.";
+            ? "No se ha podido crear este vídeo: no ha superado los filtros de contenido. No se han descontado créditos."
+            : "El vídeo ya no está disponible. No se han descontado créditos.";
         if (session) return await failVideo(session, job, error);
         return NextResponse.json({ status: "failed", error });
       }
