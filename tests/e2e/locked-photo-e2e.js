@@ -23,7 +23,7 @@ const check = (label, ok, detail = "") => { ok ? pass++ : fail++; console.log(`$
 
   // Acceso con código (API) y pareja ya creada.
   await p.goto(BASE + "/verificar-edad");
-  await p.fill("input[type=date]", "1990-05-01");
+  for (const [l, v] of [["Día", "1"], ["Mes", "5"], ["Año", "1990"]]) await p.selectOption(`select[aria-label=${l}]`, v);
   for (const c of await p.$$("input[type=checkbox]")) await c.check();
   await p.click("button[type=submit]");
   await p.waitForURL(BASE + "/");
@@ -98,7 +98,7 @@ const check = (label, ok, detail = "") => { ok ? pass++ : fail++; console.log(`$
   const ctx2 = await b.newContext({ extraHTTPHeaders: { Origin: new URL(BASE).origin } });
   const p2 = await ctx2.newPage();
   await p2.goto(BASE + "/verificar-edad");
-  await p2.fill("input[type=date]", "1990-05-01");
+  for (const [l, v] of [["Día", "1"], ["Mes", "5"], ["Año", "1990"]]) await p2.selectOption(`select[aria-label=${l}]`, v);
   for (const c of await p2.$$("input[type=checkbox]")) await c.check();
   await p2.click("button[type=submit]");
   await p2.waitForURL(BASE + "/");

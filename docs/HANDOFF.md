@@ -1,6 +1,19 @@
 # Continuación
 
-**Última sesión:** 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
+**Última sesión:** 2026-12-13 (ver 4v) · Anterior: 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
+
+## Sesión 4v (2026-12-13): auditoría UX/UI y fase 1 UX (solo local, sin push)
+- Auditoría integral: `docs/AUDITORIA_UX_UI_FUNCIONAL_KASCAI.md` (46 hallazgos) y capturas en `docs/auditoria-ux/`.
+- Plan: `docs/PLAN_CORRECCION_UX_KASCAI.md`.
+  - Fases 1–8, bloque V (voz por pareja con muestras pregrabadas) y bloque E (correos transaccionales, requisito de producción).
+  - Decisiones a–m pendientes, salvo (a), (b) y (d).
+- **Fase 1 implementada en local**:
+  - puerta de edad por autodeclaración, sin proveedor (decisión del usuario);
+  - aceptación legal única en `/acceder`;
+  - bloqueo persistente;
+  - páginas legales con navegación.
+- Pendiente: textos legales y valoración jurídica (L-1…L-8). Bloques V y E solo como propuesta técnica. D2 aplazada.
+- Commits locales sin publicar: `955817e`, `b3105ea`, `8b590ba` y el de la fase 1.
 
 ## Sesión 4u (2026-12-12): bloque D1 (memoria fiable) implementado SOLO en entorno aislado
 - Detalle completo, pruebas, costes, propuesta D2 y propuesta de personalidad: `docs/BLOQUE_D1_MEMORIA.md`.

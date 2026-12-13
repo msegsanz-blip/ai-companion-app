@@ -55,8 +55,12 @@ export async function verifyAgeToken(token: string | undefined): Promise<boolean
 }
 
 export function ageFromBirthdate(iso: string, now = new Date()): number | null {
+  // Formato estricto AAAA-MM-DD y fecha existente (Date convertiría el 31 de febrero en el 3 de marzo).
+  const parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!parts) return null;
   const d = new Date(`${iso}T00:00:00`);
-  if (Number.isNaN(d.getTime()) || d > now) return null;
+  if (Number.isNaN(d.getTime()) || d.getFullYear() !== +parts[1] || d.getMonth() + 1 !== +parts[2] || d.getDate() !== +parts[3]) return null;
+  if (d > now) return null;
   let age = now.getFullYear() - d.getFullYear();
   const m = now.getMonth() - d.getMonth();
   if (m < 0 || (m === 0 && now.getDate() < d.getDate())) age--;

@@ -65,4 +65,4 @@ Una tarea solo es `done` si sus criterios de aceptación están comprobados por 
 | QA-1 | Pruebas E2E autocontenidas (activos sintéticos) y CI | CI en verde | todo |
 | COST-1 | Límite de retratos al crear la pareja | Prueba DB | **done (DB + ruta)**: 5 por cuenta, se devuelve si falla; E2E con Supabase real pendiente |
 | COST-2 | Coste de la nota de voz por longitud | Prueba DB | **done (DB)**: `audio_long` = 2 créditos a partir de 600 caracteres; falta conectarlo a la ruta de voz |
-| AGE-1 | Verificación de edad con proveedor certificado (hoy autodeclaración) | Integración real | blocked (B-7) |
+| AGE-1 | Puerta de edad por autodeclaración sin proveedor (decisión 2026-12-13): selectores de fecha, declaración +18, normas de contenido enlazadas, bloqueo persistente; sin texto «provisional» | E2E age-gate 40/40 | **done (local)**; valoración jurídica pendiente (L-1) |

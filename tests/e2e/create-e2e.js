@@ -8,7 +8,7 @@ const FAKE = 'http://127.0.0.1:3903/api/v1';
   const errs = [];
   p.on('pageerror', (e) => errs.push(e.message));
   await p.goto('http://localhost:3100/crear');
-  await p.fill('input[type=date]', '1990-05-01');
+  for (const [l, v] of [["Día", "1"], ["Mes", "5"], ["Año", "1990"]]) await p.selectOption(`select[aria-label=${l}]`, v);
   for (const c of await p.$$('input[type=checkbox]')) await c.check();
   await p.click('button[type=submit]');
   await p.waitForSelector('text=¿Cómo es?');

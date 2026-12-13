@@ -117,10 +117,14 @@ export function AccessForm({
                 Acepto los{" "}
                 <Link href="/legal/terminos" className="font-medium text-ink underline underline-offset-2">
                   términos de uso
-                </Link>{" "}
-                y la{" "}
+                </Link>
+                , la{" "}
                 <Link href="/legal/privacidad" className="font-medium text-ink underline underline-offset-2">
                   política de privacidad
+                </Link>{" "}
+                y las{" "}
+                <Link href="/legal/contenido" className="font-medium text-ink underline underline-offset-2">
+                  normas de contenido
                 </Link>
                 .
               </span>

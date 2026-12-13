@@ -220,6 +220,13 @@ export default function PlansPage() {
                 })}
               </div>
               <p className="mt-3 text-xs text-ink-soft">Puedes cancelar cuando quieras: el plan sigue activo hasta el final del periodo pagado. Al cambiar de plan se prorratea la diferencia.</p>
+              <p className="mt-1 text-xs text-ink-soft">
+                Al contratar aceptas las{" "}
+                <Link href="/legal/contratacion" className="underline underline-offset-2">
+                  condiciones de contratación
+                </Link>
+                .
+              </p>
             </section>
 
             {/* Créditos */}

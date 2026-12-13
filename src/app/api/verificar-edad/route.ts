@@ -2,18 +2,23 @@ import { NextResponse } from "next/server";
 import { AGE_COOKIE, AGE_COOKIE_MAX_AGE, MIN_AGE, ageFromBirthdate, createAgeToken } from "@/lib/age/token";
 
 /**
- * Verificación de edad.
- * PROVISIONAL: autodeclaración de fecha de nacimiento + aceptación de términos.
- * PRODUCCIÓN: sustituir por un proveedor de verificación (estimación facial,
- * documento de identidad o verificación bancaria) y guardar el resultado en
- * `profiles.age_verified_at` / `profiles.age_verification_method` de Supabase.
+ * Puerta de edad por AUTODECLARACIÓN (decisión de lanzamiento: sin proveedor externo de verificación).
+ * No es una verificación efectiva de edad y no debe presentarse así: el usuario declara su fecha de
+ * nacimiento y su mayoría de edad y acepta las normas de contenido. Al iniciar sesión se registra en
+ * `profiles.age_verification_method = 'self_declaration'`. Los menores quedan bloqueados (cookie
+ * `age_blocked`, un año) y, con esa cookie, esta ruta no vuelve a emitir el acceso.
+ * `acceptTerms` se admite como nombre anterior de `declareAdult` (pruebas y clientes antiguos).
  */
 export async function POST(request: Request) {
   const body = (await request.json().catch(() => null)) as
-    | { birthdate?: string; acceptTerms?: boolean; acceptRules?: boolean }
+    | { birthdate?: string; declareAdult?: boolean; acceptTerms?: boolean; acceptRules?: boolean }
     | null;
 
-  if (!body?.birthdate || !body.acceptTerms || !body.acceptRules) {
+  if (isBlocked(request)) {
+    return NextResponse.json({ error: "underage" }, { status: 403 });
+  }
+
+  if (!body?.birthdate || !(body.declareAdult ?? body.acceptTerms) || !body.acceptRules) {
     return NextResponse.json({ error: "Completa todos los campos." }, { status: 400 });
   }
 
@@ -48,4 +53,9 @@ export async function POST(request: Request) {
     maxAge: AGE_COOKIE_MAX_AGE,
   });
   return res;
+}
+
+function isBlocked(request: Request): boolean {
+  const cookie = request.headers.get("cookie") ?? "";
+  return cookie.split(";").some((c) => c.trim() === "age_blocked=1");
 }

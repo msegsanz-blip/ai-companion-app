@@ -21,7 +21,7 @@ const character = { id: 'clara', name, age, appearance, voiceId: 'f-calida', por
   const errs = [];
   p.on('pageerror', (e) => errs.push(e.message));
   await p.goto(BASE + '/crear');
-  await p.fill('input[type=date]', '1990-05-01');
+  for (const [l, v] of [["Día", "1"], ["Mes", "5"], ["Año", "1990"]]) await p.selectOption(`select[aria-label=${l}]`, v);
   for (const c of await p.$$('input[type=checkbox]')) await c.check();
   await p.click('button[type=submit]');
   await p.waitForSelector('text=¿Cómo es?');

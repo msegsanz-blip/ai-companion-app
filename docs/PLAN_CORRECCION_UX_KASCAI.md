@@ -77,6 +77,16 @@ Base: `docs/AUDITORIA_UX_UI_FUNCIONAL_KASCAI.md` (46 hallazgos; commit local `95
 
 ## Fase 1 · Legal, edad y consentimiento (P0)
 
+> **Estado (2026-12-13): implementada en local** (commit local, sin push ni despliegue), con las recomendaciones (a) y (b).
+> - Puerta de edad: tres selectores con validación, «Declaro que tengo 18 años o más», normas de contenido enlazadas, sin texto «provisional» y botón «Continuar».
+> - Bloqueo persistente: `/verificar-edad` y la API no vuelven a dar acceso tras declararse menor.
+> - `/acceder`: una sola aceptación de términos, privacidad y normas de contenido.
+> - Páginas legales con navegación y dos documentos nuevos (`contenido`, `contratacion`), aún «en preparación».
+> - Enlace a contratación en `/planes`; pie de la landing ampliado.
+> - Defecto previo corregido: la API aceptaba fechas inexistentes (31/02).
+> - Pruebas: age-gate 40/40, auth 23/23, locked-photo 16/16 y csp-report 8/8.
+> - **Pendiente fuera del código:** textos legales (L-2/L-3) y valoración jurídica (L-1).
+
 **Incidencias**
 - [D] UX-001: textos legales vacíos.
 - [D] UX-002: el consentimiento de edad no tiene enlaces.
@@ -307,6 +317,7 @@ Base: `docs/AUDITORIA_UX_UI_FUNCIONAL_KASCAI.md` (46 hallazgos; commit local `95
   - No encontrado o no pagado → «No hemos podido confirmar el pago. Si se ha cobrado, se reflejará en unos minutos», con un enlace de ayuda.
 - **Impago:** CTA principal «Actualizar método de pago» (portal).
 - **Proxy:** las rutas desconocidas muestran la 404 sin pasar por la puerta de edad. La 404 no tiene contenido adulto.
+- **Código 404 real:** con `cacheComponents`, la primera visita a una ruta dinámica inexistente (p. ej. `/legal/otro`) responde 200 en streaming con la página «no encontrada», y 404 en las siguientes (comprobado en la fase 1). Hay que comprobarlo en el proxy con la lista de documentos y rutas conocidas.
 
 **Riesgos de regresión**
 - Ocultar información útil para el soporte (la referencia debe seguir visible).

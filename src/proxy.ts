@@ -18,6 +18,10 @@ export async function proxy(request: NextRequest) {
     console.info(JSON.stringify({ event: "security", op: "origin_check", outcome: "blocked", method: request.method, path: pathname }));
     return NextResponse.json({ error: "Petición no permitida.", code: "origin" }, { status: 403 });
   }
+  // Tras declararse menor, la puerta de edad muestra directamente el bloqueo (no un formulario que no sirve).
+  if (pathname === "/verificar-edad" && request.cookies.get("age_blocked")?.value === "1") {
+    return NextResponse.redirect(new URL("/bloqueado", request.url));
+  }
   if (isPublicPath(pathname)) return NextResponse.next(); // sin contenido privado ni llamadas de pago
   // Configuración incompleta (o Vercel sin Supabase): nunca se abre en modo local, sin cuentas ni cobros.
   if (deploymentMode() === "misconfigured") {

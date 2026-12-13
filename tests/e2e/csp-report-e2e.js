@@ -20,7 +20,7 @@ const check = (label, ok, detail = "") => { ok ? pass++ : fail++; console.log(`$
     p.on("console", (m) => { if (/Content.Security.Policy|Content-Security-Policy|Refused to/i.test(m.text())) reports.push(m.text().slice(0, 200)); });
     p.on("pageerror", (e) => errors.push(e.message.slice(0, 160)));
     await p.goto(BASE + "/verificar-edad");
-    await p.fill("input[type=date]", "1990-05-01");
+    for (const [l, v] of [["Día", "1"], ["Mes", "5"], ["Año", "1990"]]) await p.selectOption(`select[aria-label=${l}]`, v);
     for (const c of await p.$$("input[type=checkbox]")) await c.check();
     await p.click("button[type=submit]");
     await p.waitForURL(BASE + "/");

@@ -9,7 +9,7 @@
 | B-4 | Correo transaccional | SMTP propio (p. ej. Resend) con dominio verificado | EMAIL-1, OTP para usuarios reales |
 | B-5 | Pasarela de pagos (LIVE) | Stripe integrado en TEST. Antes de LIVE: confirmar con Stripe que admite la actividad (contenido para adultos figura entre sus negocios restringidos) y autorización expresa | Cobros reales |
 | B-6 | Datos empresariales | Razón social, NIF, domicilio, contacto, DPO si aplica | LEG-1/2, facturación |
-| B-7 | Verificación de edad certificada | Elegir proveedor (contratación) | AGE-1 |
+| B-7 | ~~Verificación de edad certificada~~ **Decisión 2026-12-13: no se contrata proveedor para el lanzamiento.** Se mantiene la autodeclaración (+18, normas de contenido, bloqueo de menores), que NO es una verificación efectiva. Pendiente: valoración jurídica del riesgo (L-1 en `docs/PLAN_CORRECCION_UX_KASCAI.md`) | Asesoría legal | AGE-1, producción |
 | B-8 | Dominio comercial | Dominio y DNS | Producción, correo |
 
 Al resolver B-1, añade también en Vercel (Preview): `AUTH_GOOGLE_ENABLED=true` solo cuando Google esté configurado y

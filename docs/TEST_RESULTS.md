@@ -1,5 +1,13 @@
 # Resultados de pruebas
 
+## 2026-12-13 · Fase 1 UX: edad, consentimiento y legales (solo entorno aislado)
+- Unitarias: 331/331 (nuevas en `age-gate.test.ts`: fecha por selectores, 29/2, límites de 18 años, formato estricto). `tsc`, `eslint`, `next build`: OK.
+- Simulado (app `next start` + Supabase y Venice simulados): **age-gate 40/40** (nuevo: validación, bloqueo persistente,
+  API, legales, 7 resoluciones de 320×568 a 1440×900 y horizontal, axe sin violaciones en 390 y 1440), auth 23/23,
+  locked-photo 16/16, csp-report 8/8.
+- `create-e2e.js` falla tras la puerta de edad porque es una prueba antigua del modo local (sin cuentas): no relacionado.
+- **No probado**: Safari en iPhone y Chrome en Android reales (selectores nativos), Preview, Supabase real.
+
 ## 2026-12-12 · Bloque D1: memoria fiable (solo entorno aislado)
 - Unitarias: 326/326 (21 nuevas de memoria). `tsc`, `eslint`, `next build`: OK.
 - PostgreSQL local (`npm run test:db`): 430 PASS (45 nuevos: memory-d1, memory-concurrency, rollback-0023).
