@@ -404,3 +404,14 @@ Se guarda con la pareja (`characters.persona`, jsonb), se fija al crearla y se m
 **Zona horaria fija** (`Europe/Madrid`).
 
 **Sin medir en real:** la calidad del extractor ante intentos de inyección reales, la latencia real y el coste real.
+
+## Activación en Preview (13-12-2026)
+
+- 0023 aplicada al Supabase real en una transacción (`schema_migrations` 0023). Antes: reconsulta idéntica a la instantánea; después: solo 7 columnas nuevas en `conversations` y 5 funciones `memory_*` con permiso exclusivo de `service_role`; resto de tablas, facturación, Storage, RLS, políticas y disparadores sin cambios. Reversión `supabase/rollback/0023_rollback.sql` probada contra el esquema real (4 → 16 → 4 diferencias, las 4 propias del entorno de pruebas). Compatibilidad con el código anterior: `tests/db/compat-0023-deployed.test.sql`.
+- Preview `88ac6ab` (READY). Humo 17/17. Suites reales (Supabase real + Stripe TEST + Venice simulado): provenance 14, real-supabase 90, multi-partner 31, partner-switch 25, stripe 65, account-deletion 31, voice-supabase 16, billing-c-real 34; 0 fallos.
+- Prueba real de memoria en Vercel (`scratchpad/activD/real-memory.sh`, cuenta temporal, extractor y chat reales): 13 PASS, 3 FAIL.
+  - Pareja con 320 mensajes: la carga responde (≈3 s) y el extractor termina después en Vercel (`after()` → `waitUntil`) y persiste la memoria (versión 1, ≈5,5 s tras la respuesta), cursor = último mensaje, sin reserva ni fallos. Recargar no repite la extracción.
+  - Chat real con la ventana llena (>300 mensajes): tras 3 mensajes no se actualiza; tras el 4.º, versión 2 con el dato nuevo y los anteriores conservados.
+  - RPC `memory_claim` con la clave pública: rechazada.
+  - Los 3 FAIL son de diseño de la prueba: la cuenta temporal no tiene plan (1 pareja activa) y `partners_reconcile` (0019) bloqueó la 2.ª pareja insertada por SQL, así que la concurrencia y el aislamiento con datos en ambas parejas quedaron sin verificar en real. Script corregido (activa P2 con `PUT /api/partners`), pendiente de autorización para repetirlo.
+- Coste real de Venice: 0,001348 USD (saldo antes/después), de un máximo de 0,05 USD.
