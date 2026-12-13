@@ -25,7 +25,7 @@ const FAKE = 'http://127.0.0.1:3903/api/v1';
   console.log('stored character keeps real age:', JSON.stringify(stored), '| header shows:', (await p.locator('main:visible').innerText()).match(/Lucy · \d+ años/)?.[0]);
   await p.fill('textarea', 'Nena, ¿qué tal el día?');
   await p.click('[aria-label="Enviar"]');
-  await p.waitForFunction(() => /en línea/.test(document.querySelector('header')?.innerText ?? ''), null, { timeout: 20000 });
+  await p.waitForFunction(() => { const h = document.querySelector("header"); return h?.dataset.state ? h.dataset.state === "idle" : /en línea/.test(h?.innerText ?? ""); }, null, { timeout: 20000 });
   const bubbles = await p.locator('main:visible p.whitespace-pre-wrap').allTextContents();
   console.log('chat with "Nena…" works (not blocked):', bubbles.length >= 2, '| alerts:', await p.locator('footer [role=alert]').count());
   console.log('errors', errs);

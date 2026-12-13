@@ -1,6 +1,16 @@
 # Continuación
 
-**Última sesión:** 2026-12-13 (ver 4w) · Anterior: 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
+**Última sesión:** 2026-12-13 (ver 4x) · Anterior: 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
+
+## Sesión 4x (2026-12-13): fase 3 UX, chat en móvil (solo local, sin push)
+- Cabecera: nombre completo a 320 px; cambio de pareja tocando nombre o retrato (⌄); sin «en línea» ni punto verde;
+  «IA · disponible» solo desde 640 px. Panel de información como hoja inferior/lateral (Escape, tocar fuera, foco).
+- Un solo aviso visible con «N avisos más»; compositor ≤ 96 px en pantallas bajas; accesos rápidos ocultos al escribir
+  (táctil) y como iconos en horizontal; el chat sigue el final solo si ya se estaba al final.
+- Teclado: `interactive-widget=resizes-content` y ajuste con `visualViewport` (iOS). **Solo probado simulado.**
+- Las pruebas E2E ya no esperan «en línea»: usan `header[data-state=idle]`.
+- Pendientes previos al lanzamiento añadidos: UX-NEXT (`next` tras iniciar sesión) y UX-PRICE-CACHE (caché de 1 h).
+- **Esperando aprobación para la fase 4.**
 
 ## Sesión 4w (2026-12-13): fase 2 UX, oferta coherente y conversión (solo local, sin push)
 - Catálogo único (`src/lib/kascai/offer.ts` + `src/lib/server/offer.ts`): landing, FAQ y `/planes` muestran los mismos

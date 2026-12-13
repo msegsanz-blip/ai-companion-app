@@ -191,6 +191,13 @@ Base: `docs/AUDITORIA_UX_UI_FUNCIONAL_KASCAI.md` (46 hallazgos; commit local `95
 
 ## Fase 3 · Chat móvil: cabecera, espacio y teclado (P1)
 
+> **Estado (2026-12-13): implementada en local** (commit local, sin push ni despliegue), con las decisiones aprobadas
+> (h) H1 —cambiar de pareja tocando el nombre o el retrato, con ⌄— e (i) I2 en móvil / I1 en tablet y escritorio.
+> Diferencias con esta propuesta: no se extraen `ChatHeader`/`Composer` (solo `InfoSheet` y los hooks de
+> desplazamiento y teclado, en `src/components/kascai/chat/layout.tsx`, para no mover la lógica de envío ya corregida en
+> C-9); el aviso de error no se cierra solo al «tocar» la conversación, sino con su botón o a los 7 s. El teclado real
+> sigue pendiente de dispositivo (fase 8). Pruebas: `docs/TEST_RESULTS.md`.
+
 **Incidencias**
 - [D] UX-008: nombre truncado a 320 px.
 - [D] UX-009: espacio útil mínimo (con un [R] para el teclado real).

@@ -1,5 +1,28 @@
 # Resultados de pruebas
 
+## 2026-12-13 · Fase 3 UX: chat en móvil (solo entorno aislado)
+- Unitarias: 343/343 (nuevas en `chat-ui.test.ts`: cola de avisos, área visible con teclado, seguimiento del final,
+  alto máximo del compositor). `tsc`, `eslint`, `next build`: OK.
+- **Todo SIMULADO** (Chromium con emulación móvil, app real con Supabase y Venice simulados). `chat-mobile-e2e` **86/86**,
+  en 320×568, 375×667, 390×844, 430×932, 768×1024, 1440×900 y horizontal 568×320 y 844×390, con conversación larga,
+  fotos, vídeo y notas de voz:
+  - nombre completo en todas (antes «M…» a 320), sin «en línea», controles de cabecera ≥ 44 px, sin desbordamiento;
+  - con 4 avisos a la vez se ve 1 (antes 4; área de mensajes a 320×568: 0 % → 53 %; 568×320: 0 % → 39 %);
+  - compositor con texto largo ≤ 96 px en pantallas bajas (antes 132); en 568×320 la conversación pasa del 18 % al 46 %;
+  - selector y panel de información dentro de la pantalla, Escape / tocar fuera los cierran, el foco vuelve;
+  - cambio de pareja tocando el nombre, bloqueado con una respuesta en curso, conversación conservada al volver;
+  - desplazamiento: leyendo arriba no salta; al enviar baja al final; contenido que crece al final se sigue;
+  - envío sin red: texto conservado y aviso; el botón de un aviso responde con el teclado abierto;
+  - teclado **simulado** (visualViewport a 480 px): el chat se ajusta, el cuadro queda encima y se ve el último mensaje
+    (comprobado además 10/10 en repetición).
+- Regresión: offer-conversion 55/55, locked-photo 16/16, voice-billing 40/40, memory-d1 32/32, auth 23/23,
+  age-gate 36/36, csp-report 8/8, http-security 23/23, storage-writes 14/14, video-provenance 26/26.
+- Defecto encontrado y corregido durante la regresión (voice-billing): con el cursor en el cuadro, al pulsar un botón de
+  un aviso reaparecían los accesos rápidos, el pie crecía y el toque se perdía. Ahora reaparecen a los 300 ms.
+- **No ejecutado**: `partner-switch-e2e` y `multi-partner-e2e` (exigen Supabase real, prohibido en esta fase; el cambio
+  de pareja se cubre en `chat-mobile-e2e`), `voice-e2e2`, `video-ui-test` y `create-e2e` (modo local antiguo sin cuentas).
+- **No probado**: teclado real en Safari iPhone y Chrome Android, VoiceOver/TalkBack, Preview, Supabase real.
+
 ## 2026-12-13 · Fase 2 UX: oferta coherente y conversión (solo entorno aislado)
 - Unitarias: 338/338 (nuevas en `offer.test.ts`: importes, prestaciones por plan desde el catálogo, reglas de la prueba,
   textos de créditos y FAQ, «Popular», umbral del 80 % del contador, correo de soporte). `tsc`, `eslint`, `next build`: OK.

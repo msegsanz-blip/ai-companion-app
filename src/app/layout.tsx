@@ -16,6 +16,8 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
+  // Chrome Android: el teclado reduce el área del diseño en lugar de taparla (fase 3 UX: chat).
+  interactiveWidget: "resizes-content",
   themeColor: "#f8f4ee",
 };
 

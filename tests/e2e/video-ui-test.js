@@ -34,7 +34,7 @@ const character = { id: 'clara', name, age, appearance, voiceId: 'f-calida', por
   }, character);
   await p.goto(BASE + '/chat');
   await p.waitForSelector('textarea[aria-label^="Mensaje para"]');
-  const idle = () => p.waitForFunction(() => /en línea/.test(document.querySelector('header')?.innerText ?? ''), null, { timeout: 30000, polling: 200 });
+  const idle = () => p.waitForFunction(() => { const h = document.querySelector("header"); return h?.dataset.state ? h.dataset.state === "idle" : /en línea/.test(h?.innerText ?? ""); }, null, { timeout: 30000, polling: 200 });
 
   // 1. Video with no photos yet -> portrait
   await p.click('text=Pedir vídeo');

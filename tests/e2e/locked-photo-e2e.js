@@ -35,7 +35,7 @@ const check = (label, ok, detail = "") => { ok ? pass++ : fail++; console.log(`$
   if (!seeded.ok) throw new Error(`seed failed: ${seeded.status}`);
   await p.goto(BASE + "/chat");
   await p.waitForSelector("textarea[aria-label^='Mensaje para']");
-  const idle = () => p.waitForFunction(() => /en línea/.test(document.querySelector("header")?.innerText ?? ""), null, { timeout: 30000, polling: 200 });
+  const idle = () => p.waitForFunction(() => { const h = document.querySelector("header"); return h?.dataset.state ? h.dataset.state === "idle" : /en línea/.test(h?.innerText ?? ""); }, null, { timeout: 30000, polling: 200 });
   const askPhoto = async () => { await p.click("text=Pedir foto"); await idle(); await p.waitForTimeout(300); };
 
   // 1. Primera foto: gratuita y visible

@@ -97,7 +97,7 @@ const features = (page, id) => page.locator(`[data-testid=${id}] li`).allInnerTe
   const send = async (text) => {
     await box.fill(text);
     await p.click("[aria-label=Enviar]");
-    await p.waitForFunction(() => /en línea/.test(document.querySelector("header")?.innerText ?? ""), null, { timeout: 20000 });
+    await p.waitForFunction(() => { const h = document.querySelector("header"); return h?.dataset.state ? h.dataset.state === "idle" : /en línea/.test(h?.innerText ?? ""); }, null, { timeout: 20000 });
     await p.waitForTimeout(300);
   };
   await send("Hola, ¿qué tal?");

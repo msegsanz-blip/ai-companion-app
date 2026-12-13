@@ -15,6 +15,8 @@ import { voiceById, voiceSummary } from "@/lib/voice/catalog";
 import { wantsSpokenReply } from "@/lib/voice/intent";
 import type { Character, ChatMessage, StorageMode } from "@/lib/types";
 import { trialView, type TrialUsage } from "@/lib/kascai/offer";
+import { composerMaxHeight, noticeQueue } from "@/lib/kascai/chat-ui";
+import { InfoSheet, useChatScroll, useKeyboardViewport } from "@/components/kascai/chat/layout";
 
 type Pending = null | "text" | "image" | "video" | "voice";
 /** Audio de la respuesta, decidido y generado en el servidor (una sola vez). */
@@ -70,7 +72,6 @@ export default function ChatPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [showInfo, setShowInfo] = useState(false);
   const [viewer, setViewer] = useState<{ src: string; alt: string } | null>(null);
-  const endRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
   const noticeTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -171,17 +172,27 @@ export default function ChatPage() {
     if (mode === "local" && character) void localStore.saveMessages(messages);
   }, [messages, mode, character]);
 
-  useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [messages, pending]);
+  // Fase 3 UX: el chat sigue el último mensaje solo si ya se estaba al final; con el teclado de iPhone, se ajusta al
+  // área visible; en táctil, los accesos «Pedir foto / vídeo» se ocultan mientras se escribe.
+  const lastMessage = messages[messages.length - 1];
+  const { scrollRef, contentRef, onScroll, onUserScroll } = useChatScroll(character?.id ?? null, { length: messages.length, lastIsMine: lastMessage?.role === "user" }, pending);
+  const keyboard = useKeyboardViewport();
+  const [typing, setTyping] = useState(false);
+  // Al salir del cuadro, los accesos rápidos vuelven con un pequeño retraso: si aparecieran en el acto, el pie crecería
+  // justo durante el toque y el botón pulsado (p. ej. el de un aviso) se movería bajo el dedo.
+  const typingTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(typingTimer.current), []);
+  const closeInfo = useCallback(() => setShowInfo(false), []);
 
-  // Campo de texto que crece con el contenido (hasta ~5 líneas).
+  // Campo de texto que crece con el contenido (≈ 4 líneas en pantallas bajas, 5–6 en el resto) y luego se desplaza.
   useEffect(() => {
     const el = textRef.current;
     if (!el) return;
+    const cap = composerMaxHeight(window.innerHeight);
     el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 132)}px`;
-  }, [input]);
+    el.style.height = `${Math.min(el.scrollHeight, cap)}px`;
+    el.style.overflowY = el.scrollHeight > cap ? "auto" : "hidden";
+  }, [input, keyboard]);
 
   const flash = useCallback((text: string) => {
     setNotice(text);
@@ -352,6 +363,7 @@ export default function ChatPage() {
     const mod = moderateText(text);
     if (!mod.allowed) return flash(mod.reason);
     clearNotice();
+    setShowInfo(false);
 
     const optimistic: ChatMessage = {
       id: crypto.randomUUID(),
@@ -475,6 +487,7 @@ export default function ChatPage() {
     const note = voiceNote.take();
     if (!note) return;
     clearNotice();
+    setShowInfo(false);
     const optimistic: ChatMessage = {
       id: crypto.randomUUID(),
       role: "user",
@@ -599,47 +612,62 @@ export default function ChatPage() {
   }
 
   const status =
-    pending === "text" ? "escribiendo…" : pending === "voice" ? "grabando un audio…" : pending === "image" ? "preparando una foto…" : pending === "video" ? "preparando un vídeo…" : "en línea";
+    pending === "text" ? "escribiendo…" : pending === "voice" ? "grabando un audio…" : pending === "image" ? "preparando una foto…" : pending === "video" ? "preparando un vídeo…" : "IA · disponible";
+  // Un solo aviso visible a la vez (error > pago > oferta de voz > contador de prueba); los demás esperan su turno.
+  const notices = noticeQueue({
+    error: Boolean(notice),
+    paywall: Boolean(paywall),
+    voice: Boolean(voiceOffer),
+    trial: Boolean(trialInfo?.showInChat),
+    trialEnded: Boolean(trialInfo?.exhausted),
+  });
+  const more = notices.moreText ? <span className="shrink-0 text-xs text-ink-soft">{notices.moreText}</span> : null;
+  const openPortrait = () => setViewer({ src: character.portraitUrl, alt: `Retrato de ${character.name}` });
+  const nameBlock = (
+    <>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={character.portraitUrl} alt="" className="h-9 w-9 shrink-0 rounded-full object-cover sm:h-11 sm:w-11" />
+      <span className="min-w-0">
+        <span className="flex min-w-0 items-center gap-1">
+          <span data-partner-name className="truncate text-[16px] font-bold leading-tight">
+            {character.name}
+          </span>
+          {mode === "supabase" && <Icon name="chevron-down" className="h-4 w-4 shrink-0 text-ink-soft" />}
+        </span>
+        {/* Estado solo en tablet y escritorio («IA · disponible»): en móvil cada píxel es para el nombre. */}
+        <span className={`hidden truncate text-xs sm:block ${busy ? "text-brand" : "text-ink-soft"}`} aria-live="polite">
+          {status}
+        </span>
+      </span>
+    </>
+  );
 
   return (
-    <div className="flex h-dvh flex-col bg-cream text-ink">
-      {/* Cabecera */}
-      <header className="z-20 border-b border-line/80 bg-paper/90 pt-[env(safe-area-inset-top)] backdrop-blur-xl">
-        <div className="mx-auto flex h-16 max-w-3xl items-center gap-2 px-2 sm:px-4">
+    <div
+      data-chat-root
+      className="fixed inset-x-0 top-0 flex h-dvh flex-col bg-cream text-ink"
+      style={keyboard ? { height: keyboard.height, transform: keyboard.top ? `translateY(${keyboard.top}px)` : undefined } : undefined}
+    >
+      {/* Cabecera: atrás · pareja (tocar para cambiar) · información · cuenta */}
+      <header data-state={busy ? "busy" : "idle"} className="z-20 shrink-0 border-b border-line/80 bg-paper/90 pt-[env(safe-area-inset-top)] backdrop-blur-xl">
+        <div className="mx-auto flex h-16 max-w-3xl items-center gap-1 px-1.5 sm:gap-2 sm:px-4 [@media(max-height:500px)]:h-14">
           <Link href={mode === "supabase" ? "/parejas" : "/crear"} aria-label={mode === "supabase" ? "Mis parejas" : "Volver"} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-ink-soft hover:bg-cream-2">
             <Icon name="back" />
           </Link>
-          <button
-            type="button"
-            onClick={() => setViewer({ src: character.portraitUrl, alt: `Retrato de ${character.name}` })}
-            aria-label={`Ampliar el retrato de ${character.name}`}
-            className="relative shrink-0 rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
-          >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={character.portraitUrl} alt="" className="h-11 w-11 rounded-full object-cover" />
-            <span className="absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-paper bg-emerald-500" />
-          </button>
-          <button type="button" onClick={() => setShowInfo((v) => !v)} className="min-w-0 flex-1 px-1 text-left" aria-expanded={showInfo} aria-controls="partner-info">
-            <span className="block truncate text-[16px] font-bold leading-tight">{character.name}</span>
-            <span className={`block truncate text-xs ${busy ? "text-brand" : "text-ink-soft"}`} aria-live="polite">
-              {status}
-            </span>
-          </button>
-          {mode === "supabase" && (
-            <div className="relative shrink-0">
+          {mode === "supabase" ? (
+            <div className="relative flex min-w-0 flex-1">
               <button
                 type="button"
                 onClick={() => setSwitcher((v) => !v)}
                 disabled={busy || switching}
-                aria-label="Cambiar de pareja"
+                aria-label={`${character.name}. Cambiar de pareja`}
                 aria-haspopup="menu"
                 aria-expanded={switcher}
                 aria-controls="partner-switcher"
                 title={busy ? "Espera a que termine la respuesta para cambiar de pareja" : "Cambiar de pareja"}
-                className="flex h-11 touch-manipulation items-center gap-1 rounded-full border border-line px-3 text-sm font-semibold text-ink-soft hover:bg-cream-2 disabled:opacity-50"
+                className="flex min-h-11 min-w-0 max-w-full touch-manipulation items-center gap-2.5 rounded-2xl py-1 pl-1 pr-2 text-left transition hover:bg-cream-2 disabled:cursor-default disabled:hover:bg-transparent"
               >
-                <Icon name="heart" className="h-4 w-4" />
-                <span className="hidden sm:inline">Parejas</span>
+                {nameBlock}
               </button>
               {switcher && (
                 <PartnerSwitcher
@@ -654,13 +682,18 @@ export default function ChatPage() {
                 />
               )}
             </div>
+          ) : (
+            <button type="button" onClick={() => setShowInfo(true)} className="flex min-h-11 min-w-0 flex-1 items-center gap-2.5 rounded-2xl py-1 pl-1 pr-2 text-left hover:bg-cream-2">
+              {nameBlock}
+            </button>
           )}
           <button
             type="button"
             onClick={() => setShowInfo((v) => !v)}
             aria-label={`Información de ${character.name}`}
             aria-expanded={showInfo}
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-ink-soft hover:bg-cream-2"
+            aria-controls="partner-info"
+            className="ml-auto flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-ink-soft hover:bg-cream-2"
           >
             <Icon name="info" />
           </button>
@@ -673,55 +706,15 @@ export default function ChatPage() {
             />
           )}
         </div>
-
-        {showInfo && (
-          <section id="partner-info" className="mx-auto max-w-3xl animate-rise border-t border-line/70 px-4 pb-5 pt-4">
-            <div className="flex gap-4">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={character.portraitUrl} alt="" className="h-20 w-20 shrink-0 rounded-2xl object-cover" />
-              <div className="min-w-0 text-sm">
-                <p className="font-display text-lg font-bold">{character.name}</p>
-                {character.age && <p className="text-ink-soft">{character.age} años</p>}
-                {voice && <p className="text-ink-soft">Voz: {voiceSummary(voice)}</p>}
-                <p className="mt-1 text-xs text-ink-soft">Personaje ficticio generado por IA.</p>
-              </div>
-            </div>
-            <div className="mt-4 rounded-2xl border border-line bg-cream p-4 text-sm">
-              <p className="flex items-center gap-2 font-semibold">
-                <Icon name="memory" className="h-4 w-4 text-brand" /> Lo que {character.name} recuerda de ti
-              </p>
-              {memory.length ? (
-                <ul className="mt-2 space-y-1 text-ink-soft">
-                  {memory.map((m) => (
-                    <li key={m}>· {m}</li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="mt-2 text-ink-soft">Aún nada. Irá guardando lo importante que le cuentes.</p>
-              )}
-            </div>
-            <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
-              {mode === "supabase" ? (
-                <Link href="/parejas" className="font-semibold text-brand-deep underline underline-offset-2">
-                  Editar o eliminar en Mis parejas
-                </Link>
-              ) : (
-                <button type="button" onClick={deletePartner} className="font-semibold text-brand-deep underline underline-offset-2">
-                  Eliminar pareja
-                </button>
-              )}
-            </div>
-          </section>
-        )}
       </header>
 
       {/* Mensajes */}
-      <main className="flex-1 overflow-y-auto overscroll-contain">
-        <div className="mx-auto max-w-3xl space-y-2 px-3 py-5 sm:px-5">
-          <div className="mb-5 flex flex-col items-center text-center">
-            <button type="button" onClick={() => setViewer({ src: character.portraitUrl, alt: `Retrato de ${character.name}` })} aria-label={`Ampliar el retrato de ${character.name}`}>
+      <main ref={scrollRef} onScroll={onScroll} onWheel={onUserScroll} onTouchStart={onUserScroll} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+        <div ref={contentRef} className="mx-auto max-w-3xl space-y-2 px-3 py-4 sm:px-5 sm:py-5">
+          <div className="mb-4 flex flex-col items-center text-center sm:mb-5">
+            <button type="button" onClick={openPortrait} aria-label={`Ampliar el retrato de ${character.name}`}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={character.portraitUrl} alt="" className="h-24 w-24 rounded-[1.75rem] object-cover shadow-soft" />
+              <img src={character.portraitUrl} alt="" className="h-20 w-20 rounded-[1.5rem] object-cover shadow-soft sm:h-24 sm:w-24 sm:rounded-[1.75rem]" />
             </button>
             <p className="mt-3 font-display text-lg font-bold">
               {character.name}
@@ -749,27 +742,41 @@ export default function ChatPage() {
           ))}
 
           {pending && <PendingBubble kind={pending} />}
-          <div ref={endRef} />
         </div>
       </main>
 
       {/* Redacción */}
-      <footer className="border-t border-line/80 bg-paper/95 backdrop-blur-xl">
+      <footer className="shrink-0 border-t border-line/80 bg-paper/95 backdrop-blur-xl">
         <div className="mx-auto max-w-3xl px-3 pb-safe pt-2 sm:px-5">
-          {paywall && (
-            <div className="mb-2 rounded-2xl border border-line bg-paper p-3 text-sm" role="status">
+          {notices.top === "error" && notice && (
+            <div data-notice="error" role="alert" className="mb-2 flex items-start gap-2 rounded-2xl border border-brand/25 bg-brand-soft py-1.5 pl-3 pr-1 text-sm text-brand-deep">
+              <Icon name="alert" className="mt-1.5 h-4 w-4 shrink-0" />
+              <p className="flex-1 py-1">
+                {notice}
+                {notices.moreText && <span className="ml-1.5 text-xs text-ink-soft">· {notices.moreText}</span>}
+              </p>
+              <button type="button" onClick={clearNotice} aria-label="Cerrar el aviso" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full hover:bg-paper/60">
+                <Icon name="close" className="h-4 w-4" />
+              </button>
+            </div>
+          )}
+          {notices.top === "paywall" && paywall && (
+            <div data-notice="paywall" className="mb-2 rounded-2xl border border-line bg-paper px-3 py-2.5 text-sm" role="status">
               <p className="text-ink">{paywall}</p>
-              <div className="mt-2 flex flex-wrap gap-2">
-                <Link href="/planes" className="rounded-full bg-brand px-3.5 py-1.5 font-semibold text-paper">Ver planes</Link>
-                <Link href="/planes#creditos-h" className="rounded-full border border-line px-3.5 py-1.5 font-semibold text-ink hover:bg-cream-2">
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <Link href="/planes" className="inline-flex min-h-9 items-center rounded-full bg-brand px-3.5 font-semibold text-paper">Ver planes</Link>
+                <Link href="/planes#creditos-h" className="inline-flex min-h-9 items-center rounded-full border border-line px-3.5 font-semibold text-ink hover:bg-cream-2">
                   Comprar créditos
                 </Link>
-                <button type="button" onClick={() => setPaywall(null)} className="ml-auto text-ink-soft underline underline-offset-2">Cerrar</button>
+                <span className="ml-auto flex items-center gap-2">
+                  {more}
+                  <button type="button" onClick={() => setPaywall(null)} className="inline-flex min-h-9 items-center px-1 text-ink-soft underline underline-offset-2">Cerrar</button>
+                </span>
               </div>
             </div>
           )}
-          {voiceOffer && (
-            <div data-testid="voice-offer" className="mb-2 rounded-2xl border border-line bg-cream-2/60 px-3 py-2 text-[13px] leading-snug" role="status">
+          {notices.top === "voice" && voiceOffer && (
+            <div data-notice="voice" data-testid="voice-offer" className="mb-2 rounded-2xl border border-line bg-cream-2/60 px-3 py-2 text-[13px] leading-snug" role="status">
               {voiceOfferState === "done" ? (
                 <p className="text-ink">
                   Notas de voz con créditos activadas. La próxima respuesta con voz usará tus créditos si no te quedan notas incluidas.
@@ -788,32 +795,28 @@ export default function ChatPage() {
                     type="button"
                     onClick={() => void activateVoiceCredits()}
                     disabled={voiceOfferState === "busy"}
-                    className="rounded-full bg-brand px-3 py-1 font-semibold text-paper disabled:opacity-60"
+                    className="inline-flex min-h-9 items-center rounded-full bg-brand px-3 font-semibold text-paper disabled:opacity-60"
                   >
                     Activar notas de voz con créditos
                   </button>
                 )}
                 {voiceOfferState !== "done" && voiceOffer.reason === "no_credits" && (
-                  <Link href="/planes#creditos-h" className="rounded-full border border-line px-3.5 py-1.5 font-semibold text-ink hover:bg-cream-2">
+                  <Link href="/planes#creditos-h" className="inline-flex min-h-9 items-center rounded-full border border-line px-3.5 font-semibold text-ink hover:bg-cream-2">
                     Ver créditos
                   </Link>
                 )}
                 {voiceOfferState === "error" && <span className="text-brand-deep">No se pudo activar. Inténtalo de nuevo.</span>}
-                <button type="button" onClick={dismissVoiceOffer} className="ml-auto text-ink-soft underline underline-offset-2">
-                  {voiceOfferState === "done" ? "Cerrar" : "Ahora no"}
-                </button>
+                <span className="ml-auto flex items-center gap-2">
+                  {more}
+                  <button type="button" onClick={dismissVoiceOffer} className="inline-flex min-h-9 items-center px-1 text-ink-soft underline underline-offset-2">
+                    {voiceOfferState === "done" ? "Cerrar" : "Ahora no"}
+                  </button>
+                </span>
               </div>
             </div>
           )}
-          {notice && (
-            <p role="alert" className="mb-2 flex gap-2 rounded-2xl border border-brand/25 bg-brand-soft px-3 py-2 text-sm text-brand-deep">
-              <Icon name="alert" className="mt-0.5 h-4 w-4 shrink-0" />
-              {notice}
-            </p>
-          )}
-
-          {trialInfo?.showInChat && !trialInfo.exhausted && (
-            <p data-testid="trial-counter" role="status" className="mb-2 flex items-center gap-2 px-1 text-[13px] text-ink-soft">
+          {notices.top === "trial" && trialInfo && (
+            <p data-notice="trial" data-testid="trial-counter" role="status" className="mb-1.5 flex items-center gap-2 px-1 text-[13px] text-ink-soft">
               <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-brand" aria-hidden />
               <span className="flex-1">{trialInfo.text}</span>
               <Link href="/planes" className="inline-flex min-h-8 items-center font-semibold text-brand-deep underline-offset-2 hover:underline">
@@ -823,7 +826,7 @@ export default function ChatPage() {
           )}
 
           {trialInfo?.exhausted && voiceNote.state === "idle" ? (
-            <div data-testid="trial-ended" className="rounded-3xl border border-brand/30 bg-brand-soft/60 p-4">
+            <div data-testid="trial-ended" className="rounded-3xl border border-brand/30 bg-brand-soft/60 p-4 [@media(max-height:500px)]:p-3">
               <p className="font-semibold text-ink">Has terminado tu prueba gratuita</p>
               <p className="mt-1 text-sm leading-snug text-ink-soft">
                 Has usado los {trialInfo.limit} mensajes de prueba. {character.name} y vuestra conversación se guardan: elige un plan
@@ -837,8 +840,10 @@ export default function ChatPage() {
             <VoiceNotePanel rec={voiceNote} busy={busy} onSend={() => void sendVoiceNote()} />
           ) : (
           <>
-          {!attachment && (
-            <div className="mb-2 flex gap-2 overflow-x-auto [scrollbar-width:none]">
+          {/* Accesos rápidos: ocultos mientras se escribe en táctil (vuelven al cerrar el teclado) y, en horizontal con
+              poca altura, pasan a iconos dentro de la fila del compositor. */}
+          {!attachment && !typing && (
+            <div data-chips className="mb-2 flex gap-2 overflow-x-auto [scrollbar-width:none] [@media(max-height:500px)]:hidden">
               <Chip onClick={() => requestMedia("image")} disabled={busy} icon="photo">
                 Pedir foto
               </Chip>
@@ -851,9 +856,9 @@ export default function ChatPage() {
           {attachment && (
             <div className="mb-2 flex items-center gap-3 rounded-2xl border border-line bg-cream p-2">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={attachment} alt="Foto adjunta" className="h-14 w-14 rounded-xl object-cover" />
+              <img src={attachment} alt="Foto adjunta" className="h-14 w-14 rounded-xl object-cover [@media(max-height:500px)]:h-10 [@media(max-height:500px)]:w-10" />
               <p className="flex-1 text-sm text-ink-soft">Foto lista para enviar{input.trim() ? "" : ". Puedes añadir un mensaje."}</p>
-              <button type="button" onClick={() => setAttachment(null)} aria-label="Quitar la foto" className="flex h-10 w-10 items-center justify-center rounded-full text-ink-soft hover:bg-cream-2">
+              <button type="button" onClick={() => setAttachment(null)} aria-label="Quitar la foto" className="flex h-11 w-11 items-center justify-center rounded-full text-ink-soft hover:bg-cream-2">
                 <Icon name="close" className="h-4 w-4" />
               </button>
             </div>
@@ -864,7 +869,7 @@ export default function ChatPage() {
               e.preventDefault();
               void sendMessage();
             }}
-            className="flex items-end gap-2"
+            className="flex items-end gap-1.5 sm:gap-2"
           >
             {features.userPhotos && (
               <>
@@ -874,16 +879,34 @@ export default function ChatPage() {
                   onClick={() => fileRef.current?.click()}
                   disabled={busy}
                   aria-label="Adjuntar una foto"
-                  className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-ink-soft transition hover:bg-cream-2 disabled:opacity-40"
+                  className="flex h-12 w-11 shrink-0 items-center justify-center rounded-full text-ink-soft transition hover:bg-cream-2 disabled:opacity-40 sm:w-12"
                 >
                   <Icon name="image" className="h-6 w-6" />
                 </button>
               </>
             )}
+            {!attachment && (
+              <span className="hidden shrink-0 [@media(max-height:500px)]:flex">
+                <button type="button" onClick={() => requestMedia("image")} disabled={busy} aria-label="Pedir foto" className="flex h-12 w-11 items-center justify-center rounded-full text-brand hover:bg-cream-2 disabled:opacity-40">
+                  <Icon name="photo" className="h-5 w-5" />
+                </button>
+                <button type="button" onClick={() => requestMedia("video")} disabled={busy} aria-label="Pedir vídeo" className="flex h-12 w-11 items-center justify-center rounded-full text-brand hover:bg-cream-2 disabled:opacity-40">
+                  <Icon name="video" className="h-5 w-5" />
+                </button>
+              </span>
+            )}
             <textarea
               ref={textRef}
               value={input}
               onChange={(e) => setInput(e.target.value)}
+              onFocus={() => {
+                clearTimeout(typingTimer.current);
+                setTyping(window.matchMedia("(pointer: coarse)").matches);
+              }}
+              onBlur={() => {
+                clearTimeout(typingTimer.current);
+                typingTimer.current = setTimeout(() => setTyping(false), 300);
+              }}
               onKeyDown={(e) => {
                 // Escritorio: Intro envía y Mayús+Intro hace salto de línea. En móvil, Intro es salto de línea.
                 if (e.key === "Enter" && !e.shiftKey && window.matchMedia("(pointer: fine)").matches) {
@@ -895,7 +918,7 @@ export default function ChatPage() {
               maxLength={MAX_MESSAGE_LENGTH}
               placeholder={attachment ? "Añade un mensaje…" : `Escribe a ${character.name}…`}
               aria-label={`Mensaje para ${character.name}`}
-              className="min-h-12 flex-1 resize-none rounded-3xl border border-line bg-cream px-4 py-3 text-base leading-snug outline-none transition placeholder:text-ink-soft/60 focus:border-brand"
+              className="min-h-12 min-w-0 flex-1 resize-none rounded-3xl border border-line bg-cream px-4 py-3 text-base leading-snug outline-none transition placeholder:text-ink-soft/60 focus:border-brand"
             />
             {features.voiceNotes && !input.trim() && !attachment ? (
               <button
@@ -920,6 +943,9 @@ export default function ChatPage() {
                 type="submit"
                 disabled={(!input.trim() && !attachment) || busy}
                 aria-label="Enviar"
+                // Enviar no cierra el teclado: el foco se queda en el cuadro de texto.
+                onPointerDown={(e) => e.preventDefault()}
+                onMouseDown={(e) => e.preventDefault()}
                 className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-brand text-paper shadow-lift transition active:scale-95 disabled:bg-ink/15 disabled:text-ink-soft disabled:shadow-none"
               >
                 <Icon name="send" className="h-5 w-5" />
@@ -931,6 +957,22 @@ export default function ChatPage() {
         </div>
       </footer>
 
+      {showInfo && (
+        <InfoSheet
+          name={character.name}
+          age={character.age}
+          voice={voice ? voiceSummary(voice) : null}
+          portraitUrl={character.portraitUrl}
+          memory={memory}
+          mode={mode}
+          onClose={closeInfo}
+          onOpenPortrait={() => {
+            setShowInfo(false);
+            openPortrait();
+          }}
+          onDelete={() => void deletePartner()}
+        />
+      )}
       {viewer && <Lightbox src={viewer.src} alt={viewer.alt} onClose={() => setViewer(null)} />}
     </div>
   );
@@ -1156,6 +1198,13 @@ function PartnerSwitcher({
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [onClose]);
+  // Anclada bajo el nombre (quien la abre) y nunca más alta que el espacio libre: en horizontal se desplaza por dentro.
+  const [pos] = useState(() => {
+    const r = document.querySelector('[aria-controls="partner-switcher"]')?.getBoundingClientRect();
+    const top = Math.round((r?.bottom ?? 64) + 6);
+    const left = Math.round(Math.max(12, Math.min(r?.left ?? 12, window.innerWidth - 300)));
+    return { top, left, maxHeight: Math.max(160, window.innerHeight - top - 12) };
+  });
   const item = "flex w-full touch-manipulation items-center gap-3 rounded-xl px-2 py-2.5 text-left hover:bg-cream-2";
   return createPortal(
     <>
@@ -1164,7 +1213,8 @@ function PartnerSwitcher({
         id="partner-switcher"
         role="menu"
         aria-label="Tus parejas"
-        className="fixed right-3 top-[calc(env(safe-area-inset-top)+4.25rem)] z-50 w-[min(18rem,calc(100vw-1.5rem))] rounded-2xl border border-line bg-paper p-2 shadow-soft sm:right-[max(0.75rem,calc((100vw-48rem)/2+0.75rem))]"
+        style={{ top: pos.top, left: pos.left, maxHeight: pos.maxHeight }}
+        className="fixed z-50 w-[min(18rem,calc(100vw-1.5rem))] animate-rise overflow-y-auto overscroll-contain rounded-2xl border border-line bg-paper p-2 shadow-soft"
       >
         {partners.map((p) => (
           <button

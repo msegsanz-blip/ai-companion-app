@@ -1,6 +1,6 @@
 import type { Feature } from "@/lib/kascai/content";
 
-type IconName = Feature["icon"] | "check" | "minus" | "play" | "plus" | "back" | "send" | "image" | "close" | "info" | "pause" | "stop" | "alert" | "user" | "logout";
+type IconName = Feature["icon"] | "check" | "minus" | "play" | "plus" | "back" | "send" | "image" | "close" | "info" | "pause" | "stop" | "alert" | "user" | "logout" | "chevron-down";
 
 const paths: Record<IconName, string> = {
   memory: "M12 3a6 6 0 0 0-6 6c0 2.2 1.2 3.6 2.2 4.6.6.6.8 1.3.8 2.1V17h6v-1.3c0-.8.2-1.5.8-2.1 1-1 2.2-2.4 2.2-4.6a6 6 0 0 0-6-6Zm-3 17h6m-5 0a2 2 0 0 0 4 0",
@@ -14,6 +14,7 @@ const paths: Record<IconName, string> = {
   play: "M8 5.5v13l11-6.5-11-6.5Z",
   plus: "M12 5v14M5 12h14",
   back: "m15 18-6-6 6-6",
+  "chevron-down": "m6 9 6 6 6-6",
   send: "M4.5 19.5 20 12 4.5 4.5l2.3 7.5-2.3 7.5ZM6.8 12H13",
   image: "M4 7.5A2.5 2.5 0 0 1 6.5 5h11A2.5 2.5 0 0 1 20 7.5v9a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5v-9Zm0 7 4.5-4 4 3.5 2.5-2 5 4.5M15.5 9.5h.01",
   close: "M6 6l12 12M18 6 6 18",

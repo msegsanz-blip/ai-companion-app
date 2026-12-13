@@ -44,7 +44,7 @@ async function open(b, { blockAutoplay = false } = {}) {
   }, character);
   await p.goto(BASE + '/chat');
   await p.waitForSelector('textarea[aria-label^="Mensaje para"]');
-  p.idle = () => p.waitForFunction(() => /en línea/.test(document.querySelector('header')?.innerText ?? ''), null, { timeout: 30000, polling: 200 });
+  p.idle = () => p.waitForFunction(() => { const h = document.querySelector("header"); return h?.dataset.state ? h.dataset.state === "idle" : /en línea/.test(h?.innerText ?? ""); }, null, { timeout: 30000, polling: 200 });
   p.send = async (text) => { await p.fill('textarea', text); await p.click('[aria-label="Enviar"]'); await p.idle(); };
   return p;
 }
