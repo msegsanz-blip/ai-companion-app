@@ -1,6 +1,11 @@
 # Continuación
 
-**Última sesión:** 2026-12-13 (ver 4z) · Anterior: 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
+**Última sesión:** 2026-12-13 (ver 5a) · Anterior: 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
+
+## Sesión 5a (2026-12-13): fases 1–5 UX publicadas en la Preview (`006cf21`)
+- Push autorizado de los 8 commits a `claude/kascai-diseno` → solo Preview (READY). Sin cambios en Supabase, `main`,
+  Producción ni Rolkyn. Stripe TEST sin webhooks. Prueba de humo real 43/43 con limpieza y recuentos idénticos.
+- Pendiente: compra pagada en Checkout TEST, generación con Venice, correo real, Google OAuth y dispositivos reales.
 
 ## Sesión 4z (2026-12-13): fase 5 UX, errores, 404, proxy y estados de pago (solo local, sin push)
 - Catálogo de mensajes (`src/lib/kascai/errors.ts`): texto humano por código de estado (0/401/403/404/408/413/429/5xx),

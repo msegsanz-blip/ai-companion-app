@@ -1,5 +1,36 @@
 # Resultados de pruebas
 
+## 2026-12-13 · Fases 1–5 UX publicadas en la Preview (`006cf21`, `dpl_44jWR73RS3STNyB5BMRLgnXCzmxA`)
+- Antes del push: rama `claude/kascai-diseno`, 8 commits propios (3 de documentación + fases 1–5), sin cambios en
+  `supabase/`, configuración de Next, dependencias ni Vercel; sin secretos en el diff; las tablas y funciones que usa el
+  código nuevo ya existían en migraciones aplicadas (0008–0019).
+- Vercel (solo lectura): rama de producción `main`; el despliegue es `target: preview`, READY; alias de la rama
+  `ai-companion-app-git-claude-kascai-diseno-msegsanz-blip.vercel.app`. Variables de Stripe, clave de servicio y
+  `AUTH_GOOGLE_ENABLED` solo en Preview y limitadas a la rama; `NEXT_PUBLIC_SUPPORT_EMAIL` sin definir (no se muestra
+  correo). Protección SSO activa; sin permisos temporales abiertos antes ni después.
+- Stripe (solo lectura): clave restringida de TEST; precios `livemode=false`; **ningún webhook** registrado (los pagos se
+  confirman consultando a Stripe): una compra de prueba no puede alcanzar Producción.
+- Prueba de humo en la Preview real **43/43** (permiso temporal de Vercel creado y revocado; cuenta temporal con código
+  generado por la API de administración, sin enviar correos; pareja de prueba con retrato local, sin Venice):
+  - landing con precios de la base de datos, sin desbordamiento a 390 y 320 px; cabeceras de seguridad;
+  - 404 en español sin puerta de edad; `/chat`, `/planes`, `/CHAT`, `/ch%61t` sin edad → puerta de edad; API → 403;
+    legales accesibles; POST de otro origen → 403;
+  - edad por autodeclaración, registro con código → `/crear`, perfil con la edad verificada; `/chat` sin pareja →
+    `/crear`; formulario de `/crear` (sin generar retrato);
+  - `/chat` con la pareja y el compositor a 390 y 320 px (sin enviar mensajes); `/parejas`; `/planes` (saldo, prueba,
+    suscripciones, paquetes, modo de prueba) e «Ir al chat»;
+  - vuelta de Stripe con sesión inexistente → «No hemos podido confirmar el pago»; cancelado; sesión LIVE → 400;
+  - Stripe TEST: Checkout de un paquete (URL `checkout.stripe.com`, `livemode=false`, sin pagar; sesión caducada) y su
+    confirmación → no confirmado; portal en «Actualizar método de pago» (`flow_data` aceptado por Stripe) y general;
+  - 404 con sesión; pareja inexistente → error controlado; tras cerrar sesión → 401; sin errores de JavaScript.
+  - Limpieza: retrato, usuario (en cascada) y cliente de Stripe TEST eliminados; recuentos del Supabase real idénticos
+    antes y después (1 perfil, 2 parejas, 2 conversaciones, 20 mensajes, 1 monedero, 1 cliente, 1 suscripción).
+- Observaciones: en la captura del chat a 320 px el retrato de la pareja de prueba aún no se veía (no se comprobó su
+  carga; la pareja se creó fuera del flujo normal). El navegador intentó cargar `vercel.live` (barra de Vercel en las
+  Preview), bloqueado por la red de este entorno; sin efecto en la app.
+- **No probado en la Preview**: compra pagada con tarjeta de prueba (Checkout alojado), pago asíncrono, impago real,
+  generación con Venice (texto, retrato, fotos, vídeo, voz), correo real de acceso, Google OAuth, dispositivos reales.
+
 ## 2026-12-13 · Fase 5 UX: errores, 404, proxy y estados de pago (solo entorno aislado)
 - Unitarias: 356/356 (nuevas en `errors-ux.test.ts`: mensajes por código de estado sin «Error NNN» ni datos internos,
   limpieza de mensajes antiguos con proveedor o referencia, código de soporte, estados de la vuelta de Stripe y rutas
