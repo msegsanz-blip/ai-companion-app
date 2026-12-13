@@ -65,8 +65,10 @@ Base: `docs/AUDITORIA_UX_UI_FUNCIONAL_KASCAI.md` (46 hallazgos; commit local `95
 | 6 | Navegación común, formularios y accesibilidad | UX-016, 024, 025, 026, 027, 028, 029, 035, 036, 037, 041 | 9 D, 1 R, 1 M | M |
 | 7 | Pulido opcional y preparación de lanzamiento | UX-044, 046 + mejoras M | M | S–M |
 | 8 | Validación en dispositivos reales y Preview | Todo lo NO PROBADO | — | M (con tu participación) |
+| V | Voz de la pareja: sección «Voz» con 5 voces y muestras pregrabadas | Decisión nueva (sustituye la muestra de voz en `/crear`) | Mejora de producto | M + ≈ 0,53 $ únicos |
+| E | Correos transaccionales (**requisito para producción**) | Decisión nueva | Falta (solo existe el código de acceso de Supabase) | L |
 
-**Orden:** 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8.
+**Orden:** 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8. El bloque V puede hacerse tras la fase 2. El bloque E es independiente de la UX y puede hacerse en paralelo a las fases 3–6; es obligatorio antes de producción. La memoria avanzada (D2) sigue aplazada.
 - Las fases 1 y 2 tocan sobre todo textos y la landing, así que son de bajo riesgo y desbloquean el lanzamiento.
 - Las fases 3 y 4 tocan `chat/page.tsx` (1158 líneas) y conviene hacerlas seguidas, extrayendo componentes.
 - La fase 6 introduce la cabecera común y se hace después para no mezclar cambios de navegación con los del chat.
@@ -142,9 +144,10 @@ Base: `docs/AUDITORIA_UX_UI_FUNCIONAL_KASCAI.md` (46 hallazgos; commit local `95
   - FAQ actualizada: ni «muy pronto» ni «pagos no disponibles».
   - La memoria aparece como una característica común a todos los planes.
   - Se elimina «Más elegido» o se cambia por «Recomendado».
-- **Voz:**
-  - Recomendado: ocultar el botón de escucha y cambiar el texto a «Le asignamos una voz y podrás cambiarla en Mis parejas».
-  - Opcional: activar la muestra de voz, que requiere TTS y por tanto coste; queda como decisión.
+- **Voz (decisión definitiva, ver bloque V):**
+  - Se elimina por completo el botón de escucha de `/crear`.
+  - El texto de la landing y del onboarding pasa a «Le asignamos una voz según su descripción; podrás cambiarla en su perfil».
+  - No hay muestras ni reproducción en el onboarding.
 - **Paywall según el motivo:**
   - `trial_limit` / `plan_limit`: «Has usado tus 50 mensajes de prueba» con un único CTA «Ver planes», más una línea con lo que incluye Basic.
   - Contenido: precio en créditos y «Comprar créditos».
@@ -163,7 +166,7 @@ Base: `docs/AUDITORIA_UX_UI_FUNCIONAL_KASCAI.md` (46 hallazgos; commit local `95
 - Comparación automática de precios entre la landing y `/planes`.
 
 **Decisiones pendientes**
-- (d) ¿Muestra de voz real o solo texto (recomendado para el lanzamiento)?
+- (d) **Resuelta:** sin voz en el onboarding; muestras pregrabadas en la configuración de la pareja (bloque V).
 - (e) ¿«Recomendado» en Basic o sin insignia?
 - (f) Umbral del contador (80 % propuesto) y si se muestra siempre en `/planes`.
 - (g) Texto de beneficios por plan, a partir de los datos definidos en la base de datos, sin inventar ventajas.
@@ -406,6 +409,177 @@ Base: `docs/AUDITORIA_UX_UI_FUNCIONAL_KASCAI.md` (46 hallazgos; commit local `95
 
 ---
 
+## Bloque V · Voz de la pareja (decisión definitiva; propuesta técnica, sin implementar)
+
+**Decisiones tomadas por ti**
+- Sin botón, muestras ni reproducción de voz en el onboarding (`/crear`), y sin pasos nuevos.
+- La voz se descubre en el chat, al pedir un audio o al enviar una nota de voz y recibir respuesta hablada.
+- La configuración de cada pareja tiene una sección **«Voz»** con 3–5 voces (preferiblemente 5) y una muestra breve de cada una.
+- Las muestras son **archivos pregrabados y cacheados**: ninguna reproducción genera audio.
+- La voz se puede cambiar en cualquier momento. Se conservan personalidad, conversación y memoria, y se aplica solo a las **siguientes** respuestas habladas.
+
+### Auditoría de voces (estado actual)
+
+| Aspecto | Qué existe hoy | Verificación |
+| --- | --- | --- |
+| Proveedor y modelo | Gemini TTS a través de Venice (`tts-gemini-3-1-flash`), MP3 (`src/lib/venice/client.ts:255-288`). No se cambia de proveedor. | Código |
+| Catálogo | `src/lib/voice/catalog.ts`: 8 perfiles, 4 femeninos y 4 masculinos (cálida/serena/alegre/profunda; cálido/sereno/alegre/grave), con voces Gemini Sulafat, Vindemiatrix, Autonoe, Gacrux, Achird, Algieba, Puck y Charon. | Código |
+| Asignación | Automática al crear, por clasificador de texto (género + tono) con respaldo heurístico local (`src/lib/voice/assign.ts`). | Código |
+| Cambio de voz | **Ya existe** en `/parejas` → Editar: un `select` con las 8 voces, sin muestra, en un formulario de 14 px junto al nombre y la descripción. La API valida contra el catálogo (`api/partners/[id]/route.ts:25`). | Código + auditoría UX |
+| Efecto del cambio | La voz se lee de la pareja en cada síntesis (`src/lib/server/context.ts:70`). Los audios ya generados son archivos guardados y no se regeneran. Cambiar la voz no toca conversación ni memoria: `partner_update` (`0019_multi_partner.sql`) solo actualiza nombre, descripción y voz de la pareja con `coalesce`. | Código; **a confirmar con prueba E2E** |
+| Coste | 187,50 $ por millón de caracteres (`docs/UNIT_ECONOMICS.md`; medido: 152 caracteres = 0,0285 $). | Documentado |
+| Calidad en español | Varias voces se usaron en pruebas reales del bloque C. **Las 8 voces no se han escuchado de forma comparativa** y la calidad no se ha evaluado en esta auditoría: requiere generar audio (pago). | **NO PROBADO** |
+| Variedad disponible | Gemini TTS ofrece unas 30 voces predefinidas. Admite 5 por género, pero el género y la calidad de cada voz en español deben comprobarse escuchándolas. | Documentación del proveedor; **sin escuchar** |
+
+### Propuesta técnica
+
+1. **Catálogo de 5 + 5.**
+   - Se mantienen las 8 entradas (la tabla es fija: no cambiar ids ni voces existentes) y se añaden 2 perfiles nuevos, uno femenino y uno masculino.
+   - Las voces Gemini concretas se eligen tras la escucha. Candidatas a evaluar: femeninas Despina, Achernar, Leda o Aoede; masculinas Algenib, Iapetus, Schedar u Orus.
+   - Si alguna voz actual suena mal en español, se marca como «no visible» (se conserva para parejas que ya la usan) en lugar de borrarla.
+2. **Muestras pregrabadas.**
+   - Script `scripts/voice-samples.mjs`: genera una muestra por voz con **un texto neutro único** en español (≈ 150–200 caracteres, unos 10 s, sin contenido adulto), normaliza el volumen y guarda `public/voices/<id>.mp3`.
+   - Exige una bandera explícita y no se ejecuta en `npm test` ni en el build.
+   - Los archivos se versionan en el repositorio y se sirven estáticos con caché larga (`Cache-Control: public, max-age=31536000, immutable`, con el nombre versionado, p. ej. `<id>.v1.mp3`).
+   - Reproducir una muestra no llama a ninguna API.
+3. **Sección «Voz» en la configuración de la pareja.**
+   - En `/parejas` → la tarjeta de la pareja → «Voz» (y el enlace «Cambiar voz» en el panel de información del chat).
+   - Lista de 5 tarjetas del género de la voz actual, con un conmutador «Femeninas / Masculinas» para ver las otras 5.
+   - Cada tarjeta muestra nombre, descripción y ▶ (44 px; una sola reproducción a la vez; pausa al cambiar).
+   - Elegir guarda al instante, de forma optimista con reversión si falla, y confirma: «Listo. Sus próximas notas de voz sonarán así».
+   - La edición de nombre y descripción queda separada de la voz y deja de mezclarse con el `select` actual.
+4. **Onboarding:** se retira el botón de `crear/page.tsx:342`. La tarjeta informativa se reduce a una línea: «Le hemos asignado una voz; puedes cambiarla en su perfil». Sin pasos nuevos.
+5. **Chat:** la primera respuesta hablada incluye un enlace discreto «Cambiar su voz» bajo el reproductor, solo la primera vez y sin coste. Así se descubre de forma natural.
+
+**Componentes afectados:** `src/lib/voice/catalog.ts` (2 perfiles y marca de visibilidad), `public/voices/*.mp3`, `scripts/voice-samples.mjs`, `src/app/parejas/page.tsx` (sección Voz), nuevo `src/components/kascai/voice-picker.tsx`, `src/app/crear/page.tsx`, `src/app/chat/page.tsx` (enlace en el panel y tras el primer audio), `src/lib/kascai/content.ts` (textos). **Sin migración**: `voice_id` ya existe y la API ya valida contra el catálogo.
+
+**Coste estimado**
+- Desarrollo: M.
+- Generación única de muestras: entre 14 audios de escucha (8 actuales + 6 candidatas) y los 10 definitivos (si el texto de muestra es el mismo, las muestras de escucha sirven como definitivas). A 187,50 $/M caracteres y ~200 caracteres por muestra ≈ 0,0375 $ cada una, lo que da **≈ 0,53 $ en total**.
+- Propongo un **límite de 0,60 $**, que requiere tu autorización expresa antes de ejecutar el script.
+- Coste por reproducción: 0.
+
+**Riesgos de regresión**
+- Cambiar un id o una voz existente alteraría parejas ya creadas; se evita con una prueba que fija el catálogo actual.
+- Una voz nueva no compatible devolvería un error del proveedor; se evita porque el script valida cada voz antes de publicarla.
+- La caché de muestras antiguas tras regenerarlas; se evita con el nombre versionado.
+
+**Pruebas**
+- Unitarias: el catálogo conserva los 8 ids y voces; hay 5 visibles por género; todas las visibles tienen muestra en `public/voices/`.
+- E2E con simulador:
+  - cambiar la voz → la siguiente nota de voz usa la nueva voz (el simulador de Venice registra el parámetro `voice`);
+  - los audios anteriores conservan su archivo;
+  - la conversación y los recuerdos no cambian (recuento antes y después);
+  - doble pulsación y error del servidor → reversión.
+- Visual en 320–1440 y axe en la sección Voz; reproducción de una sola muestra a la vez.
+- Real (Preview, autorizado aparte): escucha de las muestras en iPhone y Android.
+
+**Decisiones pendientes del bloque V**
+- (V1) Autorizar la generación única de muestras (≤ 0,60 $).
+- (V2) Elegir las 5 voces por género tras escucharlas.
+- (V3) Texto de la muestra (propuesta: saludo neutro en español, el mismo para todas).
+
+---
+
+## Bloque E · Correos transaccionales (requisito para producción; propuesta técnica, sin implementar)
+
+**Alcance:** solo correos de servicio. **Sin** campañas, reactivación ni mensajes comerciales automáticos. Los correos hablan en nombre de **Kascai** (el servicio), nunca de la pareja virtual.
+
+### Auditoría: qué existe hoy
+
+| Correo | Quién lo envía hoy | Estado |
+| --- | --- | --- |
+| Código de acceso (6 dígitos) para registro e inicio de sesión | **Supabase Auth**, por el SMTP propio (Resend) configurado en el panel de Supabase | **Existe**. Probado en real (`real-supabase-e2e.js`, 37/37). La plantilla está en el panel de Supabase; falta revisarla con la identidad de Kascai. |
+| Recuperación de acceso | No aplica: no hay contraseñas. El mismo código de acceso sirve para recuperar la cuenta | Existe (mismo correo) |
+| Cambio de correo | Kascai no permite cambiar el correo hoy | No aplica |
+| Cualquier otro correo (bienvenida, pagos, cancelación, eliminación) | **Nadie**. La app no tiene ningún módulo de envío de correo (sin dependencias de correo; solo Supabase Auth). | **Falta** |
+| Webhook de Stripe | `src/app/api/stripe/webhook/route.ts` + `src/lib/payments/webhook.ts`. Verifica la firma, rechaza eventos LIVE en TEST, deduplica con `billing_claim_event` y procesa `checkout.session.*`, `customer.subscription.*`, `invoice.paid` e `invoice.payment_failed`. | **Existe**, pero **no está configurado en la Preview** (B-11). Hoy los pagos se confirman también consultando a Stripe desde `/api/billing/confirm`. |
+| Correos que puede enviar Stripe | Según la configuración de la cuenta: recibos de pago, avisos de pago fallido con enlace alojado para actualizar la tarjeta, recordatorios de renovación y de tarjeta caducada, y facturas. | **A verificar en el panel de Stripe** (no consultable desde aquí). Hay que decidir cuáles se dejan activos para no duplicar (E-1). |
+
+### Correos propuestos
+
+| # | Correo | Disparador confirmado (nunca la redirección del navegador) | Clave de deduplicación | Contenido |
+| --- | --- | --- | --- | --- |
+| E1 | Bienvenida | Primera finalización del registro en `afterLogin` (perfil recién creado y aceptación legal registrada) | `welcome:<user>` | Qué es Kascai, cómo empezar, enlace a `/crear` o `/chat`, enlace de ayuda |
+| E2 | Código de acceso | Supabase Auth (ya existe) | Lo gestiona Supabase | Solo cambia la plantilla: marca, español, aviso «si no lo has pedido, ignóralo» |
+| E3 | Suscripción confirmada | Webhook `invoice.paid` con `billing_reason = subscription_create`, ya aplicado en la base de datos | `sub_created:<invoice>` | Plan, importe con impuestos, fecha de inicio y de próxima renovación, enlace a `/planes` y a la factura |
+| E4 | Cambio de plan | Webhook `customer.subscription.updated` con cambio de precio, más `invoice.paid` (`subscription_update`) si hay prorrateo | `plan_change:<sub>:<price>:<fecha efectiva>` | Plan anterior y nuevo, importe cobrado o prorrateado, fecha efectiva |
+| E5 | Compra de créditos | Webhook `checkout.session.completed` (modo pago) **después** de abonar los créditos en la base de datos | `credits:<checkout_session>` | Pack, importe, créditos añadidos, saldo resultante |
+| E6 | Renovación / pago | Webhook `invoice.paid` con `billing_reason = subscription_cycle` | `renewal:<invoice>` | Importe, periodo, próxima fecha, enlace a la factura |
+| E7 | Pago fallido | Webhook `invoice.payment_failed` | `pay_failed:<invoice>:<attempt>` | Qué ha pasado, qué se mantiene y hasta cuándo, botón «Actualizar método de pago» → `/planes` (con sesión), que abre el portal de Stripe. **El correo no contiene tokens ni enlaces de pago directos.** |
+| E8 | Cancelación | Webhook `customer.subscription.updated` con `cancel_at_period_end` activado (y `customer.subscription.deleted` al terminar) | `cancel:<sub>:<cancel_at>` / `ended:<sub>` | «Tu plan sigue activo hasta el <fecha>», cómo reactivarlo; al terminar, qué se conserva |
+| E9 | Eliminación de cuenta | Solicitud aceptada en `/api/account/delete` y finalización del borrado | `deletion:<deletion_id>` | Confirmación, qué se ha borrado y qué se conserva por obligación legal (según L-8). El correo se envía **antes** de borrar la dirección; tras el envío, el registro de envío no conserva la dirección |
+| E10 | Seguridad | Solo si existe la función. Hoy no hay contraseñas ni cambio de correo. Los avisos de inicio de sesión en un dispositivo nuevo quedan **aplazados** | — | — |
+
+### Arquitectura propuesta
+
+- **Cola de salida (`email_outbox`)**, en una migración nueva:
+  - campos `id`, `user_id`, `kind`, `dedupe_key` **único**, `payload` (solo los datos necesarios para la plantilla), `status` (pending/sending/sent/failed/skipped), `attempts`, `next_attempt_at`, `provider_message_id`, `last_error`, `created_at` y `sent_at`;
+  - RLS sin acceso desde el navegador (solo `service_role`);
+  - la dirección de correo no se guarda: se lee en el momento del envío, salvo en E9.
+- **Encolado transaccional:** el webhook encola **después** de aplicar el cambio en la base de datos y dentro del mismo procesamiento idempotente (`billing_claim_event`). Un reintento de Stripe choca con la clave única y no duplica.
+  - `/api/billing/confirm` (vuelta del navegador) **no encola nunca**.
+  - Esto exige tener el webhook configurado en cada entorno donde se quieran correos.
+- **Envío:** `src/lib/email/`, con:
+  - `templates/` (HTML con tablas y estilos en línea, ancho máximo de 600 px, pensado para móvil, más una versión en texto plano; colores, logotipo y tipografía de la marca, con alternativa del sistema);
+  - `send.ts`, con un adaptador de proveedor y la cabecera `Idempotency-Key` igual a `dedupe_key`;
+  - `dispatch.ts`, que se ejecuta con `after()` tras encolar y con una tarea programada de reintento (como `expire-holds`), con espera creciente y un máximo de 5 intentos; después queda en `failed`, registrado y alertado.
+- **Proveedor:** el mismo proveedor de correo que ya usa el SMTP de Supabase (Resend), mediante su API HTTP o SMTP. No se cambia ni se contrata nada nuevo sin tu decisión.
+- **Configuración** sin direcciones inventadas: `EMAIL_FROM`, `EMAIL_REPLY_TO`, `NEXT_PUBLIC_SUPPORT_EMAIL`, `APP_BASE_URL` y la clave del proveedor (secreta, por el formulario seguro).
+  - Si falta la configuración, no se envía nada: queda `skipped` y se registra.
+  - En Preview, **modo prueba**: solo a una lista blanca de direcciones de prueba, o al simulador.
+- **Enlaces seguros:**
+  - Solo al dominio de la app (`APP_BASE_URL`), sin tokens de sesión ni datos personales en la URL.
+  - Las acciones sensibles (método de pago, cancelación, cuenta) exigen iniciar sesión.
+  - La factura enlaza a la URL alojada de Stripe.
+- **Pie común:** «Recibes este correo porque tienes una cuenta en Kascai», enlaces a privacidad y ayuda y datos del titular (B-6). Sin enlace de baja, porque son correos transaccionales.
+- **Simulador:** `tests/fakes/fake-email.mjs` registra los envíos para que las pruebas comprueben el destinatario, el asunto, los enlaces y la ausencia de duplicados. **Cero envíos reales en pruebas.**
+
+### Componentes afectados
+
+- Nuevo: `supabase/migrations/00xx_email_outbox.sql` (con su prueba DB y su reversión).
+- Nuevo: `src/lib/email/*` y `src/app/api/email/dispatch/route.ts` (tarea programada protegida con secreto).
+- Integración en `src/lib/payments/webhook.ts`, `src/lib/auth/post-login.ts` y `src/app/api/account/delete/route.ts` (y la reanudación de eliminaciones).
+- Nuevo: `tests/fakes/fake-email.mjs`.
+- Plantilla de Supabase Auth en el panel de Supabase (cambio manual tuyo o autorizado).
+
+### Coste estimado
+
+- **Desarrollo:** L (migración, cola, 9 plantillas, integración en el webhook, simulador y pruebas).
+- **Servicio:** el volumen es de pocos correos por usuario y mes. El coste depende del plan del proveedor de correo ya en uso, que no estimo. Sin servicios nuevos.
+
+### Riesgos de regresión
+
+- Bloquear o retrasar el webhook si el envío falla: el envío nunca va dentro de la respuesta al webhook; solo se encola.
+- Duplicados por reintentos de Stripe o por eventos parecidos (`checkout.session.completed` e `invoice.paid` del mismo alta): se evitan con un único disparador por tipo y la clave única.
+- Datos personales en registros o en la cola: el payload es mínimo y los registros no incluyen la dirección.
+- Eliminación de cuenta: no debe quedar la dirección tras el borrado (`account_residue` debe seguir a 0).
+
+### Pruebas
+
+- **DB:** clave única, RLS (el navegador no lee ni escribe) y residuo 0 tras eliminar la cuenta.
+- **Unitarias:**
+  - cada plantilla genera HTML y texto con importes y fechas en formato español;
+  - sin enlaces fuera de `APP_BASE_URL` ni de la factura de Stripe;
+  - sin datos de la pareja ni tono de pareja.
+- **E2E con simuladores (Stripe con eventos firmados, correo simulado):**
+  - cada evento genera exactamente un correo;
+  - reenviar el mismo evento 3 veces → 1 correo;
+  - fallo del proveedor → reintento y luego `failed`;
+  - configuración ausente → `skipped`;
+  - la vuelta del navegador sin webhook → 0 correos.
+- **Visual:** capturas de cada plantilla a 320, 390 y 600 px de ancho y en modo oscuro del cliente.
+- **Real:** solo con tu autorización, en Preview con el webhook configurado y a direcciones de prueba.
+
+### Decisiones pendientes del bloque E
+
+- (E-1) Qué envía Stripe y qué envía Kascai. **Recomendación:** Kascai envía E3–E8; en Stripe se desactivan los avisos de pago fallido y los recibos duplicados. Si el asesor fiscal lo pide, se mantiene solo la factura de Stripe, que E3, E5 y E6 enlazan.
+- (E-2) Remitente y dominio. Dependen de B-8 (dominio) y B-4 (SMTP verificado). Propuesta de formato: `Kascai <no-responder@dominio>` con respuesta a soporte (decisión k).
+- (E-3) Configurar el webhook de Stripe en la Preview (bloqueo B-11) para poder probar en real.
+- (E-4) Revisar la plantilla del código de acceso en Supabase (marca y texto).
+
+---
+
 ## Asignación completa de los 46 hallazgos
 
 | Fase | Hallazgos |
@@ -418,7 +592,7 @@ Base: `docs/AUDITORIA_UX_UI_FUNCIONAL_KASCAI.md` (46 hallazgos; commit local `95
 | 6 | UX-016 (P2), 024 (P2), 025 (P2), 026 (P2), 027 (P2), 028 (P2), 029 (P2), 035 (P3), 036 (P3), 037 (P3), 041 (P3) |
 | 7 | UX-044 (P3), 046 (P3, D2) |
 
-Total: 3 P0, 8 P1, 21 P2 y 14 P3 = 46. Fases 1–6: 44 hallazgos. Fase 7: 2 mejoras opcionales (UX-044 y UX-046; esta última queda en D2).
+Total: 3 P0, 8 P1, 21 P2 y 14 P3 = 46. UX-005 y UX-043 (voz en `/crear`) se resuelven en la fase 2 quitando el botón; la nueva sección de voz es el bloque V. Fases 1–6: 44 hallazgos. Fase 7: 2 mejoras opcionales (UX-044 y UX-046; esta última queda en D2).
 
 ## Decisiones pendientes (a–m) para aprobación
 
@@ -429,7 +603,7 @@ Criterio: lanzar pronto, con muy buena experiencia móvil, sin costes ni friccio
 | a | Dónde se aceptan términos y privacidad | A1: solo en `/acceder`, con enlaces, versión registrada. A2: solo en la puerta de edad, con enlaces. A3: en ambas (como hoy, pero con enlaces). | **A1.** Una sola aceptación, en el momento de crear la cuenta, que es cuando se registra la versión en `legal_acceptances`. La puerta de edad se queda con la declaración +18 y las normas de contenido. | Elimina una casilla redundante y texto largo en la primera pantalla. | Positivo: menos lectura antes de ver el producto. | S, sin servicio nuevo |
 | b | Fecha de nacimiento o solo casilla «Tengo 18+» | B1: fecha con tres selectores (día/mes/año). B2: solo casilla. B3: fecha nativa (actual). | **B1.** Permite bloquear menores de forma automática y deja una declaración más concreta (mejor diligencia que una casilla). Los selectores funcionan igual en iOS y Android. B2 es más rápida pero más débil ante L-1. | Tres toques más que la casilla, pero claros y sin teclado. | Neutro o ligeramente negativo frente a B2; asumible. | S |
 | c | Textos legales (términos, privacidad, cookies, aviso legal, contenido adulto, contratación) | C1: redacción completa por abogado. C2: borradores preparados por el equipo (agente `kascai-compliance`, a partir de lo que hace la app) **y revisión obligatoria por abogado**. C3: plantillas genéricas sin revisión. | **C2.** Acelera y abarata la revisión porque el abogado parte de textos ajustados al funcionamiento real (datos, IA, créditos, borrado). C3 no es aceptable para contenido adulto con pagos. Requiere los datos de B-6 (razón social, NIF, domicilio, contacto). Bloquea la producción hasta tener la revisión. | Textos claros, con índice y resumen al inicio. | Indirecto: generan confianza en el registro y en el pago. | Honorarios de revisión (no los estimo); el borrador no tiene coste de servicio |
-| d | Muestra de voz en `/crear` | D1: quitar el botón y corregir el texto. D2: muestras pregrabadas, una por voz del catálogo (10 voces), generadas una sola vez y servidas como archivos estáticos. D3: TTS en vivo por usuario. | **D1 para el lanzamiento; D2 justo después.** D1 cuesta cero y elimina la promesa falsa. D2 da la experiencia deseada con un coste único y pequeño (10 audios), que requiere tu autorización de Venice. D3 genera coste por usuario y espera: descartada. | D1: sin CTA muerto. D2: elegir voz con criterio. | D2 mejora la vinculación con la pareja; D1 no la empeora. | D1: 0. D2: generación única de 10 audios (requiere autorización). D3: variable |
+| d | Voz | — | **RESUELTA por ti:** sin botón ni muestras en el onboarding. Sección «Voz» en la configuración de cada pareja, con 5 voces y muestras pregrabadas y cacheadas. Ver el bloque V. | El onboarding no cambia de pasos; la voz se descubre en el chat y se elige con criterio en el perfil. | Positivo (vinculación). | Generación única de las muestras (bloque V) |
 | e | Insignia en el plan Basic | E1: «Recomendado». E2: ninguna. E3: «Más elegido» (actual). | **E1** si es una decisión comercial tuya. Orienta la elección sin afirmar datos que no tenemos. E3 se retira (sin datos que la respalden). | Ayuda a decidir rápido en móvil. | Positivo moderado. | 0 |
 | f | Contador de la prueba gratuita | F1: en el chat desde el 80 % (quedan 10) y siempre en `/planes`. F2: siempre visible en el chat. F3: solo en `/planes`. | **F1.** Avisa con tiempo sin recordar el límite desde el primer mensaje. F2 genera ansiedad y ruido en pantallas pequeñas. F3 apenas se ve. | Evita el «muro» sorpresa del mensaje 50. | Positivo: la oferta llega cuando el usuario ya está implicado. | S–M, sin servicio nuevo (dato ya calculado en servidor) |
 | g | Beneficios mostrados por plan | G1: solo los definidos en la base de datos (`plans`, `credit_packs`, `content_prices`) y redactados a partir de ellos. G2: textos de marketing escritos a mano (actual). | **G1.** Una sola fuente evita contradicciones landing/`/planes` (UX-004/006/032) y riesgos de publicidad engañosa. | Coherencia total entre pantallas. | Positivo: confianza en la compra. | M de desarrollo, 0 de servicio |
