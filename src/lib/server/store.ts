@@ -301,7 +301,7 @@ export class PartnerError extends StoreError {
 
 export function partnerLimitError(outcome: string): PartnerError {
   if (outcome === "account_limit") {
-    return new PartnerError("Ya tienes 3 parejas, el máximo por cuenta (contando las bloqueadas). Para crear otra, elimina una de ellas.", 409, "account_limit");
+    return new PartnerError("Has alcanzado el máximo de parejas de tu plan. Para crear otra, elimina una de las actuales.", 409, "account_limit");
   }
   return new PartnerError("Tu plan no permite más parejas activas. Cambia de plan para crear otra.", 409, "plan_limit");
 }

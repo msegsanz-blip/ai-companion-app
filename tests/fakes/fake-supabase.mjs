@@ -84,11 +84,13 @@ async function extended(req, res, url, p, raw, body, u, admin) {
   const uid = u?.id;
   const visible = (rows) => (admin ? rows : rows.filter((r) => ownerOf(r) === uid));
   // Controles de la prueba
+  // Límite de parejas activas del plan para un usuario (por defecto 1); el máximo por cuenta es 3 (como 0019).
+  if (p === "/__partnerlimit") { (S.partnerLimit ??= {})[url.searchParams.get("user")] = Number(url.searchParams.get("limit")); return json(res, 200, S.partnerLimit); }
   if (p === "/__seed") {
     const user = body.user ?? url.searchParams.get("user");
     const portrait = Buffer.from(body.portrait ?? "", "base64");
     const cid = crypto.randomUUID();
-    T.characters.push({ id: cid, user_id: user, name: body.name ?? "Lucy", appearance: "Mujer morena de pelo ondulado y ojos verdes", age: 30, portrait_path: `${user}/${cid}/portrait.webp`, voice_id: "f-calida", active: true, last_used_at: new Date().toISOString(), created_at: new Date().toISOString() });
+    T.characters.push({ id: cid, user_id: user, name: body.name ?? "Lucy", appearance: "Mujer morena de pelo ondulado y ojos verdes", age: 30, portrait_path: `${user}/${cid}/portrait.webp`, voice_id: "f-calida", active: body.active !== false, last_used_at: new Date().toISOString(), created_at: new Date().toISOString() });
     T.conversations.push({ id: crypto.randomUUID(), user_id: user, character_id: cid, memory: [], created_at: new Date().toISOString() });
     OBJ.set(`media/${user}/${cid}/portrait.webp`, { bytes: portrait, mime: "image/webp" });
     S.partners.add(user);
@@ -205,7 +207,9 @@ async function extended(req, res, url, p, raw, body, u, admin) {
   if (prpc) {
     if (!admin) return json(res, 401, { message: "permission denied" });
     const mine = T.characters.filter((c) => c.user_id === body.p_user);
-    if (prpc[1] === "partner_can_create") return json(res, 200, mine.length >= 1 ? "plan_limit" : "allowed");
+    const planLimit = S.partnerLimit?.[body.p_user] ?? 1;
+    const verdict = () => (mine.length >= 3 ? "account_limit" : mine.filter((c) => c.active !== false).length >= planLimit ? "plan_limit" : "allowed");
+    if (prpc[1] === "partner_can_create") return json(res, 200, verdict());
     // Identidad (0024): woman | man | nonbinary | null (código anterior / sin indicar).
     const badIdentity = body.p_identity != null && !["woman", "man", "nonbinary"].includes(body.p_identity);
     if (prpc[1] === "partner_update") {
@@ -218,14 +222,14 @@ async function extended(req, res, url, p, raw, body, u, admin) {
     }
     if (prpc[1] === "partner_create") {
       if (badIdentity) return json(res, 200, "invalid_identity");
-      if (mine.length >= 1) return json(res, 200, "plan_limit");
+      if (verdict() !== "allowed") return json(res, 200, verdict());
       const now = new Date().toISOString();
       T.characters.push({ id: body.p_id, user_id: body.p_user, name: body.p_name, appearance: body.p_appearance, age: body.p_age, portrait_path: body.p_portrait_path, voice_id: body.p_voice_id, identity: body.p_identity ?? null, active: true, last_used_at: now, created_at: now });
       T.conversations.push({ id: crypto.randomUUID(), user_id: body.p_user, character_id: body.p_id, memory: [], created_at: now });
       S.partners.add(body.p_user);
       return json(res, 200, "created");
     }
-    if (prpc[1] === "partners_state") return json(res, 200, [{ plan_limit: 1, account_max: 3, held: mine.length, active_count: mine.filter((c) => c.active !== false).length }]);
+    if (prpc[1] === "partners_state") return json(res, 200, [{ plan_limit: planLimit, account_max: 3, held: mine.length, active_count: mine.filter((c) => c.active !== false).length }]);
     const c = mine.find((x) => x.id === body.p_character);
     if (c && body.p_touch) c.last_used_at = new Date().toISOString();
     return json(res, 200, !c ? "not_found" : c.active === false ? "blocked" : "active");

@@ -92,8 +92,7 @@ export default function PartnersPage() {
           <div>
             <h1 className="font-display text-3xl font-bold tracking-tight">Mis parejas</h1>
             <p className="mt-2 text-ink-soft">
-              {activeCount} de {data.planLimit} {data.planLimit === 1 ? "pareja activa" : "parejas activas"} con tu plan
-              {blockedCount > 0 ? ` · ${blockedCount} bloqueada${blockedCount > 1 ? "s" : ""}` : ""} · máximo {data.accountMax} por cuenta.
+              {activeCount} de {data.planLimit} {data.planLimit === 1 ? "pareja disponible" : "parejas disponibles"} en tu plan
             </p>
           </div>
           {data.canCreate === "allowed" ? (
@@ -106,7 +105,7 @@ export default function PartnersPage() {
         {data.canCreate !== "allowed" && (
           <p className="mt-5 rounded-2xl border border-line bg-paper px-4 py-3 text-sm text-ink-soft">
             {data.canCreate === "account_limit" ? (
-              <>Ya tienes {data.accountMax} parejas, el máximo por cuenta (contando las bloqueadas). Para crear otra, elimina una de ellas.</>
+              <>Has alcanzado el máximo de {data.accountMax} parejas de tu plan. Para crear otra, elimina una de las actuales.</>
             ) : (
               <>
                 Tu plan permite {data.planLimit === 1 ? "1 pareja activa" : `${data.planLimit} parejas activas`}. Con Basic puedes tener 2 y con Premium, 3.{" "}

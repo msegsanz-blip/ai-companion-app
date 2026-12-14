@@ -255,8 +255,8 @@ async function account(browser, label, viewport) {
     check("editar: sin desbordamiento horizontal a 320 px con tarjetas", await noOverflow(q));
     await q.locator('li[data-voice="m-grave"] label').click();
     await q.getByRole("button", { name: "Guardar cambios" }).click();
-    await q.waitForSelector("text=/Se han guardado los cambios/", { timeout: 10000 });
-    rowB = await row(legacy);
+    // El aviso «Se han guardado los cambios» ya está visible por el guardado anterior: se espera al dato guardado.
+    for (let i = 0; i < 40; i++) { rowB = await row(legacy); if (rowB.identity === "man") break; await q.waitForTimeout(250); }
     check("antigua: identidad completada y nueva voz guardadas; retrato intacto", rowB.identity === "man" && rowB.voice_id === "m-grave" && rowB.portrait_path === before.portrait_path, `${rowB.identity} ${rowB.voice_id}`);
     const conv = await (await B.api.get(`${BASE}/api/companion?partner=${legacy}`)).json();
     check("antigua: la conversación sigue disponible tras editar", Array.isArray(conv.state?.messages));

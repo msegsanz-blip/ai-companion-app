@@ -202,7 +202,7 @@ export default function CreatePartnerPage() {
             </h1>
             <p className="mt-3 text-ink-soft">
               {noSlot.code === "account_limit"
-                ? `Cada cuenta puede conservar hasta ${noSlot.accountMax} parejas, contando las bloqueadas. Para crear otra, elimina antes una de ellas.`
+                ? `Has alcanzado el máximo de ${noSlot.accountMax} parejas de tu plan. Para crear otra, primero tendrás que eliminar una de las actuales.`
                 : `Tu plan actual permite ${noSlot.planLimit === 1 ? "1 pareja activa" : `${noSlot.planLimit} parejas activas`}. Con Basic puedes tener 2 y con Premium, 3.`}
             </p>
             <div className="mt-7 flex flex-col gap-3">
