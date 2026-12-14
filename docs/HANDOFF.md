@@ -12,10 +12,14 @@
   (`content_policy`, deducido de la longitud y md5 del aviso guardado). No es cuota, permisos ni regresión de Identidad:
   reserva del plan liberada, 0 créditos, sin duplicados.
 - Correcciones: detección ampliada y normalizada (NFC) con negaciones; regla de «Notas de voz» en el prompt cuando hay
-  proveedor de voz; si el modelo niega la capacidad, un reintento y, si insiste, se quita esa frase; si el TTS falla,
-  la pareja responde POR ESCRITO (nuevo id) + aviso breve «No se pudo generar la nota de voz de X. Te responde por
-  escrito; la nota no se ha cobrado.» con su código de soporte y `notice.code` interno; reserva liberada y el mensaje no
-  cuenta (como antes). El reintento con el mismo id devuelve respuesta + aviso sin llamadas de pago.
+  proveedor de voz y, si se va a hablar, la regla hablada dice que la respuesta YA es su nota de voz. Si el modelo aun
+  así niega la capacidad (detección acotada, sin frases legítimas como «no tengo voz para cantar»): 1 reintento; si
+  insiste, se quitan solo frases completas y el conector colgante, y solo si el resto se sostiene (≥4 palabras y la
+  negación no es la mayor parte); si no, una respuesta breve completa. Si el TTS falla, la pareja responde POR
+  ESCRITO con su texto completo (no el recorte hablado), nuevo id, + aviso breve distinto según la causa: rechazo de
+  contenido («El servicio de voz no admitió esta respuesta…») o fallo técnico («…falló por un error temporal…»), con
+  código de soporte y `notice.code`. Reserva liberada (plan o créditos), el mensaje no cuenta (como antes). El
+  reintento con el mismo id devuelve respuesta + aviso sin llamadas de pago.
 - Sin migraciones ni cambios de precios, planes o cuotas. Pruebas: `tests/e2e/voice-incident-e2e.js` (simulado).
 - Pendiente: Safari real de iPhone; una prueba real de TTS requiere autorización (llamada de pago). El aviso antiguo
   `f93c8ebd` sigue en la conversación del usuario (no se modifican datos reales).

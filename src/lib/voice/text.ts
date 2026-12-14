@@ -80,26 +80,53 @@ export function toSpokenText(raw: string, maxChars: number): string {
   return `${t}…`;
 }
 
-/** Aviso breve de la app cuando la nota de voz no se pudo generar (la pareja responde por escrito; el código de soporte va aparte). */
-export function voiceFailureNotice(name: string): string {
-  return `No se pudo generar la nota de voz de ${name}. Te responde por escrito; la nota no se ha cobrado.`;
+/**
+ * Aviso breve de la app cuando la nota de voz no se pudo generar (la pareja responde por escrito; el código de soporte
+ * va aparte). Distingue el rechazo del proveedor por su política de contenido (repetirla con el mismo texto no sirve)
+ * de un fallo técnico (temporal: se puede volver a pedir).
+ */
+export function voiceFailureNotice(name: string, kind: "rejected" | "technical"): string {
+  return kind === "rejected"
+    ? `El servicio de voz no admitió esta respuesta. ${name} te responde por escrito; la nota no se ha cobrado.`
+    : `La nota de voz de ${name} falló por un error temporal. Te responde por escrito; no se ha cobrado.`;
 }
 
-/**
- * ¿Afirma la respuesta que la pareja no puede enviar audios o que solo puede escribir? Es falso cuando las notas de voz
- * están activadas: se repite la respuesta una vez con la corrección (como con los envíos simulados de fotos).
- */
+/** Códigos del TTS que son un rechazo de contenido del proveedor (el resto son fallos técnicos). */
+export const isVoiceRejection = (code: string | null | undefined) => code === "content_policy";
+
+// Negaciones de la capacidad de voz, siempre en primera persona y sobre enviar audios o tener voz. Acotadas para no
+// tocar frases legítimas («no sé hacer audios bonitos», «no tengo voz para cantar», «hoy no puedo hablar, estoy en el
+// trabajo»).
 const DENIES_VOICE = [
-  /\bno\s+(?:puedo|podr[ií]a|s[eé])\s+(?:\p{L}+\s+){0,2}?(?:enviar|mandar|grabar|hacer|pasar)(?:te|le)?\s+(?:\p{L}+\s+){0,3}?(?:audios?|notas?\s+de\s+voz|mensajes?\s+de\s+voz|mi\s+voz)/iu,
-  /\bno\s+(?:tengo|dispongo\s+de)\s+(?:\p{L}+\s+){0,2}?(?:voz|audios?|notas?\s+de\s+voz|forma\s+de\s+(?:enviar|mandar)\s+audios?)/iu,
-  /\bsolo\s+(?:puedo|s[eé])\s+(?:escribir|enviar(?:te)?\s+(?:mensajes\s+)?(?:escritos|de\s+texto|texto)|comunicarme\s+por\s+escrito)/iu,
-  /\bsolo\s+(?:dispongo|tengo|cuento\s+con)\s+(?:de\s+)?(?:mensajes?\s+)?(?:escritos?|de\s+texto|texto)/iu,
-  /\bno\s+puedo\s+hablar(?:te)?\s+(?:en\s+voz|con\s+(?:mi\s+)?voz|por\s+audio)/iu,
+  /\bno\s+(?:puedo|podr[ií]a|soy\s+capaz\s+de)\s+(?:\p{L}+\s+){0,1}?(?:enviar|mandar|grabar|pasar)(?:te|le|os)?\s+(?:\p{L}+\s+){0,2}?(?:audios?|notas?\s+de\s+voz|mensajes?\s+de\s+voz|mensajes?\s+de\s+audio)\b/iu,
+  /\bno\s+(?:tengo|dispongo\s+de)\s+(?:una\s+|mi\s+propia\s+|una\s+propia\s+)?voz(?:\s+(?:propia|real|f[ií]sica))?(?=\s*(?:[.,;:!?…]|$|\s+(?:para\s+(?:enviar|mandar)|ni\b|porque\s+soy)))/iu,
+  /\bno\s+(?:tengo|dispongo\s+de)\s+(?:la\s+)?(?:opci[oó]n|forma|manera|posibilidad)\s+de\s+(?:enviar|mandar|grabar)(?:te)?\s+(?:audios?|notas?\s+de\s+voz)/iu,
+  /\bsolo\s+(?:puedo|s[eé])\s+(?:escribir(?:te)?|enviar(?:te)?\s+(?:mensajes\s+)?(?:escritos|de\s+texto|texto)|comunicarme\s+por\s+escrito)\b/iu,
+  /\bsolo\s+(?:dispongo\s+de|cuento\s+con|tengo)\s+(?:mensajes?\s+)?(?:escritos?|de\s+texto|texto)\b/iu,
 ];
 export const deniesVoiceNotes = (text: string) => DENIES_VOICE.some((r) => r.test(text.normalize("NFC")));
-/** Quita de la respuesta las frases que niegan la voz (último recurso si el reintento insiste). */
-export const stripVoiceDenial = (text: string) =>
-  (text.normalize("NFC").match(/[^.!?…]+[.!?…]*\s*/gu) ?? [])
-    .filter((sentence) => !deniesVoiceNotes(sentence))
-    .join("")
-    .trim();
+
+// Conectores que, tras quitar la frase anterior, dejarían el texto colgando («Pero aquí estoy contigo»).
+const LEADING_CONNECTOR = /^(?:pero|aunque|sin\s+embargo|eso\s+s[ií]|as[ií]\s+que|por\s+eso|en\s+cambio|de\s+todas\s+formas|igualmente)\s*,?\s*/iu;
+const WORDS = /\p{L}+/gu;
+
+/**
+ * Último recurso si el reintento sigue negando la voz: quita SOLO las frases completas que la niegan y comprueba que lo
+ * que queda tiene sentido por sí mismo. Devuelve null si no queda una respuesta coherente (demasiado corta, o la
+ * negación era la mayor parte): entonces se usa una respuesta breve completa, nunca un fragmento suelto.
+ */
+export function removeVoiceDenial(text: string): string | null {
+  const sentences = text.normalize("NFC").match(/[^.!?…]+[.!?…]*\s*/gu) ?? [];
+  const kept = sentences.filter((s) => !deniesVoiceNotes(s));
+  const removed = sentences.length - kept.length;
+  if (removed === 0 || kept.length === 0 || removed > kept.length) return null;
+  const first = kept[0].trimStart().replace(LEADING_CONNECTOR, "");
+  kept[0] = first.charAt(0).toUpperCase() + first.slice(1);
+  const out = kept.join("").replace(/\s+/g, " ").trim();
+  return (out.match(WORDS) ?? []).length >= 4 ? out : null;
+}
+
+/** Respuesta breve y completa cuando no se puede rescatar la del modelo (no menciona audios ni limitaciones). */
+export function voiceSafeReply(speak: boolean): string {
+  return speak ? "Aquí me tienes, cariño. Me encanta que quieras escucharme." : "Aquí estoy contigo. Cuéntame más, que me encanta leerte.";
+}

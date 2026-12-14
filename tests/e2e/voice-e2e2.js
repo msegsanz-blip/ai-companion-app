@@ -117,7 +117,7 @@ const check = (label, ok, detail = '') => { ok ? pass++ : fail++; log(`${ok ? 'P
   await p.waitForTimeout(500);
   c = await calls();
   check('5. TTS rechazado: Clara responde por escrito + aviso breve con código, sin reproductor nuevo, 1 sola llamada',
-    (await visibleText('No se pudo generar la nota de voz de Clara')) === 1 && (await visibleText('RECHAZAR')) === 1 && (await visibleText('content_policy')) === 0 && c.speech - c0.speech === 1 && (await replyPlayers()) === 2);
+    (await visibleText('El servicio de voz no admitió esta respuesta. Clara te responde por escrito')) === 1 && (await visibleText('RECHAZAR')) === 1 && (await visibleText('content_policy')) === 0 && c.speech - c0.speech === 1 && (await replyPlayers()) === 2);
   await p.screenshot({ path: OUT + '/3-rejected.png' });
   check('   sin errores en la página', p.errs.length === 0, p.errs.join(' | '));
 

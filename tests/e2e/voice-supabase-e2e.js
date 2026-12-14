@@ -88,7 +88,7 @@ let userId = null;
       const [frow] = await rows([last?.id]);
       const [wrow] = await rows([fj.messages?.at(-2)?.id]);
       check(`TTS falla ${marker}: respuesta escrita guardada + aviso de la app (status failed, sistema audio, código), sin audio`,
-        f.status() === 200 && !fj.audio && frow?.status === "failed" && frow?.notice?.layer === "tts" && !!frow?.notice?.code && /nota de voz de Lucy/.test(frow?.content)
+        f.status() === 200 && !fj.audio && frow?.status === "failed" && frow?.notice?.layer === "tts" && !!frow?.notice?.code && /(Lucy te responde por escrito|nota de voz de Lucy falló)/.test(frow?.content)
           && wrow?.role === "assistant" && wrow?.status !== "failed" && /TTSPROHIBITED|TTS500/.test(wrow?.content) && !/content_policy/.test(frow?.content) && (await fake("/__state")).speech.length === 1,
         `${f.status()} ${frow?.status} ${frow?.content?.slice(0, 50)}`);
       check(`   ${marker}: el mensaje no cuenta en la prueba gratuita`, (await used()) === before5, `${before5} -> ${await used()}`);

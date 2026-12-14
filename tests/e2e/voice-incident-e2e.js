@@ -50,10 +50,14 @@ async function account(label) {
     const j = await r.json();
     const after = await bill();
     const h = after.holds.filter((x) => x.kind?.startsWith("audio")).at(-1);
-    check(`1.${i + 1} «${msg}»: nota de voz con la cuota Premium (1 TTS, reserva del plan cobrada, 0 créditos)`,
-      r.status() === 200 && j.audio?.status === "ok" && !!j.messages.at(-1).audioUrl && (await ven("/__state")).speech.length === 1
+    const sv = await ven("/__state");
+    const voiced = await fetch(`${BASE}${j.messages.at(-1).audioUrl}`, { headers: { cookie: (await A.api.storageState()).cookies.map((c) => `${c.name}=${c.value}`).join("; ") } });
+    const bytes = voiced.ok ? (await voiced.arrayBuffer()).byteLength : 0;
+    check(`1.${i + 1} «${msg}»: nota de voz REAL con la cuota Premium (regla hablada al modelo, 1 TTS con su texto, audio descargable, reserva del plan cobrada, 0 créditos)`,
+      r.status() === 200 && j.audio?.status === "ok" && !!j.messages.at(-1).audioUrl && sv.speech.length === 1 && sv.chat.at(-1)?.spokenRule === true
+        && sv.speech[0] === j.messages.at(-1).content && voiced.ok && bytes > 1000
         && h?.source === "plan" && h?.status === "captured" && after.audioPlan === before.audioPlan - 1 && after.balance === before.balance,
-      `${r.status()} audio=${j.audio?.status} plan ${before.audioPlan}→${after.audioPlan} ${h?.source}/${h?.status}`);
+      `${r.status()} audio=${j.audio?.status} bytes=${bytes} plan ${before.audioPlan}→${after.audioPlan} ${h?.source}/${h?.status}`);
   }
   const st1 = await ven("/__state");
   check("1.b el prompt de sistema declara la capacidad de voz", st1.chat.length >= 1 && st1.chat.every((c) => c.voiceRule === true), JSON.stringify(st1.chat.map((c) => c.voiceRule)));
@@ -78,9 +82,16 @@ async function account(label) {
   r = await send("Quiero oír tu voz [[deny_voice_twice]]");
   j = await r.json();
   vs = await ven("/__state");
-  check("3.2 negación persistente en petición de voz: se quita la frase y se envía la nota con el resto (2 llamadas, 1 TTS)",
-    r.status() === 200 && vs.chat.length === 2 && j.audio?.status === "ok" && vs.speech.length === 1 && !/no puedo|solo dispongo|escritos/i.test(vs.speech[0]) && /aquí estoy contigo/.test(vs.speech[0]),
+  check("3.2 negación persistente cuyo resto no se sostiene solo («Pero aquí estoy contigo»): respuesta breve completa, hablada (2 llamadas, 1 TTS)",
+    r.status() === 200 && vs.chat.length === 2 && j.audio?.status === "ok" && vs.speech.length === 1 && vs.speech[0] === "Aquí me tienes, cariño. Me encanta que quieras escucharme.",
     `${vs.chat.length} audio=${j.audio?.status} tts=${vs.speech.length} «${vs.speech[0] ?? j.messages?.at(-1)?.content}»`);
+  await fetch(`${VEN}/__reset`);
+  r = await send("¿Qué haces? [[deny_voice_trim]]");
+  j = await r.json();
+  vs = await ven("/__state");
+  check("3.3 negación persistente con resto coherente: se quita solo esa frase completa (texto, 0 TTS)",
+    r.status() === 200 && vs.chat.length === 2 && !j.audio && j.messages.at(-1).content === "Hola, mi vida. ¿Qué tal te ha ido hoy en el trabajo?",
+    `«${j.messages?.at(-1)?.content}»`);
 
   // 4. Nota de voz entrante (7 s de iPhone): transcripción + respuesta hablada con la cuota del plan.
   await fetch(`${VEN}/__reset`);
@@ -107,7 +118,7 @@ async function account(label) {
     `${r.status()} «${j.error}» stored=${nBefore}→${(await stored()).length} chat ${before.chatCount}/${before.chatRefunds}→${after.chatCount}/${after.chatRefunds} holds ${before.holds.length}→${after.holds.length}`);
 
   // 6. El TTS rechaza el texto (content_policy, como f93c8ebd): respuesta escrita + aviso breve con código; nota liberada.
-  for (const [marker, code] of [["[[tts_prohibited]]", "content_policy"], ["[[tts_500]]", null]]) {
+  for (const [marker, code] of [["[[tts_prohibited]]", "content_policy"], ["[[tts_500]]", "model_unavailable"]]) {
     await fetch(`${VEN}/__reset`);
     before = await bill();
     const id = crypto.randomUUID();
@@ -116,11 +127,12 @@ async function account(label) {
     after = await bill();
     const h = after.holds.find((x) => x.key === `voice-${id}`);
     const [, written, notice] = j.messages ?? [];
-    check(`6. TTS ${marker}: 1 sola llamada TTS, respuesta escrita (sin audio) + aviso breve con código de soporte`,
+    check(`6. TTS ${marker} (${code === "content_policy" ? "rechazo de contenido" : "fallo técnico"}): 1 sola llamada TTS, respuesta escrita (sin audio) + aviso breve propio con código de soporte`,
       r.status() === 200 && !j.audio && j.messages.length === 3 && (await ven("/__state")).speech.length === 1
         && written.role === "assistant" && written.status !== "failed" && !written.audioUrl && /TTSPROHIBITED|TTS500/.test(written.content)
         && notice.status === "failed" && notice.notice?.layer === "tts" && /^[0-9a-f]{8}$/.test(notice.notice?.ref ?? "") && notice.content.length <= 110
-        && notice.content === "No se pudo generar la nota de voz de Sandy. Te responde por escrito; la nota no se ha cobrado." && (!code || notice.notice?.code === code),
+        && notice.content === (code === "content_policy" ? "El servicio de voz no admitió esta respuesta. Sandy te responde por escrito; la nota no se ha cobrado." : "La nota de voz de Sandy falló por un error temporal. Te responde por escrito; no se ha cobrado.")
+        && notice.notice?.code === code,
       `${j.messages?.length} «${notice?.content}» ${JSON.stringify(notice?.notice)}`);
     check(`   ${marker}: nota del plan devuelta (reserva liberada), 0 créditos y el mensaje no cuenta`,
       h?.status === "released" && after.audioPlan === before.audioPlan && after.balance === before.balance && after.reserved === before.reserved
@@ -143,7 +155,16 @@ async function account(label) {
   await fetch(`${VEN}/__reset`);
   await send("¿Sigues ahí?");
   const sys = (await ven("/__state")).chat.at(-1);
-  check("8. el aviso no entra en el historial del modelo (sin «No se pudo generar»)", !!sys && !/No se pudo generar la nota de voz/.test(JSON.stringify(sys)));
+  check("8. el aviso no entra en el historial del modelo", !!sys && !/no admitió esta respuesta|falló por un error temporal/.test(JSON.stringify(sys)));
+
+  // 8b. Fallo técnico con una respuesta larga: la respuesta escrita es el texto completo del modelo, no el recorte hablado.
+  await fetch(`${VEN}/__reset`);
+  r = await send("Quiero oír tu voz [[long_tts_fail]]");
+  j = await r.json();
+  vs = await ven("/__state");
+  check("8b. la respuesta escrita de respaldo es el texto completo (no el recorte para el TTS) y acaba en frase completa",
+    r.status() === 200 && !j.audio && vs.speech.length === 1 && j.messages.at(-2).content.length > vs.speech[0].length && /frase número 40 de una respuesta larga\.$/.test(j.messages.at(-2).content),
+    `escrita=${j.messages?.at(-2)?.content.length} tts=${vs.speech[0]?.length}`);
 
   // 9. Doble envío simultáneo del mismo «Voz» (doble toque en iPhone): 1 TTS, 1 reserva, sin duplicados.
   await fetch(`${VEN}/__reset`);
@@ -158,6 +179,39 @@ async function account(label) {
     pair.every((x) => x.status() === 200) && (await ven("/__state")).speech.length === 1 && holdsD.length === 1 && holdsD[0].status === "captured"
       && after.audioPlan === before.audioPlan - 1 && msgs.filter((m) => m.id === idD).length === 1,
     `${pair.map((x) => x.status())} tts=${(await ven("/__state")).speech.length} holds=${holdsD.map((h) => h.status)} replay=${pj.map((x) => x.replay)}`);
+
+  // 9b. Cuenta sin Premium que paga la voz con créditos (autorización activada): el rechazo de contenido no cobra créditos
+  // y el mensaje no cuenta en la prueba; la siguiente nota que sí se genera cobra 1 crédito una sola vez.
+  const B = await account(2);
+  await fetch(`${SB}/__plan?user=${B.uid}&id=none`);
+  await fetch(`${SB}/__voice?user=${B.uid}&plan=0&auto=1`);
+  await fetch(`${SB}/__credits?user=${B.uid}&n=3`);
+  const billB = () => sb(`/__billing?user=${B.uid}`);
+  const sendB = (content, id = crypto.randomUUID()) => B.api.post("/api/chat", { data: { partnerId: B.pid, message: { id, content } } });
+  await fetch(`${VEN}/__reset`);
+  let bB = await billB();
+  const idB = crypto.randomUUID();
+  r = await sendB("Quiero oír tu voz [[tts_prohibited]]", idB);
+  j = await r.json();
+  let aB = await billB();
+  const hB = aB.holds.find((x) => x.key === `voice-${idB}`);
+  check("9b. créditos + rechazo de contenido: respuesta escrita + aviso de rechazo, reserva de créditos liberada, saldo intacto, el mensaje no cuenta",
+    r.status() === 200 && !j.audio && j.messages.length === 3 && j.messages[2].notice?.code === "content_policy" && hB?.source === "credits" && hB?.status === "released"
+      && aB.balance === bB.balance && aB.reserved === 0 && aB.chatCount === bB.chatCount && aB.chatRefunds === bB.chatRefunds + 1,
+    `${hB?.source}/${hB?.status} saldo ${bB.balance}/${bB.reserved}→${aB.balance}/${aB.reserved} chat ${bB.chatCount}-${bB.chatRefunds}→${aB.chatCount}-${aB.chatRefunds}`);
+  await fetch(`${VEN}/__reset`);
+  const r2B = await sendB("Quiero oír tu voz [[tts_prohibited]]", idB);
+  const a2B = await billB();
+  check("   reintento del mismo mensaje: replay, 0 llamadas de pago, saldo y reservas iguales",
+    (await r2B.json()).replay === true && paid(await ven("/__state")) === 0 && a2B.balance === aB.balance && JSON.stringify(a2B.holds) === JSON.stringify(aB.holds));
+  await fetch(`${VEN}/__reset`);
+  bB = await billB();
+  r = await sendB("Quiero oír tu voz");
+  j = await r.json();
+  aB = await billB();
+  check("   después, «Quiero oír tu voz» sí genera la nota y cobra 1 crédito (3 → 2)",
+    r.status() === 200 && j.audio?.status === "ok" && (await ven("/__state")).speech.length === 1 && aB.balance === bB.balance - 1 && aB.reserved === 0,
+    `${bB.balance}→${aB.balance}/${aB.reserved}`);
 
   // 10. Móvil (iPhone 390 px y 320 px): «Quiero oír tu voz» → reproductor; fallo del TTS → texto + aviso breve, sin desbordes.
   const browser = await chromium.launch();
@@ -179,17 +233,17 @@ async function account(label) {
       (await page.locator('[aria-label^="Reproducir audio de Sandy"], [aria-label^="Pausar audio de Sandy"]').count()) === players + 1 && (await ven("/__state")).speech.length === 1,
       `${players}→${await page.locator('[aria-label^="Reproducir audio de Sandy"], [aria-label^="Pausar audio de Sandy"]').count()} tts=${(await ven("/__state")).speech.length}`);
     await fetch(`${VEN}/__reset`);
-    const nNotices = await page.getByText("No se pudo generar la nota de voz de Sandy").count();
+    const nNotices = await page.getByText("El servicio de voz no admitió esta respuesta").count();
     await page.getByLabel("Mensaje para Sandy").fill("Quiero oír tu voz [[tts_prohibited]]");
     await page.getByRole("button", { name: "Enviar" }).click();
-    await page.waitForFunction((n) => [...document.querySelectorAll("p, div, span")].filter((e) => e.childElementCount === 0 && e.textContent.includes("No se pudo generar la nota de voz de Sandy")).length > n, nNotices, { timeout: 20000 }).catch(() => {});
+    await page.waitForFunction((n) => [...document.querySelectorAll("p, div, span")].filter((e) => e.childElementCount === 0 && e.textContent.includes("El servicio de voz no admitió esta respuesta")).length > n, nNotices, { timeout: 20000 }).catch(() => {});
     await page.waitForTimeout(800);
-    const notice = page.getByText("No se pudo generar la nota de voz de Sandy").last();
+    const notice = page.getByText("El servicio de voz no admitió esta respuesta").last();
     const box = await notice.boundingBox().catch(() => null);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
     const visibleCode = await page.getByText(/Código de soporte/).last().isVisible().catch(() => false);
     check(`10.${label} fallo del TTS: respuesta escrita visible + aviso breve con código, sin desbordamiento horizontal ni errores`,
-      (await ven("/__state")).speech.length === 1 && (await page.getByText("No se pudo generar la nota de voz de Sandy").count()) === nNotices + 1
+      (await ven("/__state")).speech.length === 1 && (await page.getByText("El servicio de voz no admitió esta respuesta").count()) === nNotices + 1
         && (await notice.isVisible().catch(() => false)) && (await page.getByText("TTSPROHIBITED").last().isVisible().catch(() => false)) && visibleCode
         && !overflow && box && box.x >= 0 && box.x + box.width <= (dev.viewport.width + 1) && errs.length === 0 && !(await page.getByText("content_policy").count()),
       `overflow=${overflow} box=${box && Math.round(box.x + box.width)} errs=${errs.join("|")}`);
@@ -198,7 +252,7 @@ async function account(label) {
     await page.getByLabel("Mensaje para Sandy").waitFor();
     await page.waitForTimeout(1500);
     check(`10.${label} tras recargar: la respuesta escrita y el aviso siguen (guardados), sin nueva llamada TTS`,
-      (await page.getByText("No se pudo generar la nota de voz de Sandy").count()) === nNotices + 1 && (await ven("/__state")).speech.length === 1);
+      (await page.getByText("El servicio de voz no admitió esta respuesta").count()) === nNotices + 1 && (await ven("/__state")).speech.length === 1);
     await ctx.close();
   }
   await browser.close();

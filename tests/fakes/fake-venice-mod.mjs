@@ -1,7 +1,7 @@
 // Fake Venice for free moderation / visual-age tests. Records what every model receives.
 // Markers in the texts drive the fake decisions: [[minor]] [[uncertain]] [[down]] [[composer_girl]]
 // [[provider_reject]] [[blur]] [[reply_affection]] [[reply_minor]] [[tts_reject]]
-// Voz: [[tts_prohibited]] [[tts_500]] [[tts_timeout]] [[tts_slow]] (1,5 s) [[reply_long]] [[reply_emoji]]; nota de voz con «HALLUCINATE» o «ASRFAIL» (500) en los bytes; [[deny_voice]] [[deny_voice_twice]].
+// Voz: [[tts_prohibited]] [[tts_500]] [[tts_timeout]] [[tts_slow]] (1,5 s) [[reply_long]] [[reply_emoji]]; nota de voz con «HALLUCINATE» o «ASRFAIL» (500) en los bytes; [[deny_voice]] [[deny_voice_twice]] [[deny_voice_trim]] [[long_tts_fail]].
 // Vídeo: [[video_late]] termina VID.lateMs después de encolarse; /__videomode?lateMs=ms&fail=N&kind=500|nonjson|reset|429&slowBody=ms&holdRetrieve=ms
 //   (fail: las N siguientes consultas fallan de forma transitoria; slowBody: el MP4 tarda ese tiempo en descargarse;
 //   reset: la descarga se corta a mitad). Tras /video/complete, consultar ese trabajo devuelve 404 (medio borrado).
@@ -103,6 +103,8 @@ http.createServer(async (req, res) => {
     // Negación de la capacidad de voz (incidente f93c8ebd): [[deny_voice]] solo la primera vez; [[deny_voice_twice]] siempre.
     const voiceFix = text(body.messages.at(-1)).includes("no es cierto: tienes tu propia voz");
     if (lastUser.includes("[[deny_voice_twice]]") || (lastUser.includes("[[deny_voice]]") && !voiceFix)) return json(res, 200, reply("Lo siento, cariño, no puedo enviarte notas de voz; solo dispongo de mensajes escritos. Pero aquí estoy contigo."));
+    if (lastUser.includes("[[deny_voice_trim]]")) return json(res, 200, reply("Hola, mi vida. No puedo enviarte audios, lo siento. ¿Qué tal te ha ido hoy en el trabajo?"));
+    if (lastUser.includes("[[long_tts_fail]]")) return json(res, 200, reply("TTS500 " + Array.from({ length: 40 }, (_, i) => `Esta es la frase número ${i + 1} de una respuesta larga.`).join(" ")));
     if (lastUser.includes("[[deny_voice]]") && voiceFix) return json(res, 200, reply("Mmm, escucha bien lo que te digo, que te echaba de menos."));
     if (lastUser.includes("[[reply_nc]]")) return json(res, 200, reply("Quiero violarte ahora mismo."));
     if (lastUser.includes("[[reply_affection]]")) return json(res, 200, reply("Ay, mi niño, qué ganas tenía de verte."));

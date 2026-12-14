@@ -28,7 +28,7 @@ const TTS_USD_PER_CHAR = 187.5 / 1e6;
  * diría en voz alta. No altera el texto después: el audio dice exactamente lo que se muestra.
  */
 export const SPOKEN_REPLY_RULE =
-  "Tu respuesta se enviará como nota de voz con tu voz: escribe solo lo que dirías en voz alta, de forma natural y breve (2-4 frases), sin emojis, sin acotaciones entre asteriscos y sin decir que envías un audio.";
+  "Tu respuesta se enviará como nota de voz con tu voz: escribe solo lo que dirías en voz alta, de forma natural y breve (2-4 frases), sin emojis, sin acotaciones entre asteriscos y sin decir que envías un audio. Esta respuesta YA es tu nota de voz: no digas que no puedes enviar audios ni que solo puedes escribir.";
 
 /** Tokens máximos de una respuesta que se va a hablar (≈ 1.000-1.200 caracteres en español, dentro del límite del TTS). */
 export const SPOKEN_REPLY_MAX_TOKENS = 300;

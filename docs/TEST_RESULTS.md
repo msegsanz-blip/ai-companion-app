@@ -1,5 +1,19 @@
 # Resultados de pruebas
 
+## 2026-12-14 · Notas de voz: revisión de la negación y de los rechazos del TTS (solo entorno aislado, sin push)
+- Negación de la voz: detección acotada a negar la capacidad (13 frases legítimas no se tocan: «no sé hacer audios
+  bonitos», «no tengo voz para cantar», «no puedo hablarte en voz alta, mi compañera duerme»…); 1 reintento; si insiste,
+  solo frases completas + conector colgante y solo si el resto es coherente, si no respuesta breve completa.
+- Rechazo del TTS (`content_policy`) y fallo técnico con avisos distintos; respuesta escrita = texto completo del modelo.
+- `npm test` 378/0 · `tsc` OK · `eslint src` OK · `npm run build` OK.
+- `voice-incident-e2e.js` 31/31: «Voz», «Quiero oír tu voz», «quiero escucharte», «Háblame 🥺», «Quiero oir tu voz» →
+  nota de voz real (regla hablada enviada al modelo, 1 TTS con el texto guardado, audio descargable 33 KB, reserva del
+  plan cobrada, 0 créditos); negación 1 reintento / recorte coherente / respuesta completa; rechazo y fallo técnico con
+  su aviso, reserva liberada, no cuenta, reintento sin cargos; respuesta escrita completa (2037 vs 1170 caracteres
+  hablados); cuenta con créditos: rechazo → saldo 3/0 intacto y no cuenta, reintento sin cargos, siguiente nota 3 → 2.
+- Regresión: identity-voice 60, errors 72, credits 50, locked-photo 17, voice-billing 41, chat-mobile 86,
+  http-security 23, storage-writes 14 (todo PASS). voice-e2e2 9/10 (mismo FAIL preexistente del rótulo).
+
 ## 2026-12-14 · Notas de voz: incidente f93c8ebd (solo entorno aislado, sin push)
 - Diagnóstico con metadatos reales (sin leer contenido): Premium activo, cuota de voz disponible, reserva del plan
   liberada (`failed`), 0 créditos, sin duplicados; transcripción correcta; aviso `f93c8ebd` = rechazo del TTS por

@@ -20,7 +20,7 @@ import { logModeration, moderationContext, resolveChatContext, type LocalPayload
 import { badRequest, decodeAudioDataUrl, decodeImageDataUrl, errorResponse, readJson } from "@/lib/server/http";
 import { recordUsage } from "@/lib/server/usage";
 import { logVoice, SPOKEN_REPLY_MAX_TOKENS, SPOKEN_REPLY_RULE, synthesizeReply, type SpokenReply } from "@/lib/voice/server";
-import { cleanTranscript, deniesVoiceNotes, stripVoiceDenial, toSpokenText, voiceFailureNotice } from "@/lib/voice/text";
+import { cleanTranscript, deniesVoiceNotes, isVoiceRejection, removeVoiceDenial, toSpokenText, voiceFailureNotice, voiceSafeReply } from "@/lib/voice/text";
 import { wantsSpokenReply } from "@/lib/voice/intent";
 import { DuplicateMessageError, insertMessages, listMessageAudio, messageAudioPath, replayMessage, saveMediaForCharacter, uploadMedia, type Session } from "@/lib/server/store";
 import { captureDelivered, chatMessage, chatRefund, release, reserveVoice, type VoiceReservation } from "@/lib/server/billing";
@@ -233,9 +233,10 @@ export async function POST(request: Request) {
     }
 
     // Guarda: con las notas de voz activadas, la pareja nunca dice que no puede enviar audios o que solo puede escribir.
-    // Se repite una vez con la corrección; si insiste, se quita esa frase.
+    // La prevención está en el prompt (regla de notas de voz y, si se va a hablar, la regla de respuesta hablada). Si aun
+    // así lo niega, se repite UNA vez con la corrección. Solo si insiste se quitan las frases completas que lo niegan, y
+    // únicamente si lo que queda es coherente por sí mismo; si no, una respuesta breve completa (nunca fragmentos).
     if (voiceProvider !== null && deniesVoiceNotes(raw)) {
-      console.info(JSON.stringify({ event: "voice", ref, op: "prompt", outcome: "denied_capability" }));
       const retry = await chatCompletion({
         messages: [
           ...modelMessages,
@@ -243,7 +244,14 @@ export async function POST(request: Request) {
         ],
         ...(speak ? { maxTokens: SPOKEN_REPLY_MAX_TOKENS } : {}),
       }).catch(() => "");
-      raw = retry.trim() && !deniesVoiceNotes(retry) && !simulatesMediaSend(retry) ? retry : stripVoiceDenial(raw) || "😊";
+      let outcome: "retried" | "trimmed" | "replaced" = "retried";
+      if (retry.trim() && !deniesVoiceNotes(retry) && !simulatesMediaSend(retry)) raw = retry;
+      else {
+        const trimmed = removeVoiceDenial(raw);
+        outcome = trimmed ? "trimmed" : "replaced";
+        raw = trimmed ?? voiceSafeReply(speak);
+      }
+      console.info(JSON.stringify({ event: "voice", ref, op: "prompt", outcome: "denied_capability", fix: outcome }));
     }
 
     // Negativa genérica del modelo («I cannot fulfill…»): un solo reintento como el personaje (M-3). Si insiste,
@@ -314,6 +322,8 @@ export async function POST(request: Request) {
         logVoice({ ref, op: "billing", outcome: r.outcome, kind: r.kind, credits: r.credits, auto: r.auto_enabled });
       }
     }
+    // El texto escrito original se conserva: si el audio falla, la pareja responde con él (coherente y completo).
+    const writtenText = reply.content;
     if (speak) reply.content = spokenText;
 
     // El audio: una sola llamada, sin reintentos.
@@ -344,13 +354,13 @@ export async function POST(request: Request) {
     const answers: ChatMessage[] = voiceFailed
       ? [
           // Otro id: el de la respuesta queda anotado en la reserva de voz y significa «nota entregada».
-          { ...reply, id: crypto.randomUUID() },
+          { ...reply, id: crypto.randomUUID(), content: writtenText },
           {
             id: crypto.randomUUID(),
             role: "assistant",
             kind: "text",
             status: "failed",
-            content: voiceFailureNotice(ctx.character.name),
+            content: voiceFailureNotice(ctx.character.name, isVoiceRejection(failCode) ? "rejected" : "technical"),
             notice: { stage: failCode === "storage" ? "storage" : "generation", ref, layer: "tts", ...(failCode ? { code: failCode } : {}) },
             createdAt: new Date(Date.parse(reply.createdAt) + 1).toISOString(),
           },
