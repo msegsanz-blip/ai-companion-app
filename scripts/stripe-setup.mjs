@@ -4,8 +4,10 @@
  * - un producto por plan y por pack (metadata.kascai_item) y su precio con lookup_key estable
  *   (kascai_plan_<id>_monthly, kascai_<pack>). Si el importe de la base de datos cambia, se crea un precio nuevo,
  *   se le transfiere el lookup_key y el anterior se desactiva;
- * - la configuración del portal de cliente (metadata.kascai = v1): cambio entre Basic y Premium con prorrateo,
- *   cancelación al final del periodo, método de pago y facturas;
+ * - la configuración del portal de cliente (metadata.kascai = v1): solo SUBIR al plan superior (con prorrateo y sin
+ *   cambiar la cantidad), cancelación al final del periodo, método de pago y facturas. Las bajadas de plan NO se
+ *   ofrecen en el portal: se hacen en /planes, programadas al final del periodo y con la elección de parejas (F4);
+ *   como red de seguridad, cualquier reducción de importe que llegara a hacerse se programa al final del periodo;
  * - opcional (--webhook-url): el endpoint del webhook con los eventos necesarios. Su secreto se escribe en
  *   --secret-out (permisos 600) y nunca se imprime.
  *
@@ -102,6 +104,8 @@ for (const it of items) {
 
 // Portal de cliente.
 const returnUrl = opt("--return-url");
+const topPrice = Math.max(...plans.map((p) => p.price_cents));
+const upgradeTargets = plans.filter((p) => p.price_cents === topPrice);
 const portalParams = {
   business_profile: { headline: "Kascai: gestiona tu suscripción" },
   ...(returnUrl ? { default_return_url: returnUrl } : {}),
@@ -112,11 +116,14 @@ const portalParams = {
     subscription_cancel: { enabled: true, mode: "at_period_end", cancellation_reason: { enabled: true, options: ["too_expensive", "unused", "other"] } },
     subscription_update: {
       enabled: true, default_allowed_updates: ["price"], proration_behavior: "create_prorations",
-      products: plans.map((p) => ({ product: resolved[`plan_${p.id}`].product, prices: [resolved[`plan_${p.id}`].price] })),
+      // Solo el plan superior: desde Basic se puede subir; ninguna bajada se salta la elección de parejas.
+      products: upgradeTargets.map((p) => ({ product: resolved[`plan_${p.id}`].product, prices: [resolved[`plan_${p.id}`].price], adjustable_quantity: { enabled: false } })),
+      schedule_at_period_end: { conditions: [{ type: "decreasing_item_amount" }] },
     },
   },
   metadata: { kascai: "v1" },
 };
+if (dry) console.log(`[simulación] portal: subscription_update = ${JSON.stringify(portalParams.features.subscription_update)}`);
 const configs = (await stripe("GET", "billing_portal/configurations", { limit: 100, active: true })).data;
 const cfg = configs.find((c) => c.metadata?.kascai === "v1");
 if (cfg) await write("POST", `billing_portal/configurations/${cfg.id}`, portalParams, `portal actualizado (${cfg.id})`);

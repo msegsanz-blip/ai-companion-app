@@ -52,3 +52,17 @@ test("sin recuperación para el usuario: ni ruta, ni botón, ni lista de retirad
   assert.match(sheet, /No se podrá recuperar/);
   assert.doesNotMatch(sheet, /podrás recuperar|retentionDays/);
 });
+
+test("portal de Stripe: solo subir al plan superior, sin cambiar la cantidad; las bajadas se programan y se hacen en /planes", () => {
+  const src = readFileSync(new URL("../../scripts/stripe-setup.mjs", import.meta.url), "utf8");
+  assert.match(src, /const upgradeTargets = plans\.filter\(\(p\) => p\.price_cents === topPrice\)/);
+  assert.match(src, /products: upgradeTargets\.map\(/);
+  assert.doesNotMatch(src, /products: plans\.map\(/);
+  assert.match(src, /adjustable_quantity: \{ enabled: false \}/);
+  assert.match(src, /schedule_at_period_end: \{ conditions: \[\{ type: "decreasing_item_amount" \}\] \}/);
+  assert.match(src, /mode: "at_period_end"/);
+  assert.match(src, /Solo se admite una clave de Stripe en modo TEST/);
+  // En /planes la bajada abre la selección de parejas (nunca el portal).
+  const planes = readFileSync(new URL("../../src/app/planes/plans-client.tsx", import.meta.url), "utf8");
+  assert.match(planes, /isDowngrade \? openDowngrade\(p\)/);
+});
