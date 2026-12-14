@@ -20,7 +20,7 @@ import { logModeration, moderationContext, resolveChatContext, type LocalPayload
 import { badRequest, decodeAudioDataUrl, decodeImageDataUrl, errorResponse, readJson } from "@/lib/server/http";
 import { recordUsage } from "@/lib/server/usage";
 import { logVoice, SPOKEN_REPLY_MAX_TOKENS, SPOKEN_REPLY_RULE, synthesizeReply, type SpokenReply } from "@/lib/voice/server";
-import { cleanTranscript, toSpokenText, voiceFailureNotice } from "@/lib/voice/text";
+import { cleanTranscript, deniesVoiceNotes, stripVoiceDenial, toSpokenText, voiceFailureNotice } from "@/lib/voice/text";
 import { wantsSpokenReply } from "@/lib/voice/intent";
 import { DuplicateMessageError, insertMessages, listMessageAudio, messageAudioPath, replayMessage, saveMediaForCharacter, uploadMedia, type Session } from "@/lib/server/store";
 import { captureDelivered, chatMessage, chatRefund, release, reserveVoice, type VoiceReservation } from "@/lib/server/billing";
@@ -202,7 +202,7 @@ export async function POST(request: Request) {
       }
     }
 
-    const system = buildSystemPrompt(ctx.character, ctx.memory, history, { timeZone: ctx.timeZone, timeZoneKnown: ctx.timeZoneKnown });
+    const system = buildSystemPrompt(ctx.character, ctx.memory, history, { timeZone: ctx.timeZone, timeZoneKnown: ctx.timeZoneKnown, voiceNotes: voiceProvider !== null });
     // Con foto adjunta, el último turno del usuario se envía con la imagen (solo en este turno).
     const modelMessages: ChatMessageInput[] = toVeniceMessages(system, history);
     if (photo) {
@@ -230,6 +230,20 @@ export async function POST(request: Request) {
         ],
       });
       if (simulatesMediaSend(raw)) raw = stripSimulatedSends(raw) || "😊";
+    }
+
+    // Guarda: con las notas de voz activadas, la pareja nunca dice que no puede enviar audios o que solo puede escribir.
+    // Se repite una vez con la corrección; si insiste, se quita esa frase.
+    if (voiceProvider !== null && deniesVoiceNotes(raw)) {
+      console.info(JSON.stringify({ event: "voice", ref, op: "prompt", outcome: "denied_capability" }));
+      const retry = await chatCompletion({
+        messages: [
+          ...modelMessages,
+          { role: "system", content: "Tu respuesta anterior decía que no puedes enviar audios o que solo puedes escribir, y no es cierto: tienes tu propia voz y la app envía tus notas de voz. Responde de nuevo con naturalidad, sin negar esa capacidad y sin escribir que envías un audio." },
+        ],
+        ...(speak ? { maxTokens: SPOKEN_REPLY_MAX_TOKENS } : {}),
+      }).catch(() => "");
+      raw = retry.trim() && !deniesVoiceNotes(retry) && !simulatesMediaSend(retry) ? retry : stripVoiceDenial(raw) || "😊";
     }
 
     // Negativa genérica del modelo («I cannot fulfill…»): un solo reintento como el personaje (M-3). Si insiste,
@@ -322,35 +336,40 @@ export async function POST(request: Request) {
       }
     }
 
-    // Se pidió una nota de voz y no se pudo generar: no se presenta el texto como si fuera el audio. Se muestra un aviso
-    // de la app (fuera del historial del modelo), el mensaje no cuenta en el uso y no se guarda memoria de esa respuesta.
+    // Se pidió una nota de voz y no se pudo generar: la pareja responde igualmente por escrito (su texto, que nunca se
+    // presenta como audio) y la app lo dice con un aviso breve y el código de soporte. Como antes, no se cobra la nota y
+    // el mensaje no cuenta en la cuota.
     const voiceFailed = spoken !== null && !spoken.ok;
-    const answer: ChatMessage = voiceFailed
-      ? {
-          // Otro id: el de la respuesta queda anotado en la reserva y significa «nota entregada».
-          id: crypto.randomUUID(),
-          role: "assistant",
-          kind: "text",
-          status: "failed",
-          content: voiceFailureNotice(ctx.character.name, spoken!.ok ? "" : spoken!.code),
-          notice: { stage: !spoken!.ok && spoken!.code === "storage" ? "storage" : "generation", ref, layer: "tts" },
-          createdAt: reply.createdAt,
-        }
-      : reply;
+    const failCode = spoken && !spoken.ok ? spoken.code : null;
+    const answers: ChatMessage[] = voiceFailed
+      ? [
+          // Otro id: el de la respuesta queda anotado en la reserva de voz y significa «nota entregada».
+          { ...reply, id: crypto.randomUUID() },
+          {
+            id: crypto.randomUUID(),
+            role: "assistant",
+            kind: "text",
+            status: "failed",
+            content: voiceFailureNotice(ctx.character.name),
+            notice: { stage: failCode === "storage" ? "storage" : "generation", ref, layer: "tts", ...(failCode ? { code: failCode } : {}) },
+            createdAt: new Date(Date.parse(reply.createdAt) + 1).toISOString(),
+          },
+        ]
+      : [reply];
     if (voiceFailed && chatCounted) {
       await chatRefund(chatCounted).catch(() => {});
       chatCounted = null;
     }
-    // Audio no generado o no guardado: no se descuenta cuota ni créditos.
+    // Audio no generado o no guardado: no se descuenta la nota de voz (ni cuota de voz ni créditos).
     if (voiceFailed && voiceHold) {
       await release(voiceHold.session, voiceHold.id).catch(() => {});
       voiceHold = null;
     }
 
-    let messages: ChatMessage[] = [userMsg, answer];
+    let messages: ChatMessage[] = [userMsg, ...answers];
     if (ctx.mode === "supabase" && ctx.session && ctx.conversation) {
       try {
-        messages = await insertMessages(ctx.session, ctx.conversation.id, [{ ...userMsg, mediaPath: await userMediaPath() }, answer]);
+        messages = await insertMessages(ctx.session, ctx.conversation.id, [{ ...userMsg, mediaPath: await userMediaPath() }, ...answers]);
       } catch (e) {
         // Otra petición simultánea guardó antes este mismo mensaje: la respuesta de esta no se entrega ni se cobra.
         if (e instanceof DuplicateMessageError) return await concurrentDuplicate();
@@ -365,13 +384,13 @@ export async function POST(request: Request) {
       scheduleMemoryRefresh(
         ctx.session,
         { id: ctx.conversation.id, memoryCursor: ctx.memoryCursor, memoryRetryAt: ctx.memoryRetryAt },
-        [...history, answer],
+        [...history, answers[0]],
         ref,
         { deadline: startedAt + maxDuration * 1000, timeZone: ctx.timeZone, via: "chat" },
       );
       if (audioUrl) messages = messages.map((m) => (m.id === reply.id ? { ...m, audioUrl } : m));
     }
-    if (photo && ctx.mode === "local") messages = [{ ...userMsg, mediaUrl: photo.dataUrl }, answer];
+    if (photo && ctx.mode === "local") messages = [{ ...userMsg, mediaUrl: photo.dataUrl }, ...answers];
 
     const audioResult =
       spoken?.ok &&
@@ -381,8 +400,8 @@ export async function POST(request: Request) {
         // Modo local: el audio viaja en la respuesta y el navegador lo guarda en IndexedDB.
         ...(audioUrl ? { url: audioUrl } : { mime: spoken.mime, base64: Buffer.from(spoken.bytes).toString("base64") }),
       });
-    // Modo local: memoria y cursor nuevos para el navegador (si la nota de voz falló, no se guarda memoria de ese turno).
-    const memoryOut = localMemory && !voiceFailed ? { memory: localMemory.memory, memoryCursor: localMemory.cursor } : {};
+    // Modo local: memoria y cursor nuevos para el navegador (la respuesta se entrega también si la voz falla).
+    const memoryOut = localMemory ? { memory: localMemory.memory, memoryCursor: localMemory.cursor } : {};
     const trial = trialAfter ? await trialAfter : undefined;
     return NextResponse.json({ messages, ...memoryOut, ...(audioResult ? { audio: audioResult } : {}), ...(voiceNotice ? { voice: voiceNotice } : {}), ...(trial !== undefined ? { trial } : {}) });
   } catch (e) {

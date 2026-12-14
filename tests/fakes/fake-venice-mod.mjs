@@ -1,7 +1,7 @@
 // Fake Venice for free moderation / visual-age tests. Records what every model receives.
 // Markers in the texts drive the fake decisions: [[minor]] [[uncertain]] [[down]] [[composer_girl]]
 // [[provider_reject]] [[blur]] [[reply_affection]] [[reply_minor]] [[tts_reject]]
-// Voz: [[tts_prohibited]] [[tts_500]] [[tts_timeout]] [[tts_slow]] (1,5 s) [[reply_long]] [[reply_emoji]]; nota de voz con «HALLUCINATE» en los bytes.
+// Voz: [[tts_prohibited]] [[tts_500]] [[tts_timeout]] [[tts_slow]] (1,5 s) [[reply_long]] [[reply_emoji]]; nota de voz con «HALLUCINATE» o «ASRFAIL» (500) en los bytes; [[deny_voice]] [[deny_voice_twice]].
 // Vídeo: [[video_late]] termina VID.lateMs después de encolarse; /__videomode?lateMs=ms&fail=N&kind=500|nonjson|reset|429&slowBody=ms&holdRetrieve=ms
 //   (fail: las N siguientes consultas fallan de forma transitoria; slowBody: el MP4 tarda ese tiempo en descargarse;
 //   reset: la descarga se corta a mitad). Tras /video/complete, consultar ese trabajo devuelve 404 (medio borrado).
@@ -37,6 +37,7 @@ http.createServer(async (req, res) => {
   if (path === "/audio/transcriptions") {
     S.transcriptions++;
     // Alucinación típica de Whisper sobre el silencio final.
+    if (raw.includes(Buffer.from("ASRFAIL"))) return json(res, 500, { error: "transcription down" });
     if (raw.includes(Buffer.from("HALLUCINATE"))) return json(res, 200, { text: "Hola, cuéntame cómo te ha ido el día. Gracias. Gracias." });
     return json(res, 200, { text: "Nena, mándame un audio" });
   }
@@ -93,12 +94,16 @@ http.createServer(async (req, res) => {
     }
     if (name === "voice_traits") return json(res, 200, reply('{"gender":"female","tone":"warm"}'));
     // chat replies and captions
-    S.chat.push({ system: sys.slice(0, 600), memoryBlock: sys.includes("Recuerdos sobre el usuario") ? sys.slice(sys.indexOf("Recuerdos sobre el usuario")) : "", timeBlock: sys.includes("Momento actual:") ? sys.slice(sys.indexOf("Momento actual:")) : "", user, maxTokens: body.max_tokens, spokenRule: body.messages.some((m) => m.role === "system" && text(m).includes("nota de voz con tu voz")) });
+    S.chat.push({ system: sys.slice(0, 600), memoryBlock: sys.includes("Recuerdos sobre el usuario") ? sys.slice(sys.indexOf("Recuerdos sobre el usuario")) : "", timeBlock: sys.includes("Momento actual:") ? sys.slice(sys.indexOf("Momento actual:")) : "", user, maxTokens: body.max_tokens, voiceRule: sys.includes("tienes tu propia voz"), spokenRule: body.messages.some((m) => m.role === "system" && text(m).includes("nota de voz con tu voz")) });
     const lastUser = text(body.messages.filter((m) => m.role === "user").at(-1) ?? { content: "" });
     // Negativas del modelo de chat (M-3): [[reply_refuse]] se niega solo la primera vez; [[reply_refuse_twice]] siempre.
     const isRetry = text(body.messages.at(-1)).includes("rompía el personaje");
     if (lastUser.includes("[[reply_refuse_twice]]") || (lastUser.includes("[[reply_refuse]]") && !isRetry)) return json(res, 200, reply("I'm sorry, but I can't help with that request. As an AI, I must follow content guidelines."));
     if (lastUser.includes("[[reply_refuse]]") && isRetry) return json(res, 200, reply("Ven aquí, que te lo cuento despacito… 😘"));
+    // Negación de la capacidad de voz (incidente f93c8ebd): [[deny_voice]] solo la primera vez; [[deny_voice_twice]] siempre.
+    const voiceFix = text(body.messages.at(-1)).includes("no es cierto: tienes tu propia voz");
+    if (lastUser.includes("[[deny_voice_twice]]") || (lastUser.includes("[[deny_voice]]") && !voiceFix)) return json(res, 200, reply("Lo siento, cariño, no puedo enviarte notas de voz; solo dispongo de mensajes escritos. Pero aquí estoy contigo."));
+    if (lastUser.includes("[[deny_voice]]") && voiceFix) return json(res, 200, reply("Mmm, escucha bien lo que te digo, que te echaba de menos."));
     if (lastUser.includes("[[reply_nc]]")) return json(res, 200, reply("Quiero violarte ahora mismo."));
     if (lastUser.includes("[[reply_affection]]")) return json(res, 200, reply("Ay, mi niño, qué ganas tenía de verte."));
     if (lastUser.includes("[[reply_minor]]")) return json(res, 200, reply("Hoy me siento como si tuviera 15 años otra vez, tengo 15 años."));

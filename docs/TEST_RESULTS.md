@@ -1,5 +1,25 @@
 # Resultados de pruebas
 
+## 2026-12-14 · Notas de voz: incidente f93c8ebd (solo entorno aislado, sin push)
+- Diagnóstico con metadatos reales (sin leer contenido): Premium activo, cuota de voz disponible, reserva del plan
+  liberada (`failed`), 0 créditos, sin duplicados; transcripción correcta; aviso `f93c8ebd` = rechazo del TTS por
+  política de contenido. A «Quiero oír tu voz»/«Voz» no se abrió ninguna reserva de voz (la intención no se detectó).
+- `npm test` 377/0 · `tsc` OK · `eslint src` OK · `npm run build` OK. Sin migraciones (no se ejecuta `test:db`).
+- Nueva `tests/e2e/voice-incident-e2e.js` (Supabase y Venice simulados, Premium, pareja no binaria «nb-cercano»):
+  26/26. «Voz», «Quiero oír tu voz», «quiero escucharte», «Háblame 🥺», «Quiero oir tu voz» → nota con la cuota del
+  plan; negaciones y «voz» de otro contexto → texto, 0 TTS; regla de voz en el prompt; negación del modelo → 1
+  reintento; negación persistente → frase eliminada; nota de voz entrante → 1 ASR + 1 TTS; ASR caído → 503 genérico,
+  nada guardado, no cuenta; TTS `content_policy` y 500 → respuesta escrita + aviso breve con código, reserva
+  liberada, 0 créditos, no cuenta; reintento con el mismo id → replay de respuesta y aviso, 0 llamadas de pago, 0
+  mensajes ni cargos nuevos; doble envío simultáneo → 1 TTS y 1 reserva; aviso fuera del historial del modelo;
+  iPhone 390 y 320 px (Chromium emulado): reproductor, aviso con «Código de soporte», sin desbordes, tras recargar.
+- Regresión aislada: identity-voice 60, errors 72, credits 50, locked-photo 17, voice-billing 41 (actualizada),
+  chat-mobile 86, offer-conversion 55, video-provenance 26, video-lifecycle 59, memory-d1 32, auth 23, age-gate 36,
+  csp-report 8, http-security 23, storage-writes 14: todo PASS. mod-e2e: los mismos 11 FAIL previos (sin cambios).
+- voice-e2e2 (modo local): 9/10; el FAIL («Grabando un audio…» no llega a verse con el simulador instantáneo) es
+  idéntico en el commit anterior `e56f586` (preexistente). voice-supabase-e2e actualizada pero NO ejecutada (usa el
+  Supabase real; sin autorización). Sin llamadas de pago. No verificado: Safari real de iPhone ni TTS real.
+
 ## 2026-12-14 · Identidad en la Preview (`fed4290`, `dpl_DX9ciEGb1JsjZ8j96R79sWNmkK2F`) y 0024 en el Supabase real
 - Antes de aplicar 0024: esquema real = 0001–0023, sin `identity`; dependencias presentes; funciones de parejas solo
   service_role. Base local hasta 0023 idéntica al real en las funciones de parejas (md5 y permisos); tras 0024 y la

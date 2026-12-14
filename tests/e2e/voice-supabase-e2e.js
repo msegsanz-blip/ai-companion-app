@@ -78,7 +78,7 @@ let userId = null;
     const state = await (await api.get("/api/companion")).json();
     check("recarga: la respuesta hablada conserva su audio", state.state.messages.find((m) => m.id === reply.id)?.audioUrl === reply.audioUrl);
 
-    // 5. Fallo del TTS: aviso guardado en lugar de la respuesta; no cuenta; no entra en el historial del modelo
+    // 5. Fallo del TTS: respuesta escrita + aviso breve guardados; no cuenta
     for (const marker of ["[[tts_prohibited]]", "[[tts_500]]"]) {
       await fake("/__reset");
       const before5 = await used();
@@ -86,8 +86,10 @@ let userId = null;
       const fj = await f.json();
       const last = fj.messages?.at(-1);
       const [frow] = await rows([last?.id]);
-      check(`TTS falla ${marker}: aviso de la app guardado (status failed, sistema audio), sin la respuesta escrita, sin audio`,
-        f.status() === 200 && !fj.audio && frow?.status === "failed" && frow?.notice?.layer === "tts" && /nota de voz de Lucy/.test(frow?.content) && !/TTSPROHIBITED|TTS500/.test(JSON.stringify(fj)) && (await fake("/__state")).speech.length === 1,
+      const [wrow] = await rows([fj.messages?.at(-2)?.id]);
+      check(`TTS falla ${marker}: respuesta escrita guardada + aviso de la app (status failed, sistema audio, código), sin audio`,
+        f.status() === 200 && !fj.audio && frow?.status === "failed" && frow?.notice?.layer === "tts" && !!frow?.notice?.code && /nota de voz de Lucy/.test(frow?.content)
+          && wrow?.role === "assistant" && wrow?.status !== "failed" && /TTSPROHIBITED|TTS500/.test(wrow?.content) && !/content_policy/.test(frow?.content) && (await fake("/__state")).speech.length === 1,
         `${f.status()} ${frow?.status} ${frow?.content?.slice(0, 50)}`);
       check(`   ${marker}: el mensaje no cuenta en la prueba gratuita`, (await used()) === before5, `${before5} -> ${await used()}`);
       check(`   ${marker}: no se descuenta ningún crédito (9/0)`, JSON.stringify(await wallet()) === JSON.stringify({ balance: 9, reserved: 0 }), JSON.stringify(await wallet()));

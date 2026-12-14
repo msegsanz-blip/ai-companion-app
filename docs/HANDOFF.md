@@ -1,6 +1,24 @@
 # Continuación
 
-**Última sesión:** 2026-12-14 (ver 5f) · Anterior: 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
+**Última sesión:** 2026-12-14 (ver 5g) · Anterior: 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
+
+## Sesión 5g (2026-12-14): notas de voz, incidente f93c8ebd (solo local, sin push)
+- Incidente (Safari iPhone, Premium, pareja Sandy, voz «nb-cercano»): (1) a «Quiero oír tu voz» y «Voz» Sandy dijo
+  que solo podía escribir; (2) nota de voz de 7 s → aviso «no se pudo generar la nota de voz», ref. `f93c8ebd`, largo.
+- Causas (solo metadatos reales, sin leer conversaciones): (1) `wantsSpokenReply` no reconocía «Voz» suelta, «oír/
+  escuchar tu voz», «quiero escucharte», «háblame», ni texto NFD de iOS, así que no se activaba la voz; y el prompt no
+  decía que la pareja tiene voz, por lo que el modelo inventaba «solo dispongo de mensajes escritos». (2) La nota del
+  usuario se transcribió bien; el TTS (Gemini vía Venice) rechazó el texto de la respuesta por política de contenido
+  (`content_policy`, deducido de la longitud y md5 del aviso guardado). No es cuota, permisos ni regresión de Identidad:
+  reserva del plan liberada, 0 créditos, sin duplicados.
+- Correcciones: detección ampliada y normalizada (NFC) con negaciones; regla de «Notas de voz» en el prompt cuando hay
+  proveedor de voz; si el modelo niega la capacidad, un reintento y, si insiste, se quita esa frase; si el TTS falla,
+  la pareja responde POR ESCRITO (nuevo id) + aviso breve «No se pudo generar la nota de voz de X. Te responde por
+  escrito; la nota no se ha cobrado.» con su código de soporte y `notice.code` interno; reserva liberada y el mensaje no
+  cuenta (como antes). El reintento con el mismo id devuelve respuesta + aviso sin llamadas de pago.
+- Sin migraciones ni cambios de precios, planes o cuotas. Pruebas: `tests/e2e/voice-incident-e2e.js` (simulado).
+- Pendiente: Safari real de iPhone; una prueba real de TTS requiere autorización (llamada de pago). El aviso antiguo
+  `f93c8ebd` sigue en la conversación del usuario (no se modifican datos reales).
 
 ## Sesión 5f (2026-12-14): 0024 aplicada al Supabase real e Identidad publicada en la Preview (`fed4290`)
 - 0024 aplicada (autorizada) en una transacción tras instantánea, reconsulta y prueba de la reversión frente al

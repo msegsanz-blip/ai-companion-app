@@ -80,15 +80,26 @@ export function toSpokenText(raw: string, maxChars: number): string {
   return `${t}…`;
 }
 
-/** Aviso de la app cuando la nota de voz pedida no se pudo generar (no es un mensaje de la pareja). */
-export function voiceFailureNotice(name: string, code: string): string {
-  const why =
-    code === "content_policy"
-      ? "El proveedor de voz ha rechazado este mensaje."
-      : code === "timeout"
-        ? "El servicio de voz ha tardado demasiado en responder."
-        : code === "empty"
-          ? "La respuesta no tenía nada que leer en voz alta."
-          : "El servicio de voz no ha respondido correctamente.";
-  return `No se ha podido generar la nota de voz de ${name}. ${why} No se ha enviado ninguna respuesta escrita en su lugar y este mensaje no cuenta en tu uso. Puedes volver a pedírsela.`;
+/** Aviso breve de la app cuando la nota de voz no se pudo generar (la pareja responde por escrito; el código de soporte va aparte). */
+export function voiceFailureNotice(name: string): string {
+  return `No se pudo generar la nota de voz de ${name}. Te responde por escrito; la nota no se ha cobrado.`;
 }
+
+/**
+ * ¿Afirma la respuesta que la pareja no puede enviar audios o que solo puede escribir? Es falso cuando las notas de voz
+ * están activadas: se repite la respuesta una vez con la corrección (como con los envíos simulados de fotos).
+ */
+const DENIES_VOICE = [
+  /\bno\s+(?:puedo|podr[ií]a|s[eé])\s+(?:\p{L}+\s+){0,2}?(?:enviar|mandar|grabar|hacer|pasar)(?:te|le)?\s+(?:\p{L}+\s+){0,3}?(?:audios?|notas?\s+de\s+voz|mensajes?\s+de\s+voz|mi\s+voz)/iu,
+  /\bno\s+(?:tengo|dispongo\s+de)\s+(?:\p{L}+\s+){0,2}?(?:voz|audios?|notas?\s+de\s+voz|forma\s+de\s+(?:enviar|mandar)\s+audios?)/iu,
+  /\bsolo\s+(?:puedo|s[eé])\s+(?:escribir|enviar(?:te)?\s+(?:mensajes\s+)?(?:escritos|de\s+texto|texto)|comunicarme\s+por\s+escrito)/iu,
+  /\bsolo\s+(?:dispongo|tengo|cuento\s+con)\s+(?:de\s+)?(?:mensajes?\s+)?(?:escritos?|de\s+texto|texto)/iu,
+  /\bno\s+puedo\s+hablar(?:te)?\s+(?:en\s+voz|con\s+(?:mi\s+)?voz|por\s+audio)/iu,
+];
+export const deniesVoiceNotes = (text: string) => DENIES_VOICE.some((r) => r.test(text.normalize("NFC")));
+/** Quita de la respuesta las frases que niegan la voz (último recurso si el reintento insiste). */
+export const stripVoiceDenial = (text: string) =>
+  (text.normalize("NFC").match(/[^.!?…]+[.!?…]*\s*/gu) ?? [])
+    .filter((sentence) => !deniesVoiceNotes(sentence))
+    .join("")
+    .trim();

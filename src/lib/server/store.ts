@@ -487,8 +487,11 @@ export async function replayMessage(session: Session, conversationId: string, me
     .eq("role", "assistant")
     .gt("created_at", (own as MessageRow).created_at)
     .order("created_at", { ascending: true })
-    .limit(1);
-  return withLockState(session, [own as MessageRow, ...((next ?? []) as MessageRow[])].map(toMessage));
+    .limit(2);
+  // La respuesta y, si la nota de voz falló, el aviso breve que la acompaña (guardado 1 ms después).
+  const [answer, extra] = (next ?? []) as MessageRow[];
+  const notice = answer && extra?.status === "failed" && extra.notice?.layer === "tts" && Date.parse(extra.created_at) - Date.parse(answer.created_at) <= 1000 ? [extra] : [];
+  return withLockState(session, [own as MessageRow, ...(answer ? [answer, ...notice] : [])].map(toMessage));
 }
 
 /** Comprueba con la sesión del usuario (RLS) que la conversación es suya antes de escribir con la clave de servicio. */

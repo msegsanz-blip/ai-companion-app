@@ -112,6 +112,10 @@ const wallet = async (uid) => { const b = await sb(`/__billing?user=${uid}`); re
     r.status() === 200 && !j.audio && j.messages.at(-1).status === "failed" && h?.status === "released" && (await wallet(A.uid)) === "2/0" && after7.chatRefunds === before7.chatRefunds + 1,
     `${await wallet(A.uid)} ${h?.status} refunds ${before7.chatRefunds}→${after7.chatRefunds}`);
   check("el aviso de fallo tiene otro id (el de la respuesta significa «entregada»)", j.messages.at(-1).id !== h?.pending_message_id);
+  check("TTS falla: la pareja responde por escrito (otro id) antes del aviso breve con código interno guardado",
+    j.messages.length === 3 && j.messages.at(-2).role === "assistant" && j.messages.at(-2).status !== "failed" && j.messages.at(-2).kind === "text" && !j.messages.at(-2).audioUrl
+      && j.messages.at(-2).id !== h?.pending_message_id && !!j.messages.at(-1).notice?.code && j.messages.at(-1).content.length <= 110,
+    JSON.stringify(j.messages.slice(-2).map((m) => [m.status, m.notice?.code, m.content.length])));
 
   // 8. El cobro falla DESPUÉS de entregar: no se regala ni se muestra error; la reserva queda para la caducidad (0022).
   await fetch(`${SB}/__fail?op=capture`);

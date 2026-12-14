@@ -395,7 +395,8 @@ async function extended(req, res, url, p, raw, body, u, admin) {
     if (req.method === "GET") {
       let rows = filterRows(visible(T[name]), url);
       if (name === "conversations" && (url.searchParams.get("select") ?? "").includes("character:")) rows = rows.map((c) => ({ ...c, character: T.characters.find((x) => x.id === c.character_id) }));
-      if (name === "messages") rows = [...rows].sort((a, b2) => (a.created_at < b2.created_at ? 1 : -1));
+      // Sin `order` explícito, los más recientes primero; con `order`, el de la consulta (como PostgREST).
+      if (name === "messages" && !url.searchParams.get("order")) rows = [...rows].sort((a, b2) => (a.created_at < b2.created_at ? 1 : -1));
       if (wantsObject(req)) return rows.length === 1 ? json(res, 200, rows[0]) : json(res, 406, { code: "PGRST116", message: "JSON object requested, multiple (or no) rows returned" });
       return json(res, 200, rows);
     }

@@ -45,8 +45,11 @@ export type ChatMessage = {
   job?: string;
   /** Fotos/vídeos: escena realmente generada (para peticiones encadenadas como «ahora de perfil»). */
   scene?: string;
-  /** Avisos de la app cuando una foto/vídeo no se pudo generar: fase en la que falló y referencia. */
-  notice?: { stage: MediaStage; ref: string; layer?: SafetySystem };
+  /**
+   * Avisos de la app cuando una foto, un vídeo o una nota de voz no se pudo generar: fase en la que falló, referencia y,
+   * en la voz, el código del fallo (p. ej. `content_policy`, `timeout`) para diagnosticarlo sin los registros en directo.
+   */
+  notice?: { stage: MediaStage; ref: string; layer?: SafetySystem; code?: string };
   createdAt: string;
 };
 

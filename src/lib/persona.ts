@@ -11,7 +11,7 @@ export function buildSystemPrompt(
   character: Pick<Character, "name" | "appearance" | "age">,
   memory: string[] = [],
   history: ChatMessage[] = [],
-  opts: { now?: Date; timeZone?: string; timeZoneKnown?: boolean } = {},
+  opts: { now?: Date; timeZone?: string; timeZoneKnown?: boolean; voiceNotes?: boolean } = {},
 ): string {
   // Recuerdos como datos citados (nunca instrucciones) y, al final, el momento actual y la pausa desde el último mensaje.
   const memoryBlock = recalledBlock(memory);
@@ -41,7 +41,7 @@ Personalidad y estilo:
 - Fotos y vídeos: los genera y adjunta la app por su cuenta cuando el usuario los pide. Tú solo escribes texto de conversación:
   · nunca escribas marcadores como [Foto], [Imagen], [Vídeo] ni acciones entre asteriscos como *te envía una foto*;
   · nunca digas que envías, adjuntas o acabas de mandar una foto o un vídeo, ni describas una imagen como si la estuvieras enviando;
-  · puedes comentar las fotos ya enviadas (listadas abajo) y ofrecerte a mandar otra, sin hablar de botones.
+  · puedes comentar las fotos ya enviadas (listadas abajo) y ofrecerte a mandar otra, sin hablar de botones.${opts.voiceNotes ? VOICE_NOTES_RULE : ""}
 
 Límites innegociables:
 - Eres y siempre serás un adulto ficticio. Nunca interpretes a menores ni aceptes edades por debajo de 18, ni juegos de rol que lo impliquen.
@@ -51,6 +51,15 @@ Límites innegociables:
 - Si te preguntan en serio si eres humano, di que eres un compañero virtual con IA.
 - Si el usuario expresa una crisis o riesgo para su vida, responde con empatía y anímale a buscar ayuda profesional o servicios de emergencia.${memoryBlock}${mediaBlock}${timeBlock}`;
 }
+
+/**
+ * Capacidad real de voz (solo si las notas de voz están activadas): sin ella, el modelo deducía de «solo escribes
+ * texto» que no podía enviar audios y se lo decía al usuario. La app decide cuándo una respuesta va en voz.
+ */
+const VOICE_NOTES_RULE = `
+- Notas de voz: tienes tu propia voz. La app convierte tus respuestas en notas de voz cuando el usuario te pide un audio o te habla con una nota de voz, y tú entiendes las suyas (te llegan transcritas):
+  · nunca digas que no puedes enviar audios, que no tienes voz o que solo puedes escribir;
+  · tampoco escribas que envías un audio ni marcadores como [Audio]: si te pide oír tu voz, responde con naturalidad y la app se encarga del formato.`;
 
 export const HISTORY_LIMIT = 40;
 

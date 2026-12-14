@@ -86,7 +86,7 @@ const check = (label, ok, detail = '') => { ok ? pass++ : fail++; log(`${ok ? 'P
   c = await calls();
   const players2 = await replyPlayers();
   const autoplay = (await p.locator('[aria-label="Pausar audio de Clara"]').count()) === 1;
-  check('2. nota de voz: «Grabando un audio…», 1 llamada TTS con la regla de voz, reproducción automática', sawLabel && c.speech - c0.speech === 1 && c.spokenRule - c0.spokenRule === 1 && players2 === 1 && autoplay);
+  check('2. nota de voz: «Grabando un audio…», 1 llamada TTS con la regla de voz, reproducción automática', sawLabel && c.speech - c0.speech === 1 && c.spokenRule - c0.spokenRule === 1 && players2 === 1 && autoplay, `label=${sawLabel} tts=${c.speech - c0.speech} rule=${c.spokenRule - c0.spokenRule} players=${players2} autoplay=${autoplay}`);
   check('   solo el reproductor: ni la respuesta ni la transcripción del usuario se muestran como texto', (await visibleText(SPOKEN)) === 1 && (await visibleText('Hola, ¿qué tal estás hoy?')) === 0 && (await toggles()) === 2,
     `textos visibles=${await visibleText(SPOKEN)} toggles=${await toggles()}`);
   await p.screenshot({ path: OUT + '/1-voice-reply.png' });
@@ -111,13 +111,13 @@ const check = (label, ok, detail = '') => { ok ? pass++ : fail++; log(`${ok ? 'P
   c = await calls();
   check('4. «Mándame un audio» por escrito: responde con nota de voz (1 llamada TTS), sin texto visible', (await replyPlayers()) === 2 && c.speech - c0.speech === 1 && (await visibleText(SPOKEN)) === 1);
 
-  // 5. El proveedor rechaza el audio -> aviso de la app; el texto NO se presenta como si fuera el audio
+  // 5. El proveedor rechaza el audio -> respuesta escrita (nunca como audio) + aviso breve de la app
   c0 = await calls();
   await p.send('Mándame un audio, es una prueba de rechazo');
   await p.waitForTimeout(500);
   c = await calls();
-  check('5. TTS rechazado: aviso con el motivo, sin respuesta escrita en su lugar, 1 sola llamada',
-    (await visibleText('No se ha podido generar la nota de voz de Clara')) === 1 && (await visibleText('RECHAZAR')) === 0 && c.speech - c0.speech === 1 && (await replyPlayers()) === 2);
+  check('5. TTS rechazado: Clara responde por escrito + aviso breve con código, sin reproductor nuevo, 1 sola llamada',
+    (await visibleText('No se pudo generar la nota de voz de Clara')) === 1 && (await visibleText('RECHAZAR')) === 1 && (await visibleText('content_policy')) === 0 && c.speech - c0.speech === 1 && (await replyPlayers()) === 2);
   await p.screenshot({ path: OUT + '/3-rejected.png' });
   check('   sin errores en la página', p.errs.length === 0, p.errs.join(' | '));
 
