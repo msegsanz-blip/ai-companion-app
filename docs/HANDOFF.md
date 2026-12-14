@@ -1,6 +1,17 @@
 # Continuación
 
-**Última sesión:** 2026-12-14 (ver 5k) · Anterior: 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
+**Última sesión:** 2026-12-14 (ver 5l) · Anterior: 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
+
+## Sesión 5l (2026-12-14): /planes pública (solo local, sin push)
+- Las dos cuentas de prueba del usuario se eliminaron manualmente; no se conservan datos históricos.
+- `/planes` ya no redirige a `/acceder`: `page.tsx` (servidor) pasa el catálogo público (`publicOffer`, el de la landing)
+  a `plans-client.tsx`. Sin sesión (401) o sin verificación de edad (403 `age_required`) se muestra `VisitorPlans`: los
+  tres planes con sus prestaciones, los packs y las tarifas; cada acción lleva a `/acceder` (sin llamar a Stripe). Con
+  sesión, igual que antes (plan actual, consumo, saldo). `/planes` en `PUBLIC_EXACT`; sus APIs siguen protegidas.
+- La prueba gratuita muestra «Y hasta 3 fotos más, difuminadas» (valor `trial.blurred_photos`; tarifas sin cambios).
+- Pruebas: `tests/unit/planes-public.test.ts`, `tests/e2e/planes-visitor-e2e.js` (28/28).
+- Credenciales: los tokens de Supabase y Vercel guardados en el entorno están caducados (401/403); pendiente que el
+  usuario los renueve en Network secrets. Stripe TEST (clave restringida) sí responde: planes, packs y portal leídos.
 
 ## Sesión 5k (2026-12-14): F3 (interfaz, voz autorizada, transición) y F4 preparada (solo local, sin push)
 - Rama `claude/kascai-diseno`. Sin migraciones reales, sin Preview, sin Stripe real ni llamadas de pago (simuladores).

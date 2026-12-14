@@ -3,9 +3,10 @@
  * Todo lo demás (crear pareja, chat y todas las APIs salvo la de verificación) exige
  * la cookie de edad firmada.
  */
+// /planes: precios y prestaciones (sin contenido para adultos ni datos de la cuenta); la cuenta se carga por APIs protegidas.
 // /api/stripe/webhook: lo llama Stripe (sin cookies); se autentica con la firma del evento (STRIPE_WEBHOOK_SECRET).
 // /api/billing/expire-holds, /api/account/deletions/resume y /api/partners/purge-retired: tareas programadas (sin cookies); se autentica con CRON_SECRET y no devuelve contenido.
-const PUBLIC_EXACT = new Set(["/", "/verificar-edad", "/bloqueado", "/api/verificar-edad", "/api/stripe/webhook", "/api/billing/expire-holds", "/api/account/deletions/resume", "/api/partners/purge-retired"]);
+const PUBLIC_EXACT = new Set(["/", "/planes", "/verificar-edad", "/bloqueado", "/api/verificar-edad", "/api/stripe/webhook", "/api/billing/expire-holds", "/api/account/deletions/resume", "/api/partners/purge-retired"]);
 const PUBLIC_PREFIXES = ["/legal/"];
 
 export function isPublicPath(pathname: string): boolean {

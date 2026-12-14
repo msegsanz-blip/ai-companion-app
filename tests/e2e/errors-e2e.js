@@ -43,9 +43,14 @@ const raw = (path, opts = {}) => fetch(BASE + path, { redirect: "manual", ...opt
     const html = await r.text();
     check(`404 sin cookie de edad: ${path} → 404 en español, sin puerta de edad`, r.status === 404 && /Esta página no existe/.test(html) && !r.headers.get("location"), `${r.status} ${r.headers.get("location") ?? ""}`);
   }
-  for (const path of ["/chat", "/crear", "/parejas", "/planes", "/cuenta", "/CHAT", "/Planes", "/ch%61t", "/pl%61nes"]) {
+  for (const path of ["/chat", "/crear", "/parejas", "/cuenta", "/CHAT", "/Planes", "/ch%61t", "/pl%61nes"]) {
     const r = await raw(path);
     check(`ruta privada sin cookie: ${path} → puerta de edad`, r.status === 307 && /\/verificar-edad/.test(r.headers.get("location") ?? ""), `${r.status} ${r.headers.get("location")}`);
+  }
+  {
+    // /planes es pública (decisión 2026-12-14): precios y prestaciones sin registro; la cuenta se carga por APIs protegidas.
+    const r = await raw("/planes");
+    check("/planes sin cookie: pública (200, sin puerta de edad ni registro)", r.status === 200 && !r.headers.get("location"), `${r.status} ${r.headers.get("location") ?? ""}`);
   }
   for (const path of ["/api/companion", "/api/partners", "/api/no-existe", "/api/billing/summary"]) {
     const r = await raw(path);

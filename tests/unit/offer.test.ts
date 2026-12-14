@@ -78,7 +78,7 @@ test("duraciones legibles", () => {
 
 test("prueba gratuita: reglas de app_settings (30 min)", () => {
   assert.deepEqual(OFFER.trial, { chatSeconds: 1800, freePhotos: 1, previewPhotos: 3, partners: 1 });
-  assert.deepEqual(trialFeatures(OFFER.trial), ["1 pareja", "30 minutos de conversación", "Tu primera foto, gratis", "Más tiempo, fotos, notas de voz y vídeos, con créditos"]);
+  assert.deepEqual(trialFeatures(OFFER.trial), ["1 pareja", "30 minutos de conversación", "Tu primera foto, gratis", "Y hasta 3 fotos más, difuminadas", "Más tiempo, fotos, notas de voz y vídeos, con créditos"]);
   assert.equal(trialRulesFromSettings([]).chatSeconds, null, "sin ajuste: sin cifra inventada");
   assert.match(COMMON_FEATURES, /memoria/);
 });

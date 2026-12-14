@@ -41,7 +41,7 @@ export async function proxy(request: NextRequest) {
   if (ok) return accountGate(request);
 
   if (pathname.startsWith("/api/")) {
-    return NextResponse.json({ error: "Verificación de edad requerida" }, { status: 403 });
+    return NextResponse.json({ error: "Verificación de edad requerida", code: "age_required" }, { status: 403 });
   }
   const url = new URL("/verificar-edad", request.url);
   url.searchParams.set("next", pathname);

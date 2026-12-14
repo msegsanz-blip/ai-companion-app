@@ -72,6 +72,7 @@ export function trialFeatures(t: TrialRules): string[] {
   const f = [partnersText(t.partners)];
   if (t.chatSeconds) f.push(`${durationText(t.chatSeconds)} de conversación`);
   if (t.freePhotos > 0) f.push(t.freePhotos === 1 ? "Tu primera foto, gratis" : `${t.freePhotos} fotos gratis`);
+  if (t.previewPhotos > 0) f.push(`Y hasta ${plural(t.previewPhotos, "foto más", "fotos más")}, difuminadas`);
   f.push("Más tiempo, fotos, notas de voz y vídeos, con créditos");
   return f;
 }
