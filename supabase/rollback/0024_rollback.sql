@@ -1,8 +1,12 @@
--- REVERSIÓN de 0024 (NO es una migración: no se aplica automáticamente).
+-- REVERSIÓN SEGURA de 0024 (NO es una migración: no se aplica automáticamente).
 -- Uso solo con autorización, en una transacción, y DESPUÉS de volver a desplegar un código anterior a la identidad
 -- (el código nuevo llama a partner_create/partner_update con p_identity).
--- Efecto en datos: se pierde solo la identidad elegida (characters.identity). Voz, retrato, conversaciones y demás
--- datos se conservan. Las firmas de partner_create/partner_update de 0019 se restauran tal cual.
+-- NO elimina datos: restaura tal cual las funciones partner_create/partner_update de 0019 (y sus permisos) y CONSERVA
+-- la columna characters.identity con su restricción y todas las identidades elegidas. El código anterior no lee esa
+-- columna, así que funciona igual; volver a aplicar 0024 después es seguro (idempotente) y recupera la funcionalidad
+-- con las identidades intactas. Voz, retrato, conversaciones, créditos y demás datos no se tocan.
+-- Antes de ejecutarla, guarda una copia de las identidades (solo id e identidad), por ejemplo:
+--   select json_agg(json_build_object('id', id, 'identity', identity)) from public.characters where identity is not null;
 begin;
 
 drop function if exists public.partner_create(uuid, uuid, text, text, integer, text, text, text);
@@ -38,8 +42,5 @@ revoke execute on function public.partner_create(uuid, uuid, text, text, integer
 grant execute on function public.partner_create(uuid, uuid, text, text, integer, text, text) to service_role;
 revoke execute on function public.partner_update(uuid, uuid, text, text, text) from public, anon, authenticated;
 grant execute on function public.partner_update(uuid, uuid, text, text, text) to service_role;
-
-alter table public.characters drop constraint if exists characters_identity_check;
-alter table public.characters drop column if exists identity;
 
 commit;

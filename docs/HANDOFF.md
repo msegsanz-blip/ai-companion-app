@@ -1,6 +1,21 @@
 # Continuación
 
-**Última sesión:** 2026-12-13 (ver 5e) · Anterior: 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
+**Última sesión:** 2026-12-14 (ver 5f) · Anterior: 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
+
+## Sesión 5f (2026-12-14): 0024 aplicada al Supabase real e Identidad publicada en la Preview (`fed4290`)
+- 0024 aplicada (autorizada) en una transacción tras instantánea, reconsulta y prueba de la reversión frente al
+  esquema real. Cambios: solo `characters.identity` (null en las 2 parejas existentes) y 2 funciones nuevas; las firmas
+  anteriores pasan a envoltorios; las 4 solo para service_role. Parejas, conversaciones, mensajes, créditos, cobros y
+  Storage idénticos. Firmas antiguas y nuevas resueltas por PostgREST sin ambigüedad.
+- Reversión segura: `supabase/rollback/0024_rollback.sql` restaura las funciones de 0019 y CONSERVA la columna y las
+  identidades (antes la eliminaba). Copia verificable de las definiciones reales sustituidas:
+  `supabase/rollback/0024_backup_real_definitions.sql` (md5 comprobado contra la reversión).
+- Push autorizado de `6bfd7b8`, `1dea3ae`, `fed4290` → `dpl_DX9ciEGb1JsjZ8j96R79sWNmkK2F` READY (Preview; Producción
+  sigue en su despliegue del 30-11; `main` intacto).
+- Prueba de humo en la Preview sin llamadas de pago: 49/49 (ver TEST_RESULTS). Cuenta temporal y archivos eliminados.
+- Pendiente manual: Safari real de iPhone y Android (reproducción de muestras, tarjetas a 320/390 px), crear una pareja
+  real con retrato (generación de pago, no probada en real con identidad) y escuchar las 8 voces. Commit local sin
+  subir: el de esta sesión (reversión segura, copia y documentación).
 
 ## Sesión 5e (2026-12-13): las 8 muestras de voz generadas (solo local, sin push)
 - Tras la recarga de saldo, generadas las 7 pendientes con `generate-voice-samples.mjs --apply --max-usd 0.18`:

@@ -1,5 +1,24 @@
 # Resultados de pruebas
 
+## 2026-12-14 · Identidad en la Preview (`fed4290`, `dpl_DX9ciEGb1JsjZ8j96R79sWNmkK2F`) y 0024 en el Supabase real
+- Antes de aplicar 0024: esquema real = 0001–0023, sin `identity`; dependencias presentes; funciones de parejas solo
+  service_role. Base local hasta 0023 idéntica al real en las funciones de parejas (md5 y permisos); tras 0024 y la
+  reversión segura, de nuevo idénticas (solo queda la columna, a propósito). `npm run test:db` 466 PASS, 0 FAIL.
+- Aplicación (una transacción, reconsulta previa sin cambios): solo columna + 2 funciones nuevas + 2 envoltorios +
+  migración 0024; permisos solo service_role; resto de tablas, cobros, Storage y usuarios idénticos; conversaciones y
+  parejas (columnas anteriores) idénticas. PostgREST: firma de 5 y 6 claves → `not_found` (sin escribir), identidad no
+  válida → `invalid_identity`, clave anon → 401.
+- Prueba de humo en la Preview (Chromium 390/320 px, cuenta temporal, parejas creadas en la base de datos con un
+  retrato local, sin generar retratos, fotos, vídeos ni voz): 49/49. 8 muestras 200 `audio/mpeg` idénticas byte a
+  byte al repositorio y tras la puerta de edad; /crear con «Identidad» obligatoria (sin pulsar «Generar»); API del
+  retrato sin identidad → 400; alta con Mujer, Hombre y No binario persistida con sus 4 voces; las 12 tarjetas
+  reproducen (8 archivos), pausa, nunca dos a la vez, 0 peticiones a `/api/` al escuchar; cambio de identidad bloqueado
+  sin voz del grupo, guardado y persistencia tras recargar; `voice_identity_mismatch`; pareja con la firma anterior
+  (sin identidad): chat abierto y identidad completada conservando voz y retrato. Saldo de Venice 10,00488636 $ antes
+  y después; 0 créditos ni reservas. Limpieza: usuario, parejas y retratos eliminados; huellas de todas las tablas,
+  Storage, usuarios, parejas y conversaciones reales idénticas a las previas.
+- No verificado: Safari real de iPhone, Android real y alta de pareja con retrato generado (de pago).
+
 ## 2026-12-13 · Las 8 muestras de voz (solo local, sin push)
 - Generación real autorizada (tope 0,18 $): 7 llamadas a Venice (Gemini TTS), 0 reintentos, 0 errores; coste estimado
   0,0892 $. `sulafat.mp3` no se regeneró (MD5 idéntico).
