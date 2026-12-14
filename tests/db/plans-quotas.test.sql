@@ -71,10 +71,11 @@ select pg_temp.ago(:T, 90);
 select pg_temp.ok((select outcome || '/' || counted from public.chat_time_tick(:T, 'message')) = 'idle/0', 'mensaje tras 90 s inactivo (más de 60 s): pausa, no cuenta');
 select pg_temp.ok((select chat_seconds_used between 55 and 57 from public.trial_state where user_id = :T) and (select included_remaining between 1743 and 1745 from public.chat_time_status(:T)),
   'la prueba descuenta solo el tiempo efectivo (≈55 s de 30 min)');
--- Esperas de la IA: solo cuentan hasta 15 s.
+-- Esperas de la IA: solo cuentan hasta 15 s, y solo si la respuesta se entrega.
 select public.chat_ai_begin(:T);
-update public.chat_time set busy_since = clock_timestamp() - interval '40 seconds', last_event_at = clock_timestamp() - interval '40 seconds' where user_id = :T;
-select pg_temp.ok((select counted between 15 and 16 from public.chat_time_tick(:T, 'heartbeat')), 'espera de la IA de 40 s: solo cuentan 15 s');
+update public.chat_time set busy_since = clock_timestamp() - interval '40 seconds', last_event_at = clock_timestamp() - interval '45 seconds' where user_id = :T;
+select pg_temp.ok((select counted between 5 and 6 from public.chat_time_tick(:T, 'heartbeat')), 'latido durante una espera de la IA: cuenta hasta el inicio de la espera, no la espera');
+select pg_temp.ok((select counted between 15 and 16 from public.chat_time_tick(:T, 'message')), 'respuesta entregada tras 40 s de espera: solo cuentan 15 s');
 select public.chat_ai_end(:T);
 drop table if exists r; create temp table r as select * from public.chat_time_tick(:T, 'heartbeat');
 select pg_temp.ok((select outcome || '/' || counted from r) = 'idle/0' and (select busy_since is null from public.chat_time where user_id = :T),
@@ -83,6 +84,13 @@ update public.chat_time set busy_since = clock_timestamp() - interval '200 secon
 drop table if exists r; create temp table r as select * from public.chat_time_tick(:T, 'heartbeat');
 select pg_temp.ok((select counted from r) = 0 and (select busy_since is null from public.chat_time where user_id = :T),
   'espera abandonada (proceso caído): se cierra sin contar tiempo');
+-- Petición fallida: su espera no cuenta, ni con latidos durante la espera ni después.
+select public.chat_ai_begin(:T);
+update public.chat_time set busy_since = clock_timestamp() - interval '12 seconds', last_event_at = clock_timestamp() - interval '12 seconds' where user_id = :T;
+select pg_temp.ok((select counted from public.chat_time_tick(:T, 'heartbeat')) = 0, 'latido durante la espera de una petición: 0 s');
+select public.chat_ai_abort(:T);
+drop table if exists r; create temp table r as select * from public.chat_time_tick(:T, 'heartbeat');
+select pg_temp.ok((select counted from r) = 0 and (select busy_since is null from public.chat_time where user_id = :T), 'petición fallida: su espera no consume tiempo');
 -- Agotamiento de la prueba.
 update public.trial_state set chat_seconds_used = 1795 where user_id = :T;
 select pg_temp.ago(:T, 10);

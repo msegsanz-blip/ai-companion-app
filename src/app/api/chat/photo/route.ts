@@ -13,6 +13,8 @@ import { recordProvenance } from "@/lib/server/provenance";
 import { bindMessage, captureDelivered, deliveredMessageId, paymentMessage, release, reserve, reusedKeyMessage, type Reservation, availableCredits, creditsConfirmed } from "@/lib/server/billing";
 import { makeLockedPreview } from "@/lib/media/locked-preview";
 import { logMedia, mediaFailure, MediaStageError } from "@/lib/server/media-failure";
+import { sourceOf, usageBegin, usageFinish, usageLimitResponse } from "@/lib/server/quotas";
+import { imageCost } from "@/lib/server/costs";
 import type { ChatMessage, MediaStage } from "@/lib/types";
 
 export const maxDuration = 120;
@@ -41,6 +43,8 @@ export async function POST(request: Request) {
   let hold: Reservation | null = null;
   let scene: string | undefined;
   let delivered = false;
+  // Registro de consumo (0025): límites de frecuencia y freno de abuso antes de reservar; resultado y coste al final.
+  let usageKey: string | null = null;
 
   try {
     ctx = await resolveChatContext(body);
@@ -50,10 +54,18 @@ export async function POST(request: Request) {
     // opciones. Si la composición o la moderación paran la foto, la reserva se libera (catch). La clave idempotente evita cobrar dos veces un reintento.
     if (ctx.mode === "supabase" && ctx.session) {
       const key = typeof body?.idempotencyKey === "string" && /^[\w-]{8,80}$/.test(body.idempotencyKey) ? body.idempotencyKey : crypto.randomUUID();
+      // El intento sin confirmar y el confirmado se registran por separado: el primero queda «blocked» y el segundo
+      // (el que genera y cobra) se registra con su coste. Repetir el mismo intento da «duplicate» y no cuenta otra vez.
+      const attemptKey = `photo-${key}-${body?.confirmCredits === true ? "c" : "q"}`;
+      const begun = await usageBegin(ctx.session, "photo", attemptKey, ctx.character.id);
+      if (begun === "rate_limited" || begun === "cost_blocked") return usageLimitResponse(begun, ref);
+      if (begun === "ok") usageKey = attemptKey;
       const r = await reserve(ctx.session, "photo", key, await creditsConfirmed(ctx.session, "photo", body?.confirmCredits, body?.expectedCredits));
       // Clave ya usada: nunca se genera otra vez con ella (ni gratis ni cobrando de nuevo).
       if (r.outcome === "completed" || r.outcome === "in_progress" || r.outcome === "released" || r.outcome === "key_conflict") {
         logMedia({ ref, kind: "image", outcome: "reused_key", reason: r.outcome });
+        if (usageKey) await usageFinish(ctx.session, usageKey, { outcome: "blocked", source: "none" });
+        usageKey = null;
         if (r.outcome === "completed" && ctx.conversation) {
           // Ya se entregó y se cobró: se recupera de la conversación (p. ej. si se perdió la respuesta).
           const id = await deliveredMessageId(ctx.session, r.hold_id!);
@@ -67,6 +79,10 @@ export async function POST(request: Request) {
       }
       if (r.outcome !== "reserved") {
         logMedia({ ref, kind: "image", outcome: "payment_required", reason: r.outcome, credits: r.credits });
+        // Sin derecho todavía (p. ej. falta confirmar los créditos): el registro se cierra y el siguiente intento, con la
+        // misma clave, vuelve a abrirse como «duplicate» sin contar dos veces en el límite de frecuencia.
+        if (usageKey) await usageFinish(ctx.session, usageKey, { outcome: "blocked", source: "none" });
+        usageKey = null;
         return NextResponse.json(
           { error: paymentMessage(r), code: r.outcome === "confirmation_required" ? "confirm_credits" : "payment_required", reason: r.outcome, credits: r.credits, balance: await availableCredits(ctx.session), idempotencyKey: key, ref },
           { status: 402 },
@@ -217,12 +233,16 @@ export async function POST(request: Request) {
       messages = [...(userMsg ? [userMsg] : []), photoMsg];
     }
 
+    if (usageKey && ctx.session) {
+      await usageFinish(ctx.session, usageKey, { outcome: "ok", source: sourceOf(hold?.source), credits: hold?.credits ?? 0, costUsd: imageCost(veniceModels.imageEdit, refined === "skipped" ? 1 : 2), holdId: hold?.hold_id });
+    }
     logMedia({ ref, kind: "image", outcome: "sent", source: hold?.source, locked: hold?.locked ?? false, model: veniceModels.imageEdit, safeMode: venicePhotoSafeMode, faceRefine: refined, generationMs, ms: Date.now() - started, fromChat });
     return NextResponse.json({ messages, ref });
   } catch (error) {
     // Nada entregado: se libera la reserva (créditos, prestación o uso de la prueba). Sin reintentos automáticos.
     // Si la foto ya está guardada en la conversación, nunca se libera (no se regala lo entregado).
     if (hold?.hold_id && ctx?.session && !delivered) await release(ctx.session, hold.hold_id).catch(() => {});
+    if (usageKey && ctx?.session) await usageFinish(ctx.session, usageKey, { outcome: delivered ? "ok" : "failed", source: delivered ? sourceOf(hold?.source) : "none", holdId: hold?.hold_id });
     return mediaFailure({ error, stage, kind: "image", ref, started, fromChat, ctx, request: detail, scene });
   }
 }

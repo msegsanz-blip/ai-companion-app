@@ -14,7 +14,8 @@ import { MAX_MESSAGE_LENGTH, moderateText } from "@/lib/safety/moderation";
 import { voiceById, voiceSummary } from "@/lib/voice/catalog";
 import { wantsSpokenReply } from "@/lib/voice/intent";
 import type { Character, ChatMessage, StorageMode } from "@/lib/types";
-import { trialView, type TrialUsage } from "@/lib/kascai/offer";
+import { formatDuration, timeStatusFromJson, timeView, type TimeStatus } from "@/lib/kascai/quotas";
+import { useActivityHeartbeat } from "@/lib/client/heartbeat";
 import { composerMaxHeight, noticeQueue } from "@/lib/kascai/chat-ui";
 import { InfoSheet, useChatScroll, useKeyboardViewport } from "@/components/kascai/chat/layout";
 import { useConfirmSheet } from "@/components/kascai/sheet";
@@ -38,7 +39,7 @@ const browserTimeZone = () => {
   }
 };
 
-type Sent = { messages: ChatMessage[]; memory?: string[]; memoryCursor?: string; media?: { kind: "image" | "video"; request: string }; audio?: SpokenAudio; voice?: VoiceOffer; trial?: TrialUsage | null };
+type Sent = { messages: ChatMessage[]; memory?: string[]; memoryCursor?: string; media?: { kind: "image" | "video"; request: string }; audio?: SpokenAudio; voice?: VoiceOffer; time?: unknown };
 const VOICE_OFFER_DISMISSED = "kascai.voiceOfferDismissed";
 
 
@@ -68,9 +69,15 @@ export default function ChatPage() {
   const [autoplayId, setAutoplayId] = useState<string | null>(null);
   // Aviso comercial de la interfaz (sin presión): opciones cuando no quedan fotos ni créditos.
   const [paywall, setPaywall] = useState<string | null>(null);
-  // Prueba gratuita (fase 2 UX): mensajes usados y límite, siempre del servidor (carga, cada respuesta y el 402).
-  const [trial, setTrial] = useState<TrialUsage | null>(null);
-  const trialInfo = trialView(trial);
+  // Tiempo de conversación (0025): prueba, cuota del plan y horas adicionales, siempre del servidor (carga, latidos,
+  // cada respuesta y el 402). El aviso aparece solo cuando queda poco; agotado, el compositor ofrece seguir.
+  const [time, setTime] = useState<TimeStatus | null>(null);
+  const timeInfo = timeView(time);
+  const updateTime = useCallback((v: unknown) => {
+    const t = timeStatusFromJson(v);
+    if (t) setTime(t);
+  }, []);
+  const markActive = useActivityHeartbeat(mode === "supabase" && character !== null, updateTime);
   const [voiceOffer, setVoiceOffer] = useState<VoiceOffer | null>(null);
   const [voiceOfferState, setVoiceOfferState] = useState<"idle" | "busy" | "done" | "error">("idle");
   const [unlocking, setUnlocking] = useState<string | null>(null);
@@ -79,7 +86,7 @@ export default function ChatPage() {
   const [billing, setBilling] = useState<BillingSnapshot | null>(null);
   const [billingLoading, setBillingLoading] = useState(false);
   const [videoAsk, setVideoAsk] = useState<{ detail: string } | null>(null);
-  // Varias parejas (con cuenta): lista para el selector y pareja bloqueada por el plan (sin acceso al chat).
+  // Varias parejas (con cuenta): lista para el selector y pareja sin acceso al chat (conservada o pendiente de elegir).
   const [partners, setPartners] = useState<PartnerSummary[]>([]);
   const [canCreate, setCanCreate] = useState(false);
   const [blocked, setBlocked] = useState<PartnerSummary | null>(null);
@@ -109,7 +116,7 @@ export default function ChatPage() {
         if (seq !== loadSeq.current) return;
         setLoadError(null);
         if (res.features) setFeatures(res.features);
-        setTrial(res.trial ?? null);
+        setTime(timeStatusFromJson(res.time));
         if (res.mode === "local") {
           const state = await localStore.load();
           if (!state) return router.replace("/crear");
@@ -308,10 +315,13 @@ export default function ChatPage() {
       <main className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-cream px-8 text-center text-ink">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={blocked.portraitUrl} alt="" className="h-24 w-24 rounded-[1.75rem] object-cover opacity-60 grayscale" />
-        <h1 className="font-display text-2xl font-bold">{blocked.name} está bloqueada</h1>
+        <h1 className="font-display text-2xl font-bold">
+          {blocked.status === "selection_required" ? `Elige con quién seguir` : `${blocked.name} se conserva`}
+        </h1>
         <p className="max-w-[42ch] text-ink-soft">
-          Tu plan actual permite menos parejas activas. Su conversación y sus recuerdos se conservan: elige qué parejas quieres
-          mantener activas o cambia de plan para recuperarla.
+          {blocked.status === "selection_required"
+            ? `Ahora tienes más parejas de las que permite tu situación. Elige en «Mis parejas» con cuál quieres seguir hablando; ${blocked.name} y las demás conservan su conversación y sus recuerdos.`
+            : `Su conversación y sus recuerdos se conservan, pero ahora no está entre las parejas que has elegido. Puedes cambiar tu elección en «Mis parejas» o ampliar tu plan.`}
         </p>
         <div className="flex flex-col gap-3 sm:flex-row">
           {partners.some((p) => p.active) && (
@@ -369,13 +379,42 @@ export default function ChatPage() {
     }
   }
 
-  /** Fin de la prueba (402 trial_limit): en lugar de un aviso, el compositor pasa a «prueba terminada». */
+  /** Sin tiempo de conversación (402 time_exhausted): en lugar de un aviso, el compositor ofrece cómo seguir. */
   function trialEnded(e: unknown): boolean {
-    if (!(e instanceof ApiError) || e.status !== 402 || e.data.reason !== "trial_limit") return false;
-    const t = e.data.trial as TrialUsage | null | undefined;
-    setTrial((prev) => (t && t.limit > 0 ? t : { used: prev?.limit ?? 1, limit: prev?.limit ?? 1 }));
+    if (!(e instanceof ApiError) || e.status !== 402 || e.data.reason !== "time_exhausted") return false;
+    const t = timeStatusFromJson(e.data.time);
+    setTime((prev) => t ?? (prev ? { ...prev, includedRemaining: 0, extraRemaining: 0, totalRemaining: 0 } : prev));
     setPaywall(null);
     return true;
+  }
+
+  /**
+   * Añadir 1 hora de conversación con créditos: diálogo propio con el coste y el saldo; se cobra solo al confirmar y una
+   * sola vez (clave idempotente). Nunca se cobra automáticamente.
+   */
+  async function buyHour() {
+    const snap = billing ?? (await refreshBilling());
+    const price = snap?.prices.chat_hour;
+    if (typeof price !== "number") return flash("Ahora no se puede añadir tiempo con créditos. Inténtalo de nuevo en unos minutos.");
+    const key = crypto.randomUUID();
+    await askCredits({
+      title: "Añadir 1 hora de conversación",
+      body: `Podrás seguir hablando con ${character?.name ?? "tu pareja"} 1 hora más. Solo cuenta el tiempo en que conversáis; las horas añadidas no caducan.`,
+      price,
+      balance: snap?.available ?? null,
+      confirmLabel: `Añadir 1 hora · ${price} créditos`,
+      note: "Se usa después del tiempo incluido en tu plan o en tu prueba.",
+      run: async () => {
+        try {
+          const r = await api<{ time?: unknown }>("/api/chat/hour", { body: { idempotencyKey: key, confirmCredits: true, expectedCredits: price } });
+          updateTime(r.time);
+          void refreshBilling();
+        } catch (err) {
+          if (err instanceof ApiError) updateTime(err.data.time);
+          throw new Error(err instanceof ApiError && err.status === 402 ? err.message : "No se ha podido añadir el tiempo. No se ha cobrado nada; inténtalo de nuevo.");
+        }
+      },
+    });
   }
 
   async function sendMessage() {
@@ -411,6 +450,12 @@ export default function ChatPage() {
       setMessages(base);
       setInput(text);
       setAttachment(image);
+      if (e instanceof ApiError && (e.code === "partner_inactive" || e.code === "partner_selection_required")) {
+        // La pareja dejó de estar entre las elegidas (cambio de plan en otro dispositivo): se recarga y se muestra la pantalla de elección.
+        setPending(null);
+        void load(pid);
+        return;
+      }
       if (!trialEnded(e)) {
         if (e instanceof ApiError && e.status === 402) setPaywall(e.message);
         else flash(errorText(e, "No se pudo enviar el mensaje."), supportCode(e));
@@ -418,7 +463,8 @@ export default function ChatPage() {
       setPending(null);
       return;
     }
-    if (res.trial !== undefined) setTrial(res.trial);
+    updateTime(res.time);
+    markActive();
     // Si entretanto se cambió de pareja, la respuesta (ya guardada en su conversación) no se pinta en otra.
     if (partnerRef.current !== pid) return setPending(null);
     const list = await withReplyAudio([...base, ...res.messages], res.audio);
@@ -569,7 +615,7 @@ export default function ChatPage() {
       setPending(null);
       return;
     }
-    if (res.trial !== undefined) setTrial(res.trial);
+    updateTime(res.time);
     if (partnerRef.current !== pid) return setPending(null);
     // La grabación se conserva: en Supabase la sirve el servidor; en modo local, IndexedDB.
     const saved = res.messages.map((m) => (m.id === optimistic.id && m.kind === "audio" ? { ...m, mediaUrl: m.mediaUrl ?? note.url } : m));
@@ -709,8 +755,8 @@ export default function ChatPage() {
     error: Boolean(notice),
     paywall: Boolean(paywall),
     voice: Boolean(voiceOffer),
-    trial: Boolean(trialInfo?.showInChat),
-    trialEnded: Boolean(trialInfo?.exhausted),
+    trial: Boolean(timeInfo?.low),
+    trialEnded: Boolean(timeInfo?.exhausted),
   });
   const more = notices.moreText ? <span className="shrink-0 text-xs text-ink-soft">{notices.moreText}</span> : null;
   const openPortrait = () => setViewer({ src: character.portraitUrl, alt: `Retrato de ${character.name}` });
@@ -912,26 +958,42 @@ export default function ChatPage() {
               </div>
             </div>
           )}
-          {notices.top === "trial" && trialInfo && (
-            <p data-notice="trial" data-testid="trial-counter" role="status" className="mb-1.5 flex items-center gap-2 px-1 text-[13px] text-ink-soft">
+          {notices.top === "trial" && timeInfo && (
+            <p data-notice="trial" data-testid="time-counter" role="status" className="mb-1.5 flex items-center gap-2 px-1 text-[13px] text-ink-soft">
               <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-brand" aria-hidden />
-              <span className="flex-1">{trialInfo.text}</span>
+              <span className="flex-1">{timeInfo.text}</span>
+              {mode === "supabase" && billing?.prices.chat_hour !== undefined && (
+                <button type="button" onClick={() => void buyHour()} className="inline-flex min-h-8 items-center font-semibold text-brand-deep underline-offset-2 hover:underline">
+                  Añadir 1 h
+                </button>
+              )}
               <Link href="/planes" className="inline-flex min-h-8 items-center font-semibold text-brand-deep underline-offset-2 hover:underline">
                 Ver planes
               </Link>
             </p>
           )}
 
-          {trialInfo?.exhausted && voiceNote.state === "idle" ? (
-            <div data-testid="trial-ended" className="rounded-3xl border border-brand/30 bg-brand-soft/60 p-4 [@media(max-height:500px)]:p-3">
-              <p className="font-semibold text-ink">Has terminado tu prueba gratuita</p>
+          {timeInfo?.exhausted && voiceNote.state === "idle" ? (
+            <div data-testid="time-ended" className="rounded-3xl border border-brand/30 bg-brand-soft/60 p-4 [@media(max-height:500px)]:p-3">
+              <p className="font-semibold text-ink">{time?.state === "trial" ? "Has terminado tu prueba gratuita" : "Se ha acabado tu tiempo de conversación"}</p>
               <p className="mt-1 text-sm leading-snug text-ink-soft">
-                Has usado los {trialInfo.limit} mensajes de prueba. {character.name} y vuestra conversación se guardan: elige un plan
-                para seguir hablando justo donde lo dejasteis.
+                {time?.state === "trial"
+                  ? `Has usado los ${formatDuration(time.includedTotal)} de prueba.`
+                  : time?.state === "plan"
+                    ? `Has usado las ${formatDuration(time.includedTotal)} de tu plan este mes${time.periodEnd ? `; se renuevan el ${new Date(time.periodEnd).toLocaleDateString("es-ES", { day: "numeric", month: "long" })}` : ""}.`
+                    : "No te queda tiempo de conversación."}{" "}
+                {character.name} y vuestra conversación se guardan: puedes seguir justo donde lo dejasteis.
               </p>
-              <Link href="/planes" className={`${btn.base} ${btn.brand} ${btn.size.md} mt-3 w-full sm:w-auto`}>
-                Ver planes
-              </Link>
+              <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+                {billing?.prices.chat_hour !== undefined && (
+                  <button type="button" data-testid="buy-hour" onClick={() => void buyHour()} className={`${btn.base} ${btn.brand} ${btn.size.md} w-full sm:w-auto`}>
+                    Añadir 1 hora · {billing.prices.chat_hour} créditos
+                  </button>
+                )}
+                <Link href="/planes" className={`${btn.base} ${billing?.prices.chat_hour !== undefined ? btn.ghost : btn.brand} ${btn.size.md} w-full sm:w-auto`}>
+                  {time?.state === "plan" ? "Ampliar plan" : "Ver planes"}
+                </Link>
+              </div>
             </div>
           ) : voiceNote.state !== "idle" ? (
             <VoiceNotePanel rec={voiceNote} busy={busy} onSend={() => void sendVoiceNote()} />
@@ -1351,7 +1413,7 @@ function PartnerSwitcher({
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={p.portraitUrl} alt="" className={`h-9 w-9 rounded-full object-cover ${p.active ? "" : "opacity-60 grayscale"}`} />
             <span className={`min-w-0 flex-1 truncate ${p.active ? "font-semibold" : ""}`}>{p.name}</span>
-            {!p.active && <span className="text-xs">Bloqueada</span>}
+            {!p.active && <span className="text-xs">{p.status === "selection_required" ? "Elige" : "Conservada"}</span>}
             {p.id === currentId && <Icon name="check" className="h-4 w-4 text-brand" />}
           </button>
         ))}

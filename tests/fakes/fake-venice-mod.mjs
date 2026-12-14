@@ -20,7 +20,10 @@ const queuedAt = new Map();
 const reset = () => (S = { memory: [], classifier: [], composer: [], plans: [], chat: [], ageChecks: 0, ageCheckShas: [], ageVerdict: "adult", edits: [], generates: [], queue: [], queueShas: [], speech: [], transcriptions: 0 });
 reset();
 const json = (res, status, body, headers = {}) => { res.writeHead(status, { "Content-Type": "application/json", ...headers }); res.end(JSON.stringify(body)); };
-const reply = (content) => ({ choices: [{ message: { content } }] });
+// Con recuento de tokens (como Venice) para el registro de consumo (0025): ~4 caracteres por token.
+const reply = (content) => ({ choices: [{ message: { content } }], usage: { prompt_tokens: 1200, completion_tokens: Math.ceil(content.length / 4) } });
+// MP3 de 128 kbps con la duración pedida (cabecera MPEG-1 capa III válida): para probar el máximo de 20 s.
+const mp3Of = (seconds) => { const b = Buffer.alloc(Math.round(16000 * seconds)); b.set([0xff, 0xfb, 0x90, 0x64]); return b; };
 const text = (m) => (typeof m.content === "string" ? m.content : m.content.map((c) => c.text ?? "").join(" "));
 
 http.createServer(async (req, res) => {
@@ -116,6 +119,11 @@ http.createServer(async (req, res) => {
     if (lastUser.includes("[[tts_slow]]")) return json(res, 200, reply("Respuesta normal TTSDELAY."));
     // Venice no responde (bloque C, IA-3): la app debe cortar por su tiempo máximo y devolver el mensaje contado.
     if (lastUser.includes("[[chat_hang]]") && !name) { S.hangs = (S.hangs ?? 0) + 1; await new Promise((r) => setTimeout(r, 45000)); return json(res, 200, reply("tarde")); }
+    // Venice falla al responder (0025: la petición fallida no consume tiempo).
+    if (lastUser.includes("[[chat_500]]") && !name) { S.chat500 = (S.chat500 ?? 0) + 1; return json(res, 500, { error: "Internal server error" }); }
+    // Nota de voz de duración real: TTSMEASURE dura 1 s por cada 10 caracteres (voz lenta); TTSLONGALWAYS siempre 30 s.
+    if (lastUser.includes("[[tts_measure]]")) return json(res, 200, reply("TTSMEASURE " + Array.from({ length: 6 }, (_, i) => `Te cuento la cosa número ${i + 1} de hoy.`).join(" ")));
+    if (lastUser.includes("[[tts_always_long]]")) return json(res, 200, reply("TTSLONGALWAYS Hoy te quiero contar algo bonito. Te echo de menos."));
     if (lastUser.includes("[[reply_long]]")) return json(res, 200, reply(Array.from({ length: 40 }, (_, i) => `Esta es la frase número ${i + 1} de una respuesta demasiado larga.`).join(" ")));
     if (lastUser.includes("[[reply_emoji]]")) return json(res, 200, reply("*se ríe* ¡Claro que sí, cariño! 😘 Aquí tienes tu audio."));
     return json(res, 200, reply("¡Hola! Qué bien leerte."));
@@ -178,6 +186,8 @@ http.createServer(async (req, res) => {
     if (body.input.includes("TTSREJECT")) return json(res, 400, { error: "The request was rejected due to content policy violations." });
     if (body.input.includes("TTSPROHIBITED")) return json(res, 400, { error: { message: "Generation blocked: PROHIBITED_CONTENT" } });
     if (body.input.includes("TTS500")) return json(res, 500, { error: "Internal server error" });
+    if (body.input.includes("TTSMEASURE")) { res.writeHead(200, { "Content-Type": "audio/mpeg" }); return res.end(mp3Of(body.input.length / 10)); }
+    if (body.input.includes("TTSLONGALWAYS")) { res.writeHead(200, { "Content-Type": "audio/mpeg" }); return res.end(mp3Of(30)); }
     if (body.input.includes("TTSDELAY")) await new Promise((r) => setTimeout(r, 1500));
     if (body.input.includes("TTSSLOW")) { await new Promise((r) => setTimeout(r, 8000)); res.writeHead(200, { "Content-Type": "audio/mpeg" }); return res.end(mp3); }
     res.writeHead(200, { "Content-Type": "audio/mpeg" });

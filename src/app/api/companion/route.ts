@@ -6,7 +6,7 @@ import { moderateText, MAX_APPEARANCE_LENGTH } from "@/lib/safety/moderation";
 import { badRequest, decodeImageDataUrl, errorResponse, portraitContext, readJson, sameOrigin, verifyImageSignature } from "@/lib/server/http";
 import { createCharacter, deletePartner, getSession, isSupabaseConfigured, isUuid, listPartners, loadCompanion } from "@/lib/server/store";
 import { scheduleMemoryRefresh } from "@/lib/server/memory";
-import { trialStatus } from "@/lib/server/offer";
+import { chatTimeStatus } from "@/lib/server/quotas";
 import { resolveTimeZone } from "@/lib/memory";
 import type { StorageMode } from "@/lib/types";
 
@@ -27,7 +27,7 @@ export async function GET(request: Request) {
   if (!isSupabaseConfigured()) return NextResponse.json({ mode: "local", state: null, features: appFeatures() });
   try {
     const session = await getSession();
-    const [partners, trial] = await Promise.all([listPartners(session), trialStatus(session).catch(() => null)]);
+    const [partners, time] = await Promise.all([listPartners(session), chatTimeStatus(session).catch(() => null)]);
     const params = new URL(request.url).searchParams;
     const wanted = params.get("partner");
     const chosen = isUuid(wanted)
@@ -45,7 +45,7 @@ export async function GET(request: Request) {
         via: "load",
       });
     }
-    return NextResponse.json({ mode: mode(), state, partners, partnerId: chosen?.id ?? null, blocked: chosen ? !chosen.active : false, features: appFeatures(), trial });
+    return NextResponse.json({ mode: mode(), state, partners, partnerId: chosen?.id ?? null, blocked: chosen ? !chosen.active : false, features: appFeatures(), time });
   } catch (e) {
     return errorResponse(e);
   }

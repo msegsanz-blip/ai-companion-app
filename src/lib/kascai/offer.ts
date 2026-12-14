@@ -13,12 +13,13 @@ export type OfferPlan = {
   monthly_photos: number;
   monthly_audio: number;
   monthly_videos: number;
+  /** Tiempo de conversación incluido al mes, en segundos (0025). */
+  monthly_chat_seconds?: number | null;
   max_partners?: number | null;
-  chat_daily_fair_use?: number | null;
 };
 export type OfferPack = { id: string; price_cents: number; currency: string; credits: number };
 export type OfferPrice = { kind: string; credits: number };
-export type TrialRules = { chatMessages: number | null; freePhotos: number; previewPhotos: number; partners: number };
+export type TrialRules = { chatSeconds: number | null; freePhotos: number; previewPhotos: number; partners: number };
 export type Offer = { plans: OfferPlan[]; packs: OfferPack[]; prices: OfferPrice[]; trial: TrialRules };
 
 /** Plan destacado y su etiqueta (decisión (e) 2026-12-13): la misma en todas las pantallas. */
@@ -38,7 +39,7 @@ export function trialRulesFromSettings(rows: { key: string; value: unknown }[]):
     return Number.isFinite(v) ? v : fallback;
   };
   return {
-    chatMessages: num("trial.chat_messages", null),
+    chatSeconds: num("trial.chat_seconds", null),
     freePhotos: num("trial.visible_photos", 0) ?? 0,
     previewPhotos: num("trial.blurred_photos", 0) ?? 0,
     partners: num("partners.trial_max", 1) ?? 1,
@@ -47,10 +48,19 @@ export function trialRulesFromSettings(rows: { key: string; value: unknown }[]):
 
 const partnersText = (n: number) => (n === 1 ? "1 pareja" : `Hasta ${n} parejas activas`);
 
+/** «20 horas», «30 minutos», «1 hora y 30 minutos» (texto comercial; sin abreviaturas). */
+export function durationText(seconds: number): string {
+  const h = Math.floor(seconds / 3600);
+  const m = Math.round((seconds % 3600) / 60);
+  const hs = h ? plural(h, "hora", "horas") : "";
+  const ms = m ? plural(m, "minuto", "minutos") : "";
+  return hs && ms ? `${hs} y ${ms}` : hs || ms || "0 minutos";
+}
+
 /** Prestaciones de un plan de pago, redactadas a partir de sus columnas. */
 export function planFeatures(p: OfferPlan): string[] {
   const f = [partnersText(p.max_partners ?? 1)];
-  f.push(p.chat_daily_fair_use ? `Hasta ${p.chat_daily_fair_use} mensajes al día` : "Mensajes sin límite diario (uso razonable)");
+  if (p.monthly_chat_seconds) f.push(`${durationText(p.monthly_chat_seconds)} de conversación al mes`);
   f.push(`${p.monthly_photos} fotos al mes`);
   f.push(p.monthly_audio > 0 ? `${p.monthly_audio} notas de voz suyas al mes` : "Sus notas de voz, con créditos");
   f.push(p.monthly_videos > 0 ? `${plural(p.monthly_videos, "vídeo", "vídeos")} de 5 s al mes` : "Vídeos, con créditos");
@@ -60,26 +70,23 @@ export function planFeatures(p: OfferPlan): string[] {
 /** Prestaciones de la prueba gratuita. */
 export function trialFeatures(t: TrialRules): string[] {
   const f = [partnersText(t.partners)];
-  if (t.chatMessages) f.push(`${t.chatMessages} mensajes de prueba`);
+  if (t.chatSeconds) f.push(`${durationText(t.chatSeconds)} de conversación`);
   if (t.freePhotos > 0) f.push(t.freePhotos === 1 ? "Tu primera foto, gratis" : `${t.freePhotos} fotos gratis`);
-  f.push("Más fotos, notas de voz y vídeos, con créditos");
+  f.push("Más tiempo, fotos, notas de voz y vídeos, con créditos");
   return f;
 }
 
 /** Lo que incluyen todos los planes, también la prueba (la memoria es igual para todos, decisión D1). */
 export const COMMON_FEATURES = "Todos incluyen su memoria de vuestras conversaciones, retrato propio y notas de voz que tú le envías.";
 
-const PRICE_LABEL: Record<string, string> = { photo: "Foto", audio: "Nota de voz", video_5s: "Vídeo de 5 s" };
+const PRICE_LABEL: Record<string, string> = { chat_hour: "1 hora más de conversación", photo: "Foto", audio: "Nota de voz (hasta 20 s)", video_5s: "Vídeo de 5 s" };
 
-/** «Foto: 1 crédito · Nota de voz: 1 crédito (2 si es larga) · Vídeo de 5 s: 5 créditos» con las tarifas activas. */
+/** «1 hora más de conversación: 2 créditos · Foto: 1 crédito · Nota de voz (hasta 20 s): 1 crédito · Vídeo de 5 s: 5 créditos». */
 export function creditPricesLine(prices: OfferPrice[]): string {
   const by = (k: string) => prices.find((p) => p.kind === k)?.credits;
-  return ["photo", "audio", "video_5s"]
+  return ["chat_hour", "photo", "audio", "video_5s"]
     .filter((k) => by(k) !== undefined)
-    .map((k) => {
-      const long = k === "audio" ? by("audio_long") : undefined;
-      return `${PRICE_LABEL[k]}: ${creditsText(by(k)!)}${long && long !== by(k) ? ` (${long} si es larga)` : ""}`;
-    })
+    .map((k) => `${PRICE_LABEL[k]}: ${creditsText(by(k)!)}`)
     .join(" · ");
 }
 
@@ -92,27 +99,9 @@ export function partnersByPlanText(o: Offer): string {
 
 /** Respuesta de la FAQ sobre planes y créditos, generada desde el catálogo. */
 export function plansFaqText(o: Offer): string {
-  const trial = o.trial.chatMessages ? `La prueba gratuita incluye ${o.trial.chatMessages} mensajes, sin tarjeta.` : "Puedes empezar gratis, sin tarjeta.";
-  const plans = o.plans.map((p) => `${p.name} (${euros(p.price_cents, p.currency)} al mes)`).join(" y ");
-  const packs = o.packs.length ? ` También puedes comprar créditos sin suscripción, desde ${euros(Math.min(...o.packs.map((p) => p.price_cents)), o.packs[0].currency)}.` : "";
-  return `${trial} Para seguir conversando sin límite de mensajes, elige ${plans}. Se paga con tarjeta a través de Stripe y puedes cancelar cuando quieras desde «Planes»: el plan sigue activo hasta el final del periodo pagado.${packs} Los créditos no caducan y siempre te pedimos confirmación antes de gastarlos.`;
-}
-
-/* ------------------------------------------------------------------------------------- Prueba gratuita */
-
-export type TrialUsage = { used: number; limit: number };
-
-/** Cuándo y qué mostrar del contador de la prueba (decisión (f): en el chat, desde el 80 % consumido). */
-export function trialView(t: TrialUsage | null | undefined) {
-  if (!t || !(t.limit > 0)) return null;
-  const used = Math.min(Math.max(0, t.used), t.limit);
-  const remaining = t.limit - used;
-  return {
-    used,
-    limit: t.limit,
-    remaining,
-    exhausted: remaining === 0,
-    showInChat: used >= Math.ceil(t.limit * 0.8),
-    text: remaining === 0 ? "Has usado todos los mensajes de tu prueba gratuita" : `Te ${remaining === 1 ? "queda 1 mensaje" : `quedan ${remaining} mensajes`} de prueba`,
-  };
+  const trial = o.trial.chatSeconds ? `La prueba gratuita incluye ${durationText(o.trial.chatSeconds)} de conversación, sin tarjeta.` : "Puedes empezar gratis, sin tarjeta.";
+  const plans = o.plans.map((p) => `${p.name} (${euros(p.price_cents, p.currency)} al mes${p.monthly_chat_seconds ? `, ${durationText(p.monthly_chat_seconds)} de conversación` : ""})`).join(" o ");
+  const hour = o.prices.find((p) => p.kind === "chat_hour")?.credits;
+  const packs = o.packs.length ? ` También puedes comprar créditos sin suscripción, desde ${euros(Math.min(...o.packs.map((p) => p.price_cents)), o.packs[0].currency)}${hour ? `; con ${creditsText(hour)} añades 1 hora más de conversación, que no caduca` : ""}.` : "";
+  return `${trial} Para seguir, elige ${plans}. Solo cuenta el tiempo en que conversáis: las pausas no. Se paga con tarjeta a través de Stripe y puedes cancelar cuando quieras desde «Planes»: el plan sigue activo hasta el final del periodo pagado.${packs} Los créditos no caducan y siempre te pedimos confirmación antes de gastarlos.`;
 }

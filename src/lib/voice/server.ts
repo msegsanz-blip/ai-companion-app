@@ -2,6 +2,7 @@ import "server-only";
 import { synthesizeSpeech } from "@/lib/venice/client";
 import { VeniceError, veniceModels, voiceLimits } from "@/lib/venice/config";
 import { assertWithinLimit, recordUsage } from "@/lib/server/usage";
+import { audioDurationSeconds, shortenForDuration } from "./duration";
 import { logSafety } from "@/lib/safety/log";
 import { voiceById, geminiVoice, type VoiceProfile } from "./catalog";
 import { legacyVoice } from "./assign";
@@ -27,42 +28,55 @@ const TTS_USD_PER_CHAR = 187.5 / 1e6;
  * Instrucción para el modelo de chat cuando la respuesta se va a escuchar: que escriba solo lo que
  * diría en voz alta. No altera el texto después: el audio dice exactamente lo que se muestra.
  */
-export const SPOKEN_REPLY_RULE =
-  "Tu respuesta se enviará como nota de voz con tu voz: escribe solo lo que dirías en voz alta, de forma natural y breve (2-4 frases), sin emojis, sin acotaciones entre asteriscos y sin decir que envías un audio. Esta respuesta YA es tu nota de voz: no digas que no puedes enviar audios ni que solo puedes escribir.";
+export const SPOKEN_REPLY_RULE = `Tu respuesta se enviará como nota de voz con tu voz, de 20 segundos como máximo: escribe solo lo que dirías en voz alta, de forma natural y breve (1-3 frases cortas, unos ${voiceLimits.noteTargetChars} caracteres como mucho), sin emojis, sin acotaciones entre asteriscos y sin decir que envías un audio. Esta respuesta YA es tu nota de voz: no digas que no puedes enviar audios ni que solo puedes escribir.`;
 
-/** Tokens máximos de una respuesta que se va a hablar (≈ 1.000-1.200 caracteres en español, dentro del límite del TTS). */
-export const SPOKEN_REPLY_MAX_TOKENS = 300;
+/** Tokens máximos de una respuesta que se va a hablar (≈ 260-300 caracteres en español: una nota de 20 s como mucho). */
+export const SPOKEN_REPLY_MAX_TOKENS = 110;
 
-export type SpokenReply = { ok: true; bytes: Uint8Array; mime: string } | { ok: false; code: string };
+export type SpokenReply =
+  | { ok: true; bytes: Uint8Array; mime: string; text: string; seconds: number | null; chars: number; retried: boolean }
+  | { ok: false; code: string; chars: number };
 
 /**
- * Convierte en voz el texto exacto de la respuesta (ya preparado con `toSpokenText`), una sola vez. Si Venice o Gemini
- * lo rechazan o no responden a tiempo, devuelve el código: sin reintentos, sin cambiar de proveedor y sin tocar el texto.
- * El registro guarda el estado HTTP y el motivo del proveedor, nunca el texto del mensaje.
+ * Convierte en voz el texto de la respuesta (ya preparado con `toSpokenText`). Formato único: 20 s como máximo. Se mide
+ * la duración REAL del audio; si la supera, se repite UNA vez con un texto más corto (a cargo de Kascai: el usuario paga
+ * una sola nota) y, si aún la supera, no se entrega (la respuesta va escrita y no se cobra). Si Venice o Gemini lo
+ * rechazan o no responden a tiempo, devuelve el código, sin reintentos ni cambio de proveedor. `chars` suma los
+ * caracteres enviados al TTS (coste real). El registro nunca guarda el texto del mensaje.
  */
 export async function synthesizeReply(opts: { ref: string; text: string; character: { voiceId?: string; appearance: string } }): Promise<SpokenReply> {
-  const { ref, text } = opts;
+  const { ref } = opts;
+  let text = opts.text;
   const voice = partnerVoice(opts.character);
   const started = Date.now();
   if (!text.trim()) {
     logVoice({ ref, op: "tts", outcome: "empty" });
-    return { ok: false, code: "empty" };
+    return { ok: false, code: "empty", chars: 0 };
   }
   if (text.length > voiceLimits.ttsMaxChars) {
     logVoice({ ref, op: "tts", outcome: "too_long", chars: text.length });
-    return { ok: false, code: "too_long" };
+    return { ok: false, code: "too_long", chars: 0 };
   }
   try {
     await assertWithinLimit("voice_tts");
   } catch {
     logVoice({ ref, op: "tts", outcome: "limit" });
-    return { ok: false, code: "limit" };
+    return { ok: false, code: "limit", chars: 0 };
   }
+  let chars = 0;
   try {
-    const audio = await synthesizeSpeech({ text, voice: voice.gemini, timeoutMs: voiceLimits.ttsTimeoutMs });
-    logVoice({ ref, op: "tts", outcome: "ok", model: veniceModels.tts, voice: voice.profile.id, chars: text.length, bytes: audio.bytes.length, ms: Date.now() - started });
-    recordUsage({ ref, feature: "voice_tts", units: text.length, unit: "chars", estUsd: +(text.length * TTS_USD_PER_CHAR).toFixed(5) });
-    return { ok: true, ...audio };
+    for (let attempt = 1; ; attempt++) {
+      const audio = await synthesizeSpeech({ text, voice: voice.gemini, timeoutMs: voiceLimits.ttsTimeoutMs });
+      chars += text.length;
+      const seconds = audioDurationSeconds(audio.bytes, audio.mime);
+      const tooLong = seconds !== null && seconds > voiceLimits.noteMaxSeconds + 0.5;
+      logVoice({ ref, op: "tts", outcome: tooLong ? "too_long_audio" : "ok", attempt, model: veniceModels.tts, voice: voice.profile.id, chars: text.length, bytes: audio.bytes.length, seconds: seconds === null ? null : +seconds.toFixed(2), ms: Date.now() - started });
+      recordUsage({ ref, feature: "voice_tts", units: text.length, unit: "chars", estUsd: +(text.length * TTS_USD_PER_CHAR).toFixed(5) });
+      if (!tooLong) return { ok: true, ...audio, text, seconds, chars, retried: attempt > 1 };
+      const shorter = shortenForDuration(text, seconds!, voiceLimits.noteMaxSeconds);
+      if (attempt >= 2 || shorter.length < 20 || shorter.length >= text.length) return { ok: false, code: "too_long_audio", chars };
+      text = shorter;
+    }
   } catch (e) {
     const code = e instanceof VeniceError ? e.code : "internal";
     const status = e instanceof VeniceError ? e.status : undefined;
@@ -71,6 +85,6 @@ export async function synthesizeReply(opts: { ref: string; text: string; charact
     logVoice({ ref, op: "tts", outcome: code === "content_policy" ? "rejected" : "failed", code, status, detail, model: veniceModels.tts, voice: voice.profile.id, chars: text.length, ms: Date.now() - started });
     logSafety({ ref, stage: "tts", system: "tts", rule: code, outcome: code === "content_policy" ? "rejected" : "failed", ms: Date.now() - started });
     if (!(e instanceof VeniceError)) console.error(e);
-    return { ok: false, code };
+    return { ok: false, code, chars };
   }
 }

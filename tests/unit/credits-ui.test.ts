@@ -15,7 +15,7 @@ import {
   type BillingSnapshot,
 } from "../../src/lib/kascai/credits.ts";
 
-const prices = { photo: 1, audio: 1, audio_long: 2, video_5s: 5 };
+const prices = { photo: 1, audio: 1, chat_hour: 2, video_5s: 5 };
 const snap = (available: number, plan: BillingSnapshot["plan"] = null): BillingSnapshot => ({ available, prices, plan });
 
 test("créditos: plural y pregunta con concordancia (UX-013)", () => {
@@ -87,7 +87,8 @@ test("vídeo: última foto de la pareja y referencias explícitas", () => {
 });
 
 test("voz: precio de las notas desde el catálogo", () => {
-  assert.equal(voicePriceText(prices, 1), "1 crédito por nota (2 si es larga)");
+  // 0025: un solo formato de nota (hasta 20 s), sin precio de «audio largo».
+  assert.equal(voicePriceText(prices, 1), "1 crédito por nota");
   assert.equal(voicePriceText(undefined, 1), "1 crédito por nota");
-  assert.equal(voicePriceText({ audio: 2, audio_long: 2 }, 1), "2 créditos por nota");
+  assert.equal(voicePriceText({ audio: 2 }, 1), "2 créditos por nota");
 });

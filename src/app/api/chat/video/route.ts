@@ -9,6 +9,7 @@ import { composeVideoPlan, explicitPhotoOrdinal, type ReferencePhoto, type Video
 import { logModeration, moderationContext, resolveChatContext, type ChatContext, type LocalPayload } from "@/lib/server/context";
 import { badRequest, decodeImageDataUrl, photoContext, readJson, signJob, verifyImageSignature, type DecodedImage } from "@/lib/server/http";
 import { logMedia, mediaFailure, MediaStageError } from "@/lib/server/media-failure";
+import { usageBegin, usageFinish, usageLimitResponse } from "@/lib/server/quotas";
 import { getMessage, insertMessages } from "@/lib/server/store";
 import { ensureValidated, loadVerifiedImage, PROVENANCE_MESSAGES, ProvenanceError, provenanceForVideo, type ProvenanceRow } from "@/lib/server/provenance";
 import { refersToUserPhoto } from "@/lib/video-source";
@@ -45,6 +46,10 @@ export async function POST(request: Request) {
   let ctx: ChatContext | undefined;
   let scene: string | undefined;
   let hold: Reservation | null = null;
+  // Id del mensaje del vídeo desde el principio: también es la clave de su registro de consumo (0025), que cierra
+  // /api/chat/video/status al entregarlo o al fallar.
+  const videoMsgId = crypto.randomUUID();
+  let usageKey: string | null = null;
   try {
     ctx = await resolveChatContext(body);
     // Nunca se anima una foto subida por el usuario: si la pide, se explica (sin coste) en lugar de usar otra imagen.
@@ -104,9 +109,14 @@ export async function POST(request: Request) {
     // está listo (/api/chat/video/status) y se libera si falla. Una clave ya usada nunca genera otro vídeo.
     if (ctx.mode === "supabase" && ctx.session) {
       const key = typeof body?.idempotencyKey === "string" && /^[\w-]{8,80}$/.test(body.idempotencyKey) ? body.idempotencyKey : crypto.randomUUID();
+      const begun = await usageBegin(ctx.session, "video", `video-${videoMsgId}`, ctx.character.id);
+      if (begun === "rate_limited" || begun === "cost_blocked") return usageLimitResponse(begun, ref);
+      if (begun === "ok") usageKey = `video-${videoMsgId}`;
       const r = await reserve(ctx.session, "video_5s", key, await creditsConfirmed(ctx.session, "video_5s", body?.confirmCredits, body?.expectedCredits));
       if (r.outcome === "completed" || r.outcome === "in_progress" || r.outcome === "released" || r.outcome === "key_conflict") {
         logMedia({ ref, kind: "video", outcome: "reused_key", reason: r.outcome });
+        if (usageKey) await usageFinish(ctx.session, usageKey, { outcome: "blocked", source: "none" });
+        usageKey = null;
         if (r.outcome === "completed" && ctx.conversation) {
           const id = await deliveredMessageId(ctx.session, r.hold_id!);
           const delivered = id ? await getMessage(ctx.session, ctx.conversation.id, id) : null;
@@ -116,6 +126,8 @@ export async function POST(request: Request) {
       }
       if (r.outcome !== "reserved") {
         logMedia({ ref, kind: "video", outcome: "payment_required", reason: r.outcome, credits: r.credits });
+        if (usageKey) await usageFinish(ctx.session, usageKey, { outcome: "blocked", source: "none" });
+        usageKey = null;
         return NextResponse.json(
           { error: paymentMessage(r, "este vídeo"), code: r.outcome === "confirmation_required" ? "confirm_credits" : "payment_required", reason: r.outcome, credits: r.credits, balance: await availableCredits(ctx.session), idempotencyKey: key, ref },
           { status: 402 },
@@ -162,7 +174,6 @@ export async function POST(request: Request) {
 
     stage = "storage";
     const now = Date.now();
-    const videoMsgId = crypto.randomUUID();
     const userMsg: ChatMessage | null = fromChat
       ? null
       : {
@@ -192,6 +203,7 @@ export async function POST(request: Request) {
   } catch (error) {
     // Nada en marcha: se libera la reserva (créditos o vídeo incluido del plan). Sin reintentos automáticos.
     if (hold?.hold_id && ctx?.session) await release(ctx.session, hold.hold_id).catch(() => {});
+    if (usageKey && ctx?.session) await usageFinish(ctx.session, usageKey, { outcome: "failed", source: "none" });
     return mediaFailure({ error, stage, kind: "video", ref, started, fromChat, ctx, request: detail, scene });
   }
 }

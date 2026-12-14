@@ -1,0 +1,47 @@
+/**
+ * Coste ESTIMADO de cada llamada a Venice, solo para el registro de consumo (usage_events) y el freno de abuso. Nunca
+ * decide un cobro al usuario. Tarifas de la auditoría económica (2026-12-14, catálogo público de Venice):
+ * - seedream-v5-5 y seedream-v5-5-edit: 0,03 $ por imagen (1K); qwen-edit-uncensored: 0,04 $.
+ * - tts-gemini-3-1-flash: 187,50 $ por millón de caracteres. Whisper: 0,0001 $ por segundo.
+ * - wan-2.6-flash (imagen a vídeo, 5 s, 720p): 0,28 $.
+ * - qwen3-6-35b-a3b: 0,10 $ / 1,00 $ por millón de tokens (entrada / salida).
+ * - gemma-4-uncensored no figura en el catálogo público: se usa como referencia e2ee-gemma-4-26b-a4b-uncensored-p
+ *   (0,19 $ / 0,88 $ por millón). Es una estimación, no una tarifa confirmada.
+ * Un modelo sin tarifa conocida devuelve null (no se inventa un coste).
+ * Puro: sin dependencias de servidor, con pruebas unitarias.
+ */
+
+const TOKENS_USD_PER_M: Record<string, { in: number; out: number }> = {
+  "gemma-4-uncensored": { in: 0.19, out: 0.88 },
+  "e2ee-gemma-4-26b-a4b-uncensored-p": { in: 0.19, out: 0.88 },
+  "qwen3-6-35b-a3b": { in: 0.1, out: 1.0 },
+};
+const IMAGE_USD: Record<string, number> = {
+  "seedream-v5-5": 0.03,
+  "seedream-v5-5-edit": 0.03,
+  "qwen-edit-uncensored": 0.04,
+};
+const VIDEO_5S_USD: Record<string, number> = { "wan-2.6-flash-image-to-video": 0.28 };
+const TTS_USD_PER_CHAR: Record<string, number> = { "tts-gemini-3-1-flash": 187.5 / 1e6 };
+const ASR_USD_PER_SECOND: Record<string, number> = { "openai/whisper-large-v3": 0.0001 };
+
+const round = (n: number) => Math.round(n * 1e6) / 1e6;
+
+export type TokenUsage = { in: number; out: number };
+
+export function tokensCost(model: string, t: TokenUsage): number | null {
+  const p = TOKENS_USD_PER_M[model];
+  if (!p || !(t.in >= 0) || !(t.out >= 0)) return null;
+  return round((t.in * p.in + t.out * p.out) / 1e6);
+}
+export const imageCost = (model: string, images = 1): number | null => (IMAGE_USD[model] === undefined ? null : round(IMAGE_USD[model] * images));
+export const videoCost = (model: string): number | null => VIDEO_5S_USD[model] ?? null;
+export const ttsCost = (model: string, chars: number): number | null => (TTS_USD_PER_CHAR[model] === undefined ? null : round(TTS_USD_PER_CHAR[model] * chars));
+export const asrCost = (model: string, seconds: number): number | null =>
+  ASR_USD_PER_SECOND[model] === undefined ? null : round(ASR_USD_PER_SECOND[model] * Math.max(0, seconds));
+
+/** Suma de costes conocidos; null si ninguno se conoce. */
+export function sumCosts(...costs: (number | null | undefined)[]): number | null {
+  const known = costs.filter((c): c is number => typeof c === "number");
+  return known.length ? round(known.reduce((a, b) => a + b, 0)) : null;
+}

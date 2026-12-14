@@ -20,6 +20,7 @@ drop function if exists public.usage_finish(uuid, text, text, text, integer, int
 drop function if exists public.usage_begin(uuid, text, text, uuid);
 drop function if exists public.chat_buy_hour(uuid, text, boolean);
 drop function if exists public.chat_ai_end(uuid);
+drop function if exists public.chat_ai_abort(uuid);
 drop function if exists public.chat_ai_begin(uuid);
 drop function if exists public.chat_time_tick(uuid, text);
 drop function if exists public.chat_time_status(uuid);

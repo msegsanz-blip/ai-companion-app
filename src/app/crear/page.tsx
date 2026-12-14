@@ -19,7 +19,7 @@ const AGES = Array.from({ length: 80 - 18 + 1 }, (_, i) => 18 + i);
 type AssignedVoice = { id: string; label: string; identity: PartnerIdentity; description: string };
 type Portrait = { image: string; token: string; blurred: boolean; voice: AssignedVoice; for: string };
 type Existing = { name: string; portraitUrl: string };
-type NoSlot = { code: "plan_limit" | "account_limit"; planLimit: number; accountMax: number; count: number };
+type NoSlot = { code: "plan_limit" | "account_limit"; planLimit: number; accountMax: number; count: number; creditsOnly?: boolean };
 
 /**
  * Crear pareja en una única pantalla: nombre + descripción física → retrato
@@ -68,7 +68,7 @@ export default function CreatePartnerPage() {
           const state = await localStore.load();
           if (!cancelled && state) setExisting({ name: state.character.name, portraitUrl: state.character.portraitUrl });
         } else if (res.canCreate !== "allowed") {
-          setNoSlot({ code: res.canCreate, planLimit: res.planLimit, accountMax: res.accountMax, count: res.partners.length });
+          setNoSlot({ code: res.canCreate, planLimit: res.planLimit, accountMax: res.accountMax, count: res.partners.length, creditsOnly: res.state === "credits_only" });
         }
       } catch {
         /* sin pareja previa */
@@ -150,7 +150,7 @@ export default function CreatePartnerPage() {
   async function refreshSlots() {
     const res = await api<PartnersResponse>("/api/partners").catch(() => null);
     if (res && res.mode === "supabase" && res.canCreate !== "allowed") {
-      setNoSlot({ code: res.canCreate, planLimit: res.planLimit, accountMax: res.accountMax, count: res.partners.length });
+      setNoSlot({ code: res.canCreate, planLimit: res.planLimit, accountMax: res.accountMax, count: res.partners.length, creditsOnly: res.state === "credits_only" });
     }
   }
 
@@ -198,12 +198,18 @@ export default function CreatePartnerPage() {
         {checked && noSlot && (
           <section className="mx-auto max-w-lg animate-rise rounded-[1.75rem] border border-line bg-paper p-7 text-center shadow-soft">
             <h1 className="font-display text-2xl font-bold tracking-tight">
-              {noSlot.code === "account_limit" ? `Ya tienes ${noSlot.accountMax} parejas` : "Tu plan no permite más parejas activas"}
+              {noSlot.code === "account_limit"
+                ? `Ya tienes ${noSlot.accountMax} parejas`
+                : noSlot.creditsOnly
+                  ? "Para crear otra pareja necesitas un plan"
+                  : "Tu plan no permite más parejas activas"}
             </h1>
             <p className="mt-3 text-ink-soft">
               {noSlot.code === "account_limit"
                 ? `Has alcanzado el máximo de ${noSlot.accountMax} parejas de tu plan. Para crear otra, primero tendrás que eliminar una de las actuales.`
-                : `Tu plan actual permite ${noSlot.planLimit === 1 ? "1 pareja activa" : `${noSlot.planLimit} parejas activas`}. Con Basic puedes tener 2 y con Premium, 3.`}
+                : noSlot.creditsOnly
+                  ? "Sin suscripción puedes seguir hablando con 1 de tus parejas usando créditos. Con Basic puedes tener 2 y con Premium, 3."
+                  : `Tu plan actual permite ${noSlot.planLimit === 1 ? "1 pareja activa" : `${noSlot.planLimit} parejas activas`}. Con Basic puedes tener 2 y con Premium, 3.`}
             </p>
             <div className="mt-7 flex flex-col gap-3">
               {noSlot.code === "plan_limit" && (

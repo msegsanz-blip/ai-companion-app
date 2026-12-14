@@ -11,7 +11,9 @@ import { SupportLink } from "@/components/kascai/support";
 import { SupportCode } from "@/components/kascai/error-screen";
 import { messageFor, statusMessage, supportCodeFrom } from "@/lib/kascai/errors";
 import { PAYMENT_RETURN_TEXT, type PaymentReturnState } from "@/lib/payments/return-state";
-import { COMMON_FEATURES, POPULAR_PLAN_ID, creditPricesLine, euros, planFeatures, trialView, type OfferPack, type OfferPlan, type TrialRules } from "@/lib/kascai/offer";
+import { COMMON_FEATURES, POPULAR_PLAN_ID, creditPricesLine, euros, planFeatures, trialFeatures, type OfferPack, type OfferPlan, type TrialRules } from "@/lib/kascai/offer";
+import { partnersLine, timeStatusFromJson, usageRows, type AccountState } from "@/lib/kascai/quotas";
+import { useConfirmSheet } from "@/components/kascai/sheet";
 
 type Plan = OfferPlan;
 type Pack = OfferPack;
@@ -26,13 +28,16 @@ type Summary = {
   activePlan: { id: string; photos: number; audio: number; videos: number; usage: { kind: string; used: number }[] } | null;
   ledger: { entry_type: string; balance_delta: number; balance_after: number; description: string; created_at: string }[];
   trialRules?: TrialRules;
-  trial?: { used: number; limit: number } | null;
+  /** Tiempo de conversación (0025), interpretado con timeStatusFromJson. */
+  time?: unknown;
+  trialPhotos?: { used: number; total: number } | null;
+  partners?: { state: AccountState; held: number; allowance: number; active: number; selectionRequired: boolean } | null;
 };
 
 const date = (iso: string) => new Date(iso).toLocaleDateString("es-ES", { day: "numeric", month: "long", year: "numeric" });
 /** Las descripciones del libro de movimientos usan el tipo técnico de contenido (photo, audio…): se muestran en español. */
 const ledgerText = (d: string) =>
-  d.replace(/\b(audio_long|video_5s|photo|audio|video)\b/g, (k) => ({ photo: "foto", audio: "nota de voz", audio_long: "nota de voz larga", video: "vídeo", video_5s: "vídeo de 5 s" })[k] ?? k);
+  d.replace(/\b(audio(?:_\w+)?|video_5s|photo|video)\b/g, (k) => ({ photo: "foto", video: "vídeo", video_5s: "vídeo de 5 s" })[k] ?? (k.startsWith("audio") ? "nota de voz" : k));
 const credits = (n: number) => `${n} ${n === 1 ? "crédito" : "créditos"}`;
 
 /** Planes y créditos: el navegador solo elige; precios, saldo y derechos los decide y comprueba el servidor. */
@@ -47,6 +52,7 @@ export default function PlansPage() {
   /** Estado del pago al volver de Stripe (UX-022): lo decide el servidor, nunca los parámetros de la URL. */
   const [payment, setPayment] = useState<{ state: PaymentReturnState | "checking"; sessionId: string } | null>(null);
   const [loading, setLoading] = useState(false);
+  const { askCredits, dialog } = useConfirmSheet();
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -146,10 +152,38 @@ export default function PlansPage() {
     setBusy(null);
   }
 
+  /** Añadir 1 hora de conversación con créditos (confirmación propia con coste y saldo; nunca automática). */
+  async function buyHour() {
+    const price = data?.contentPrices.find((p) => p.kind === "chat_hour")?.credits;
+    if (typeof price !== "number" || !data) return;
+    const key = crypto.randomUUID();
+    const ok = await askCredits({
+      title: "Añadir 1 hora de conversación",
+      body: "Se suma a tu tiempo de conversación y no caduca. Se usa cuando se acaba lo incluido en tu plan o en tu prueba.",
+      price,
+      balance: data.wallet.available,
+      confirmLabel: `Añadir 1 hora · ${price} créditos`,
+      run: async () => {
+        const r = await fetch("/api/chat/hour", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ idempotencyKey: key, confirmCredits: true, expectedCredits: price }) }).catch(() => null);
+        const body = ((await r?.json().catch(() => null)) ?? {}) as { error?: unknown };
+        if (!r?.ok) throw new Error(r?.status === 402 && typeof body.error === "string" ? body.error : "No se ha podido añadir el tiempo. No se ha cobrado nada; inténtalo de nuevo.");
+      },
+    });
+    if (ok) {
+      await load();
+      setNotice("Has añadido 1 hora de conversación. No caduca.");
+    }
+  }
+
   const sub = data?.subscription;
   const subActive = !!sub && ["active", "past_due"].includes(sub.status) && new Date(sub.current_period_end) > new Date();
   const currentPlan = data?.plans.find((p) => p.id === sub?.plan_id);
-  const used = (kind: string) => data?.activePlan?.usage.find((u) => u.kind === kind)?.used ?? 0;
+  const time = timeStatusFromJson(data?.time);
+  const state: AccountState = time?.state ?? (subActive ? "plan" : "trial");
+  const rows = data ? usageRows(time, data.activePlan, data.trialPhotos) : [];
+  const hourPrice = data?.contentPrices.find((p) => p.kind === "chat_hour")?.credits;
+  const partnersText = data?.partners ? partnersLine(data.partners) : null;
+  const lowOrOut = rows.filter((r) => r.low || r.exhausted);
 
   return (
     <div className="min-h-dvh bg-cream text-ink">
@@ -222,13 +256,6 @@ export default function PlansPage() {
                           ? `Cancelado: sigue activo hasta el ${date(sub!.current_period_end)}.`
                           : `Se renueva el ${date(sub!.current_period_end)}.`}
                     </p>
-                    {data.activePlan && (
-                      <ul className="mt-3 space-y-1 text-sm">
-                        <li>Fotos: {used("photo")} de {data.activePlan.photos} este mes</li>
-                        {data.activePlan.audio > 0 && <li>Notas de voz: {used("audio")} de {data.activePlan.audio}</li>}
-                        {data.activePlan.videos > 0 && <li>Vídeos: {used("video")} de {data.activePlan.videos}</li>}
-                      </ul>
-                    )}
                     <div className="mt-4 flex flex-wrap gap-2">
                       {/* Impago (UX-023): el portal se abre directamente en «Actualizar método de pago». */}
                       {sub!.status === "past_due" && (
@@ -249,11 +276,82 @@ export default function PlansPage() {
                   </>
                 ) : (
                   <>
-                    <p className="mt-1 font-display text-4xl font-bold" data-testid="current-plan">Prueba gratuita</p>
-                    <TrialStatus trial={data.trial} unlimited={data.plans.every((p) => !p.chat_daily_fair_use)} />
+                    <p className="mt-1 font-display text-4xl font-bold" data-testid="current-plan">{state === "credits_only" ? "Sin suscripción" : "Prueba gratuita"}</p>
+                    <p className="mt-1 text-sm text-ink-soft">
+                      {state === "credits_only"
+                        ? "Conservas todas tus parejas y conversaciones. Puedes seguir con créditos (una pareja a la vez) o elegir un plan."
+                        : "Sin tarjeta. Cuando la termines, tu pareja y vuestra conversación se guardan."}
+                    </p>
                   </>
                 )}
               </div>
+            </section>
+
+            {/* Tu consumo (0025): cuotas de la cuenta, compartidas por todas las parejas */}
+            <section className="mt-4 rounded-[1.75rem] border border-line bg-paper p-6 shadow-soft" aria-labelledby="consumo-h" data-testid="usage-panel">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h2 id="consumo-h" className="font-display text-xl font-bold">Tu consumo</h2>
+                <p className="text-xs text-ink-soft">
+                  {state === "plan" && time?.periodEnd
+                    ? `Se renueva el ${date(time.periodEnd)} · lo incluido no se acumula`
+                    : state === "trial"
+                      ? "Prueba gratuita: una sola vez por cuenta"
+                      : "Sin suscripción: con créditos"}
+                </p>
+              </div>
+              {lowOrOut.length > 0 && (
+                <p role="status" data-testid="usage-warning" className="mt-3 rounded-2xl border border-brand/30 bg-brand-soft px-3 py-2 text-sm text-brand-deep">
+                  {lowOrOut.some((r) => r.exhausted)
+                    ? `Has agotado: ${lowOrOut.filter((r) => r.exhausted).map((r) => r.label.toLowerCase()).join(", ")}. Puedes seguir con créditos o ampliar tu plan.`
+                    : `Te queda poco de: ${lowOrOut.map((r) => r.label.toLowerCase()).join(", ")}. Puedes seguir con créditos o ampliar tu plan.`}
+                </p>
+              )}
+              <ul className="mt-4 grid gap-4 sm:grid-cols-2">
+                {rows.map((r) => (
+                  <li key={r.key} data-usage={r.key}>
+                    <div className="flex items-baseline justify-between gap-3 text-sm">
+                      <span className="font-medium text-ink">{r.label}</span>
+                      <span className={`font-semibold ${r.exhausted ? "text-brand-deep" : "text-ink"}`}>{r.value}</span>
+                    </div>
+                    {r.total > 0 && (
+                      <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-cream-2" role="progressbar" aria-label={`${r.label}: usado`} aria-valuemin={0} aria-valuemax={r.total} aria-valuenow={r.used}>
+                        <div className={`h-full rounded-full ${r.exhausted || r.low ? "bg-brand-deep" : "bg-brand"}`} style={{ width: `${Math.min(100, (r.used / r.total) * 100)}%` }} />
+                      </div>
+                    )}
+                    {r.note && <p className="mt-1 text-xs text-ink-soft">{r.note}</p>}
+                  </li>
+                ))}
+                <li data-usage="credits">
+                  <div className="flex items-baseline justify-between gap-3 text-sm">
+                    <span className="font-medium text-ink">Créditos</span>
+                    <span className="font-semibold text-ink">{credits(data.wallet.available)}</span>
+                  </div>
+                  <p className="mt-1 text-xs text-ink-soft">No caducan. Siempre te pedimos confirmación antes de usarlos.</p>
+                </li>
+                {partnersText && (
+                  <li data-usage="partners">
+                    <div className="flex items-baseline justify-between gap-3 text-sm">
+                      <span className="font-medium text-ink">Parejas</span>
+                      <span className="text-right font-semibold text-ink">{partnersText}</span>
+                    </div>
+                    {data.partners?.selectionRequired && (
+                      <Link href="/parejas" className="mt-1 inline-block text-xs font-semibold text-brand-deep underline underline-offset-2">
+                        Elegir en «Mis parejas»
+                      </Link>
+                    )}
+                  </li>
+                )}
+              </ul>
+              <p className="mt-4 text-xs text-ink-soft">
+                Solo cuenta el tiempo en que conversáis (las pausas y la app en segundo plano no). Todas tus parejas comparten las mismas cuotas.
+              </p>
+              {typeof hourPrice === "number" && (
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <button type="button" data-testid="buy-hour" onClick={() => void buyHour()} className={`${btn.base} ${btn.ghost} ${btn.size.md}`}>
+                    Añadir 1 hora · {credits(hourPrice)}
+                  </button>
+                </div>
+              )}
             </section>
 
             {!data.paymentsEnabled && (
@@ -265,7 +363,23 @@ export default function PlansPage() {
               <h2 id="planes-h" className="font-display text-2xl font-bold">Suscripciones</h2>
               <p className="mt-1 text-sm text-ink-soft">{COMMON_FEATURES}</p>
               {data.plans.length === 0 && <EmptyCatalog what="Ahora mismo no hay suscripciones disponibles." onRetry={() => void load()} />}
-              <div className="mt-6 grid items-stretch gap-6 md:grid-cols-2">
+              <div className="mt-6 grid items-stretch gap-6 md:grid-cols-3">
+                {data.trialRules && (
+                  <PlanCard
+                    testId="plan-trial"
+                    name="Prueba gratuita"
+                    price={euros(0)}
+                    period="sin tarjeta"
+                    tagline={PLAN_TAGLINE.trial}
+                    features={trialFeatures(data.trialRules)}
+                    current={state === "trial"}
+                    action={
+                      <button type="button" disabled className={`${btn.base} ${btn.ghost} ${btn.size.md} w-full`}>
+                        {state === "trial" ? "Plan actual" : "Ya utilizada"}
+                      </button>
+                    }
+                  />
+                )}
                 {data.plans.map((p) => {
                   const isCurrent = subActive && sub!.plan_id === p.id;
                   return (
@@ -306,7 +420,7 @@ export default function PlansPage() {
             {/* Créditos */}
             <section className="mt-10" aria-labelledby="creditos-h">
               <h2 id="creditos-h" className="font-display text-2xl font-bold">Comprar créditos</h2>
-              <p className="mt-1 text-sm text-ink-soft">Compra única, sin suscripción. Sirven para fotos, notas de voz y vídeos; no para enviar mensajes.</p>
+              <p className="mt-1 text-sm text-ink-soft">Compra única, sin suscripción. Sirven para añadir horas de conversación, fotos, notas de voz y vídeos.</p>
               {data.packs.length === 0 && <EmptyCatalog what="Ahora mismo no hay paquetes de créditos disponibles." onRetry={() => void load()} />}
               <div className="mt-4 grid gap-3 sm:grid-cols-3">
                 {data.packs.map((p) => (
@@ -353,6 +467,7 @@ export default function PlansPage() {
             </section>
           </>
         )}
+        {dialog}
         <p className="mt-12 text-center text-xs text-ink-soft">
           <SupportLink prefix="¿Dudas sobre tu plan o un pago? Escríbenos a " />
         </p>
@@ -395,34 +510,6 @@ function EmptyCatalog({ what, onRetry }: { what: string; onRetry: () => void }) 
       <button type="button" onClick={onRetry} className={`${btn.base} ${btn.ghost} ${btn.size.md}`}>
         Reintentar
       </button>
-    </div>
-  );
-}
-
-/** Prueba gratuita en «Tu plan» (decisión (f)): mensajes restantes, siempre visible mientras no haya plan. */
-function TrialStatus({ trial, unlimited }: { trial?: { used: number; limit: number } | null; unlimited: boolean }) {
-  const v = trialView(trial);
-  if (!v) return <p className="mt-1 text-sm text-ink-soft">Sin suscripción. Puedes comprar créditos sin suscribirte.</p>;
-  return (
-    <div className="mt-2" data-testid="trial-status">
-      <p className="text-sm font-medium text-ink">
-        {v.exhausted ? `Has usado los ${v.limit} mensajes de tu prueba` : `Te ${v.remaining === 1 ? "queda 1 mensaje" : `quedan ${v.remaining} mensajes`} de ${v.limit}`}
-      </p>
-      <div
-        className="mt-2 h-2 overflow-hidden rounded-full bg-cream-2"
-        role="progressbar"
-        aria-label="Mensajes de prueba usados"
-        aria-valuemin={0}
-        aria-valuemax={v.limit}
-        aria-valuenow={v.used}
-      >
-        <div className="h-full rounded-full bg-brand" style={{ width: `${(v.used / v.limit) * 100}%` }} />
-      </div>
-      <p className="mt-2 text-sm text-ink-soft">
-        {v.exhausted
-          ? "Tu pareja y vuestra conversación se guardan. Elige un plan para seguir hablando justo donde lo dejasteis."
-          : `Con un plan, ${unlimited ? "mensajes sin límite diario" : "muchos más mensajes"}. Los créditos sirven para fotos, notas de voz y vídeos.`}
-      </p>
     </div>
   );
 }

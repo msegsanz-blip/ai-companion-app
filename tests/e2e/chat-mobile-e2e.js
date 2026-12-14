@@ -151,12 +151,12 @@ const shot = async (p, name) => { if (SHOTS) await p.screenshot({ path: `${SHOTS
   }
   if (SHOTS) fs.writeFileSync(`${SHOTS}/${LABEL}-medidas.json`, JSON.stringify(results, null, 1));
 
-  // ---------- Usuario A (prueba gratuita al 84 %): avisos simultáneos
+  // ---------- Usuario A (prueba gratuita con poco tiempo): avisos simultáneos
   const ctxA = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, extraHTTPHeaders: ORIGIN });
   const uA = await signup(ctxA, `f3a-${Date.now()}@test.local`);
   const lucy = (await sb("/__seed", { user: uA, portrait, name: "Lucía" })).character;
   for (let i = 0; i < 4; i++) await post(ctxA, "/api/chat/photo", { partnerId: lucy, timeZone: tz, request: "una foto", fromChat: false, idempotencyKey: crypto.randomUUID(), confirmCredits: false });
-  await sb(`/__trial?user=${uA}&chat=41`);
+  await sb(`/__time?user=${uA}&trial=1300`); // 0025: 8 min 20 s de prueba (contador visible)
   const pA = await ctxA.newPage();
   pA.on("pageerror", (e) => errs.push(e.message));
   await pA.goto(`${BASE}/chat?p=${lucy}`);

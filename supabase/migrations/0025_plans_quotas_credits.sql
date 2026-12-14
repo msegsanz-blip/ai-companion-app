@@ -474,8 +474,12 @@ begin
     if ct.busy_since < v_now - make_interval(secs => coalesce(public.billing_setting_int('chat.ai_wait_stale_seconds'), 120)) then
       -- Espera abandonada: se cierra sin contar el tiempo.
       ct.busy_since := null; ct.last_event_at := v_now;
-    else
+    elsif p_event = 'message' then
+      -- Fin de una respuesta ENTREGADA (lo marca el servidor): su espera cuenta hasta el margen.
       eff := least(v_now, ct.busy_since + make_interval(secs => coalesce(public.billing_setting_int('chat.ai_wait_grace_seconds'), 15)));
+    else
+      -- Latidos durante una espera: cuentan solo hasta su inicio. Si la petición falla, la espera no cuenta nada.
+      eff := least(v_now, ct.busy_since);
     end if;
   end if;
 
@@ -532,6 +536,14 @@ begin
                               then greatest(coalesce(last_event_at, v_now), v_now) else last_event_at end,
          busy_since = null, updated_at = now()
    where user_id = p_user;
+end $$;
+
+-- La IA no entregó la respuesta (error, bloqueo, cancelación): su espera no se cuenta.
+create or replace function public.chat_ai_abort(p_user uuid) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  update public.chat_time set busy_since = null, last_event_at = greatest(coalesce(last_event_at, clock_timestamp()), clock_timestamp()), updated_at = now()
+   where user_id = p_user and busy_since is not null;
 end $$;
 
 -- Compra de una hora adicional con créditos (confirmación expresa; una vez por clave).
@@ -815,7 +827,7 @@ do $$ declare f text; begin
     'partners_set_active(uuid, uuid[])', 'partner_retention_request(uuid, text, uuid[])', 'partner_retention_confirm(uuid, uuid, text)',
     'partner_retention_cancel(uuid, uuid, text)', 'partner_retention_apply(uuid, uuid)', 'partner_restore(uuid, uuid)',
     'partner_purge_due(integer)', 'partner_storage_residue(uuid, uuid)', 'partner_purge(uuid, uuid)', 'chat_time_status(uuid)',
-    'chat_time_tick(uuid, text)', 'chat_ai_begin(uuid)', 'chat_ai_end(uuid)', 'chat_buy_hour(uuid, text, boolean)',
+    'chat_time_tick(uuid, text)', 'chat_ai_begin(uuid)', 'chat_ai_end(uuid)', 'chat_ai_abort(uuid)', 'chat_buy_hour(uuid, text, boolean)',
     'usage_begin(uuid, text, text, uuid)', 'usage_finish(uuid, text, text, text, integer, integer, integer, integer, numeric, uuid)',
     'usage_cost_status(uuid)', 'billing_reserve_voice(uuid, integer, text, uuid)', 'billing_reserve(uuid, text, text, boolean)',
     'billing_chat_message(uuid)', 'account_residue(uuid)'] loop

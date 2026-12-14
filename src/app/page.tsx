@@ -131,7 +131,7 @@ export default async function Landing() {
                 price={offer ? euros(0) : "Gratis"}
                 period="para empezar"
                 tagline={PLAN_TAGLINE.trial}
-                features={offer ? trialFeatures(offer.trial) : ["Tu primera pareja, con retrato y voz", "Mensajes de prueba para conoceros"]}
+                features={offer ? trialFeatures(offer.trial) : ["Tu primera pareja, con retrato y voz", "Tiempo de prueba para conoceros"]}
                 action={
                   <ButtonLink href="/crear" variant="primary" className="w-full">
                     Empezar gratis
@@ -165,8 +165,8 @@ export default async function Landing() {
               <div className="mt-8 rounded-[1.75rem] border border-line bg-paper p-6 sm:p-7" data-testid="credits-box">
                 <h3 className="font-display text-xl font-bold">Kascai Credits</h3>
                 <p className="mt-2 max-w-2xl text-[15px] text-ink-soft">
-                  Con o sin suscripción, para fotos, notas de voz y vídeos (no para enviar mensajes). No caducan, te pedimos
-                  confirmación antes de gastarlos y, si una generación falla, no se descuentan.
+                  Con o sin suscripción, para añadir horas de conversación, fotos, notas de voz y vídeos. No caducan, te
+                  pedimos confirmación antes de gastarlos y, si una generación falla, no se descuentan.
                 </p>
                 <div className="mt-5 flex flex-wrap gap-3 text-[15px]">
                   {offer.packs.map((c) => (

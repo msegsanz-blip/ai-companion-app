@@ -88,6 +88,13 @@ export const appFeatures = () => ({ voiceNotes: voiceProvider !== null, userPhot
 export const voiceLimits = {
   /** Caracteres máximos de un mensaje para convertirlo en audio (1.200 caracteres ≈ 0,23 $ con Gemini). */
   ttsMaxChars: Number(process.env.VOICE_TTS_MAX_CHARS) || 1200,
+  /**
+   * Nota de voz de la pareja: formato único de 20 s como máximo (decisión 6). Guía de 220 caracteres para el modelo y
+   * tope de 260 al preparar el texto (11,6-13,7 caracteres por segundo medidos con las muestras de voz).
+   */
+  noteMaxSeconds: 20,
+  noteTargetChars: 220,
+  noteMaxChars: 260,
   /** Tamaño máximo de una nota de voz del usuario (holgado para 1 minuto en Opus o AAC). */
   recordingMaxBytes: 3 * 1024 * 1024,
   /** Duración máxima de grabación (1 minuto ≈ 900 caracteres, dentro del límite de un mensaje). */

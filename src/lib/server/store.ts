@@ -314,31 +314,56 @@ export type PartnerSummary = {
   voiceId?: string;
   identity?: Character["identity"];
   portraitUrl: string;
+  /** Se puede conversar con ella ahora (status === "active"). */
   active: boolean;
+  /**
+   * active: con interacción · not_selected: conservada, sin interacción hasta cambiar la elección o el plan ·
+   * selection_required: hay más parejas que las permitidas y el usuario aún no ha elegido (nunca se elige solo).
+   */
+  status: "active" | "not_selected" | "selection_required";
   lastUsedAt: string;
   createdAt: string;
 };
 export type PartnersState = {
   partners: PartnerSummary[];
-  /** Parejas activas que permite el plan vigente. */
+  /** Parejas con interacción que permite la situación actual (plan, prueba o solo créditos). */
   planLimit: number;
-  /** Parejas conservadas como máximo por cuenta (activas + bloqueadas). */
+  /** Parejas como máximo para poder crear otra (credits_only: no se crean). */
   accountMax: number;
   canCreate: "allowed" | "account_limit" | "plan_limit";
+  /** Situación de la cuenta (0025). */
+  state: "plan" | "trial" | "credits_only";
+  held: number;
+  activeCount: number;
+  /** Hay más parejas que las permitidas y el usuario debe elegir con cuáles seguir. */
+  selectionRequired: boolean;
 };
 
-/** Parejas del usuario, ya ajustadas al plan vigente (la base de datos bloquea o recupera según el límite). */
+/**
+ * Parejas del usuario y con cuáles puede interactuar (0025). Nunca se bloquea, borra ni elige ninguna automáticamente:
+ * si tiene más de las permitidas, conserva todas y elige él mismo (partner_selection).
+ */
 export async function listPartners(session: Session): Promise<PartnersState> {
-  const { data: st, error: stError } = await session.db.rpc("partners_state", { p_user: session.userId });
-  if (stError) fail("estado de parejas", stError);
-  const s = (Array.isArray(st) ? st[0] : st) as { plan_limit: number; account_max: number; held: number; active_count: number };
+  const [st, ent, sel] = await Promise.all([
+    session.db.rpc("partners_state", { p_user: session.userId }),
+    session.db.rpc("account_entitlement", { p_user: session.userId }),
+    session.db.rpc("partners_selected", { p_user: session.userId }),
+  ]);
+  if (st.error) fail("estado de parejas", st.error);
+  if (ent.error) fail("situación de la cuenta", ent.error);
+  if (sel.error) fail("parejas elegidas", sel.error);
+  const s = (Array.isArray(st.data) ? st.data[0] : st.data) as { plan_limit: number; account_max: number; held: number; active_count: number };
+  const e = (Array.isArray(ent.data) ? ent.data[0] : ent.data) as { state: PartnersState["state"] } | null;
+  const state = e?.state ?? "trial";
+  const selected = new Set(Array.isArray(sel.data) ? (sel.data as string[]) : []);
   const { data, error } = await session.supabase
     .from("characters")
     .select(CHARACTER_COLUMNS)
     .eq("user_id", session.userId)
-    .order("active", { ascending: false })
     .order("last_used_at", { ascending: false });
   if (error) fail("parejas", error);
+  const over = s.held > s.plan_limit;
+  const statusOf = (id: string): PartnerSummary["status"] => (!over ? "active" : selected.size === 0 ? "selection_required" : selected.has(id) ? "active" : "not_selected");
   const partners = (data as CharacterRow[]).map((r) => ({
     id: r.id,
     name: r.name,
@@ -347,12 +372,26 @@ export async function listPartners(session: Session): Promise<PartnersState> {
     voiceId: r.voice_id ?? undefined,
     identity: r.identity ?? undefined,
     portraitUrl: mediaUrl(r.portrait_path),
-    active: r.active !== false,
+    active: statusOf(r.id) === "active",
+    status: statusOf(r.id),
     lastUsedAt: r.last_used_at ?? r.created_at,
     createdAt: r.created_at,
   }));
-  const canCreate = s.held >= s.account_max ? "account_limit" : s.active_count >= s.plan_limit ? "plan_limit" : "allowed";
-  return { partners, planLimit: s.plan_limit, accountMax: s.account_max, canCreate };
+  // Las activas primero (la elegida en credits_only, por ejemplo), después por uso reciente.
+  partners.sort((a, b) => Number(b.active) - Number(a.active));
+  // Sin plan (prueba o solo créditos) la salida es contratar uno: plan_limit. Con plan, el máximo de la cuenta.
+  const full = s.held >= s.account_max;
+  const canCreate = state === "credits_only" || (state === "trial" && full) ? "plan_limit" : full ? "account_limit" : "allowed";
+  return {
+    partners,
+    planLimit: s.plan_limit,
+    accountMax: s.account_max,
+    canCreate,
+    state,
+    held: s.held,
+    activeCount: partners.filter((p) => p.active).length,
+    selectionRequired: over && selected.size === 0,
+  };
 }
 
 /**
@@ -361,16 +400,21 @@ export async function listPartners(session: Session): Promise<PartnersState> {
  */
 export async function assertPartnerActive(session: Session, characterId: unknown, touch = false): Promise<string> {
   if (!isUuid(characterId)) throw new PartnerError("Elige con qué pareja quieres hablar.", 400, "partner_required");
-  const outcome = await rpcText(session, "partner_access", { p_character: characterId, p_touch: touch });
+  const outcome = await rpcText(session, "partner_interactive", { p_character: characterId });
   if (outcome === "not_found") throw new PartnerError("Pareja no encontrada.", 404, "partner_not_found");
-  if (outcome !== "active") {
-    throw new PartnerError("Esta pareja está bloqueada porque tu plan actual permite menos parejas activas. Cambia de plan o elige qué parejas quieres mantener activas en «Mis parejas».", 403, "partner_inactive");
+  if (outcome === "selection_required") {
+    throw new PartnerError("Ahora puedes seguir con menos parejas de las que tienes. Todas se conservan: elige en «Mis parejas» con cuál quieres seguir hablando.", 409, "partner_selection_required");
   }
+  if (outcome !== "active") {
+    throw new PartnerError("Esta pareja se conserva, pero ahora no está entre las que has elegido para seguir hablando. Puedes cambiar tu elección en «Mis parejas» o ampliar tu plan.", 403, "partner_inactive");
+  }
+  if (touch) await session.db.from("characters").update({ last_used_at: new Date().toISOString() }).eq("id", characterId).eq("user_id", session.userId);
   return characterId;
 }
 
+/** El usuario elige con qué parejas sigue interactuando (0025). ok | too_many | not_found | empty. Nunca borra nada. */
 export async function setActivePartners(session: Session, ids: string[]) {
-  return rpcText(session, "partners_set_active", { p_ids: ids });
+  return rpcText(session, "partners_select", { p_ids: ids });
 }
 
 export async function updatePartner(

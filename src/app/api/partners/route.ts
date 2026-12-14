@@ -13,7 +13,10 @@ export async function GET() {
   }
 }
 
-/** Elige qué parejas quedan activas (como máximo, las que permite el plan). Nunca borra ninguna. */
+/**
+ * Elige con qué parejas sigue interactuando (como máximo, las que permite su situación: plan, prueba o 1 con solo
+ * créditos). Las demás se conservan con todos sus datos. Nunca borra ni retira ninguna.
+ */
 export async function PUT(request: Request) {
   if (!isSupabaseConfigured()) return badRequest("No disponible.", 404);
   if (!sameOrigin(request)) return badRequest("Origen no permitido.", 403);
@@ -23,7 +26,8 @@ export async function PUT(request: Request) {
   try {
     const session = await getSession();
     const outcome = await setActivePartners(session, ids as string[]);
-    if (outcome === "too_many") return badRequest("Tu plan no permite tantas parejas activas.", 409, { code: "plan_limit" });
+    if (outcome === "too_many") return badRequest("Ahora no puedes seguir con tantas parejas a la vez. Elige menos (las demás se conservan).", 409, { code: "plan_limit" });
+    if (outcome === "empty") return badRequest("Elige al menos una pareja.");
     if (outcome !== "ok") return badRequest("Pareja no encontrada.", 404, { code: "partner_not_found" });
     return NextResponse.json({ ok: true, ...(await listPartners(session)) });
   } catch (e) {

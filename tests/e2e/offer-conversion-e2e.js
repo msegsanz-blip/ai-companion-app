@@ -60,14 +60,14 @@ const features = (page, id) => page.locator(`[data-testid=${id}] li`).allInnerTe
   check("landing: «Popular» una sola vez y en Basic", (await lp.locator("#planes >> text=Popular").count()) === 1 && (await lp.locator("[data-testid=plan-basic] >> text=Popular").count()) === 1);
   check("landing: precios del catálogo (9,99 € y 19,99 €)", /9,99\s€/.test(await lp.locator("[data-testid=plan-basic]").innerText()) && /19,99\s€/.test(await lp.locator("[data-testid=plan-premium]").innerText()));
   check("landing: la memoria es común a todos los planes", /Todos incluyen su memoria/.test(landingText));
-  check("landing: créditos explicados (no sirven para mensajes)", /no para enviar mensajes/.test(await lp.locator("[data-testid=credits-box]").innerText()));
+  check("landing: créditos explicados (horas, fotos, notas y vídeos; con confirmación)", /añadir horas de conversación/.test(await lp.locator("[data-testid=credits-box]").innerText()) && /confirmación/.test(await lp.locator("[data-testid=credits-box]").innerText()));
   check("landing: «Elegir Basic» lleva a /planes", (await lp.locator("[data-testid=plan-basic] a").getAttribute("href")) === "/planes");
   check("landing: la edad se declara (no «verificar»)", !/exigimos verificar la edad/.test(landingText));
   const landingBasic = await features(lp, "plan-basic");
   const landingPremium = await features(lp, "plan-premium");
   await lp.locator("summary:has-text('¿Cómo funcionan los planes')").click();
   const faqPlans = await lp.locator("details[open] p").innerText();
-  check("FAQ de planes generada con el catálogo", /50 mensajes/.test(faqPlans) && /Basic \(9,99\s€ al mes\)/.test(faqPlans) && /Premium \(19,99\s€ al mes\)/.test(faqPlans), faqPlans.slice(0, 120));
+  check("FAQ de planes generada con el catálogo", /30 minutos de conversación/.test(faqPlans) && /las pausas no/.test(faqPlans) && /Basic \(9,99\s€ al mes, 20 horas de conversación\)/.test(faqPlans) && /Premium \(19,99\s€ al mes, 50 horas de conversación\)/.test(faqPlans), faqPlans.slice(0, 120));
   await anon.close();
 
   // 2. Usuario de prueba con pareja
@@ -80,65 +80,71 @@ const features = (page, id) => page.locator(`[data-testid=${id}] li`).allInnerTe
 
   // 3. /planes con prueba activa: contador y mismas prestaciones que la landing
   await p.goto(BASE + "/planes");
-  await p.waitForSelector("[data-testid=trial-status]");
-  check("/planes: mensajes restantes de la prueba (50 de 50)", /Te quedan 50 mensajes de 50/.test(await p.locator("[data-testid=trial-status]").innerText()));
+  await p.waitForSelector("[data-testid=usage-panel]");
+  check("/planes: tiempo de la prueba (30 min de 30 min)", /30 min de 30 min/.test(await p.locator("[data-usage=chat]").innerText()), await p.locator("[data-usage=chat]").innerText());
   check("/planes: «Popular» en Basic", (await p.locator("[data-testid=plan-basic] >> text=Popular").count()) === 1);
   check("/planes: prestaciones de Basic idénticas a la landing", JSON.stringify(await features(p, "plan-basic")) === JSON.stringify(landingBasic), (await features(p, "plan-basic")).join(" | "));
   check("/planes: prestaciones de Premium idénticas a la landing", JSON.stringify(await features(p, "plan-premium")) === JSON.stringify(landingPremium));
-  check("/planes: sin textos prohibidos", !FORBIDDEN.test(await p.locator("main").innerText()));
-  check("/planes: créditos no presentados como mensajes", /no para enviar mensajes/.test(await p.locator("main").innerText()));
+  const planesText = await p.locator("main").innerText();
+  check("/planes: sin textos prohibidos", !FORBIDDEN.test(planesText), (planesText.match(FORBIDDEN) ?? [""])[0]);
+  check("/planes: créditos para añadir horas, fotos, notas y vídeos", /añadir horas de conversación/.test(await p.locator("main").innerText()));
 
-  // 4. Chat: contador desde el 80 % (datos del servidor)
-  await sb(`/__trial?user=${uid}&chat=39`);
+  // 4. Chat: contador solo cuando queda poco (≤ 10 min o ≤ 20 %), con datos del servidor
+  await sb(`/__time?user=${uid}&trial=1100`);
   await p.goto(BASE + "/chat");
   const box = p.locator("textarea[aria-label^='Mensaje para']");
   await box.waitFor();
-  check("chat al 78 %: sin contador", (await p.locator("[data-testid=trial-counter]").count()) === 0);
+  check("chat con 11 min 40 s por delante: sin contador", (await p.locator("[data-testid=time-counter]").count()) === 0);
   const send = async (text) => {
     await box.fill(text);
     await p.click("[aria-label=Enviar]");
     await p.waitForFunction(() => { const h = document.querySelector("header"); return h?.dataset.state ? h.dataset.state === "idle" : /en línea/.test(h?.innerText ?? ""); }, null, { timeout: 20000 });
     await p.waitForTimeout(300);
   };
+  await sb(`/__time?user=${uid}&trial=1250`);
   await send("Hola, ¿qué tal?");
-  check("tras el mensaje 40 de 50: «Te quedan 10 mensajes de prueba»", (await p.locator("[data-testid=trial-counter]").innerText()).includes("Te quedan 10 mensajes de prueba"));
-  check("el contador enlaza a /planes y no habla de créditos ni minutos", (await p.locator("[data-testid=trial-counter] a").getAttribute("href")) === "/planes" && !/crédit|minut/i.test(await p.locator("[data-testid=trial-counter]").innerText()));
+  const counterText = await p.locator("[data-testid=time-counter]").innerText().catch(() => "");
+  check("tras un mensaje con 9 min por delante: «Te quedan 9 min de tu prueba gratuita»", counterText.includes("Te quedan 9 min de tu prueba gratuita"), counterText);
+  check("el contador enlaza a /planes y ofrece añadir 1 h (no habla de mensajes)", (await p.locator("[data-testid=time-counter] a[href='/planes']").count()) === 1 && /Añadir 1 h/.test(counterText) && !/mensaje/i.test(counterText));
   if (SHOTS) for (const [w, h] of [[320, 568], [390, 844], [1440, 900]]) { await p.setViewportSize({ width: w, height: h }); await p.waitForTimeout(150); await p.screenshot({ path: `${SHOTS}/chat-contador-${w}.png` }); }
   await p.setViewportSize({ width: 412, height: 839 });
 
-  await sb(`/__trial?user=${uid}&chat=49`);
+  await sb(`/__time?user=${uid}&trial=1750`);
   await p.reload();
   await box.waitFor();
-  check("con 49 usados (recarga): «Te queda 1 mensaje de prueba»", (await p.locator("[data-testid=trial-counter]").innerText()).includes("Te queda 1 mensaje de prueba"));
+  check("con 50 s por delante (recarga): «Te queda menos de 1 min de tu prueba gratuita»", (await p.locator("[data-testid=time-counter]").innerText()).includes("Te queda menos de 1 min de tu prueba gratuita"));
   const before = await p.locator("main:visible p.whitespace-pre-wrap").count();
+  // El último mensaje se escribe tras 55 s: con él se agota el tiempo; la respuesta llega igualmente.
+  await sb(`/__time?user=${uid}&trial=1750&last=55`);
   await send("Último mensaje de la prueba");
-  await p.waitForSelector("[data-testid=trial-ended]");
-  const ended = await p.locator("[data-testid=trial-ended]").innerText();
-  check("mensaje 50: respuesta recibida y prueba terminada", (await p.locator("main:visible p.whitespace-pre-wrap").count()) === before + 2 && /Has terminado tu prueba gratuita/.test(ended));
-  check("fin de prueba: CTA principal a planes, sin «Comprar créditos»", (await p.locator("[data-testid=trial-ended] a[href='/planes']").count()) === 1 && !/crédit/i.test(ended));
+  await p.waitForSelector("[data-testid=time-ended]");
+  const ended = await p.locator("[data-testid=time-ended]").innerText();
+  check("último mensaje: respuesta recibida y prueba terminada", (await p.locator("main:visible p.whitespace-pre-wrap").count()) === before + 2 && /Has terminado tu prueba gratuita/.test(ended), ended.replace(/\n/g, " | "));
+  check("fin de prueba: planes y «Añadir 1 hora · 2 créditos» (con confirmación, sin cobrar al mostrarse)", (await p.locator("[data-testid=time-ended] a[href='/planes']").count()) === 1 && /Añadir 1 hora · 2 créditos/.test(ended));
   check("fin de prueba: se explica que la conversación se guarda", /se guardan/.test(ended));
   check("fin de prueba: sin compositor ni aviso de pago apilado", (await box.count()) === 0 && (await p.locator("text=Comprar créditos").count()) === 0);
   if (SHOTS) for (const [w, h] of VIEWPORTS) { await p.setViewportSize({ width: w, height: h }); await p.waitForTimeout(150); await p.screenshot({ path: `${SHOTS}/chat-fin-prueba-${w}.png` }); }
   await p.setViewportSize({ width: 412, height: 839 });
   const kept = await p.locator("main:visible p.whitespace-pre-wrap").count();
   await p.reload();
-  await p.waitForSelector("[data-testid=trial-ended]");
+  await p.waitForSelector("[data-testid=time-ended]");
   check("tras recargar: conversación conservada y prueba terminada", (await p.locator("main:visible p.whitespace-pre-wrap").count()) === kept);
 
-  // 402 del servidor (p. ej. la prueba se agotó en otra pestaña): mismo estado, sin aviso de créditos
-  await sb(`/__trial?user=${uid}&chat=45`);
+  // 402 del servidor (el tiempo se agotó en otra pestaña): mismo estado, el mensaje no se da por enviado
+  await sb(`/__time?user=${uid}&trial=1500`);
   await p.reload();
   await box.waitFor();
-  await sb(`/__trial?user=${uid}&chat=50`);
+  await sb(`/__time?user=${uid}&trial=1800`);
   await box.fill("Mensaje desde otra pestaña");
   await p.click("[aria-label=Enviar]");
-  await p.waitForSelector("[data-testid=trial-ended]");
-  check("402 trial_limit: pasa a «prueba terminada» sin ofrecer créditos", (await p.locator("text=Comprar créditos").count()) === 0);
+  await p.waitForSelector("[data-testid=time-ended]");
+  check("402 time_exhausted: pasa a «prueba terminada» con la misma salida", (await p.locator("[data-testid=time-ended] [data-testid=buy-hour]").count()) === 1);
   check("402: el mensaje no enviado no aparece como enviado", !(await p.locator("main:visible").innerText()).includes("Mensaje desde otra pestaña"));
 
   await p.goto(BASE + "/planes");
-  await p.waitForSelector("[data-testid=trial-status]");
-  check("/planes con la prueba agotada: lo indica y explica que se conserva", /Has usado los 50 mensajes/.test(await p.locator("[data-testid=trial-status]").innerText()) && /se guardan/.test(await p.locator("[data-testid=trial-status]").innerText()));
+  await p.waitForSelector("[data-testid=usage-panel]");
+  const usageEnded = await p.locator("[data-testid=usage-panel]").innerText();
+  check("/planes con la prueba agotada: 0 min de 30 min, aviso y cómo seguir", /0 min de 30 min/.test(usageEnded) && (await p.locator("[data-testid=usage-warning]").count()) === 1 && (await p.locator("[data-testid=usage-panel] [data-testid=buy-hour]").count()) === 1, usageEnded.replace(/\n/g, " | ").slice(0, 200));
   if (SHOTS) for (const [w, h] of VIEWPORTS) { await p.setViewportSize({ width: w, height: h }); await p.waitForTimeout(150); await p.screenshot({ path: `${SHOTS}/planes-prueba-agotada-${w}.png`, fullPage: true }); }
   await p.setViewportSize({ width: 412, height: 839 });
 
@@ -146,15 +152,15 @@ const features = (page, id) => page.locator(`[data-testid=${id}] li`).allInnerTe
   await sb(`/__plan?user=${uid}&id=basic`);
   await p.goto(BASE + "/chat");
   await box.waitFor();
-  check("Basic: compositor activo, sin contador ni fin de prueba", (await p.locator("[data-testid=trial-ended]").count()) === 0 && (await p.locator("[data-testid=trial-counter]").count()) === 0);
+  check("Basic: compositor activo, sin contador ni fin de prueba", (await p.locator("[data-testid=time-ended]").count()) === 0 && (await p.locator("[data-testid=time-counter]").count()) === 0);
   check("Basic: misma conversación (contexto conservado)", (await p.locator("main:visible p.whitespace-pre-wrap").count()) === kept);
   await send("Ya tengo Basic");
   check("Basic: el chat responde", (await p.locator("main:visible p.whitespace-pre-wrap").count()) === kept + 2);
   const sum = await (await p.request.get(BASE + "/api/billing/summary")).json();
-  check("Basic: el servidor no devuelve prueba (trial null)", sum.trial === null && sum.activePlan?.id === "basic");
+  check("Basic: el servidor devuelve el tiempo del plan (20 h) y no la prueba", sum.time?.state === "plan" && sum.time.includedTotal === 72000 && sum.trialPhotos == null && sum.activePlan?.id === "basic", JSON.stringify(sum.time));
   await p.goto(BASE + "/planes");
   await p.waitForSelector("[data-testid=current-plan]");
-  check("/planes Basic: plan actual, «Tu plan» en Basic y sin contador de prueba", (await p.locator("[data-testid=current-plan]").innerText()) === "Basic" && (await p.locator("[data-testid=plan-basic] >> text=Tu plan").count()) === 1 && (await p.locator("[data-testid=trial-status]").count()) === 0);
+  check("/planes Basic: plan actual, «Tu plan» en Basic y sin contador de prueba", (await p.locator("[data-testid=current-plan]").innerText()) === "Basic" && (await p.locator("[data-testid=plan-basic] >> text=Tu plan").count()) === 1 && /Ya utilizada/.test(await p.locator("article[data-testid=plan-trial]").innerText()));
   check("/planes Basic: botón «Plan actual» deshabilitado", await p.locator("[data-testid=plan-basic] button").isDisabled());
 
   // 6. Premium
@@ -162,7 +168,7 @@ const features = (page, id) => page.locator(`[data-testid=${id}] li`).allInnerTe
   await p.reload();
   await p.waitForSelector("[data-testid=current-plan]");
   check("/planes Premium: plan actual Premium y «Popular» sigue en Basic", (await p.locator("[data-testid=current-plan]").innerText()) === "Premium" && (await p.locator("[data-testid=plan-basic] >> text=Popular").count()) === 1);
-  check("/planes Premium: muestra notas de voz y vídeos incluidos", /Notas de voz: \d+ de 30/.test(await p.locator("main").innerText()) && /Vídeos: \d+ de 5/.test(await p.locator("main").innerText()));
+  check("/planes Premium: muestra 50 h, notas de voz y vídeos incluidos", /de 50 h/.test(await p.locator("[data-usage=chat]").innerText()) && /\d+ de 30/.test(await p.locator("[data-usage=audio]").innerText()) && /\d+ de 5/.test(await p.locator("[data-usage=video]").innerText()));
   if (SHOTS) for (const [w, h] of [[390, 844], [1440, 900]]) { await p.setViewportSize({ width: w, height: h }); await p.waitForTimeout(150); await p.screenshot({ path: `${SHOTS}/planes-premium-${w}.png`, fullPage: true }); }
   await sb(`/__plan?user=${uid}&id=none`);
   await ctx.close();
@@ -171,7 +177,7 @@ const features = (page, id) => page.locator(`[data-testid=${id}] li`).allInnerTe
   const ctx2 = await b.newContext({ extraHTTPHeaders: ORIGIN });
   const uid2 = await signup(ctx2, `fase2b-${Date.now()}@test.local`);
   await fetch(`${SB}/__seed`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ user: uid2, portrait: fs.readFileSync(PORTRAIT).toString("base64") }) });
-  await sb(`/__trial?user=${uid2}&chat=42`);
+  await sb(`/__time?user=${uid2}&trial=1300`);
   const cookies = await ctx2.cookies();
   for (const [w, h] of VIEWPORTS) {
     const c = await b.newContext({ viewport: { width: w, height: h }, isMobile: w < 768, hasTouch: w < 768, extraHTTPHeaders: ORIGIN });
@@ -186,15 +192,15 @@ const features = (page, id) => page.locator(`[data-testid=${id}] li`).allInnerTe
     check(`landing ${w}x${h}: sin desbordamiento, tarjetas ${desktop ? "alineadas (misma altura)" : "dentro de pantalla"}, «Popular» bien situada, CTA ≥44 px`, !L.overflow && aligned && L.badgeOk && L.ctaMin >= 44 && L.ctaInside, JSON.stringify({ o: L.overflow, cards: L.cards, b: L.badgeOk, cta: L.ctaMin }));
     if (SHOTS) await pg.locator("#planes").screenshot({ path: `${SHOTS}/landing-planes-${w}.png` });
     await pg.goto(BASE + "/planes");
-    await pg.waitForSelector("[data-testid=trial-status]");
+    await pg.waitForSelector("[data-testid=usage-panel]");
     const P = await layout(pg, "main");
     const pAligned = w >= 768 ? new Set(P.cards.map((c) => c.top)).size === 1 && new Set(P.cards.map((c) => c.h)).size === 1 : true;
     check(`/planes ${w}x${h}: sin desbordamiento, tarjetas alineadas, «Popular» bien situada, CTA ≥44 px`, !P.overflow && pAligned && P.badgeOk && P.ctaMin >= 44 && P.ctaInside, JSON.stringify({ o: P.overflow, cards: P.cards, b: P.badgeOk, cta: P.ctaMin }));
     if (SHOTS) await pg.screenshot({ path: `${SHOTS}/planes-prueba-${w}.png`, fullPage: true });
     await pg.goto(BASE + "/chat");
-    await pg.waitForSelector("[data-testid=trial-counter]");
+    await pg.waitForSelector("[data-testid=time-counter]");
     const C = await pg.evaluate(() => {
-      const el = document.querySelector("[data-testid=trial-counter]");
+      const el = document.querySelector("[data-testid=time-counter]");
       const r = el.getBoundingClientRect();
       const t = document.querySelector("textarea").getBoundingClientRect();
       return { overflow: document.documentElement.scrollWidth > window.innerWidth, oneLine: r.height <= 40, above: r.bottom <= t.top, inView: r.right <= window.innerWidth };

@@ -73,18 +73,27 @@ export type PartnerSummary = {
   /** Identidad elegida por el usuario; las parejas anteriores a la migración 0024 pueden no tenerla. */
   identity?: "woman" | "man" | "nonbinary";
   portraitUrl: string;
+  /** Se puede conversar con ella ahora. */
   active: boolean;
+  /** active · not_selected (conservada, sin interacción) · selection_required (hay que elegir; nunca se elige solo). */
+  status?: "active" | "not_selected" | "selection_required";
   lastUsedAt: string;
   createdAt: string;
 };
 export type PartnersResponse = {
   mode: "supabase";
   partners: PartnerSummary[];
-  /** Parejas activas que permite el plan vigente. */
+  /** Parejas con interacción que permite la situación actual (plan, prueba o solo créditos). */
   planLimit: number;
-  /** Parejas conservadas como máximo por cuenta (activas + bloqueadas). */
+  /** Parejas como máximo para poder crear otra. */
   accountMax: number;
   canCreate: "allowed" | "account_limit" | "plan_limit";
+  /** Situación de la cuenta (0025): plan, prueba o solo créditos (sin suscripción). */
+  state?: "plan" | "trial" | "credits_only";
+  held?: number;
+  activeCount?: number;
+  /** Hay más parejas que las permitidas y el usuario aún no ha elegido con cuáles seguir. */
+  selectionRequired?: boolean;
 };
 export type CompanionResponse = {
   mode: StorageMode;
@@ -94,8 +103,8 @@ export type CompanionResponse = {
   partners?: Omit<PartnersResponse, "mode">;
   partnerId?: string | null;
   blocked?: boolean;
-  /** Prueba gratuita sin plan: mensajes usados y límite (null con plan o sin límite). */
-  trial?: { used: number; limit: number } | null;
+  /** Tiempo de conversación (0025): se interpreta con timeStatusFromJson. */
+  time?: unknown;
 };
 
 /** Última pareja abierta en este navegador (solo una preferencia: el servidor verifica siempre la pareja). */

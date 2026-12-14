@@ -98,6 +98,8 @@ export async function chatCompletion(opts: {
   responseFormat?: Json;
   /** Tiempo máximo propio (por defecto, el de texto: 35 s). */
   timeoutMs?: number;
+  /** Acumulador de tokens (si Venice los informa), para el registro de consumo. */
+  usage?: { in: number; out: number };
 }): Promise<string> {
   const res = await veniceFetch("/chat/completions", {
     model: opts.model ?? veniceModels.chat,
@@ -113,7 +115,11 @@ export async function chatCompletion(opts: {
       enable_web_search: "off",
     },
   }, opts.timeoutMs ? AbortSignal.timeout(opts.timeoutMs) : undefined);
-  const data = (await res.json()) as { choices?: { message?: { content?: string | null } }[] };
+  const data = (await res.json()) as { choices?: { message?: { content?: string | null } }[]; usage?: { prompt_tokens?: number; completion_tokens?: number } };
+  if (opts.usage && data.usage) {
+    opts.usage.in += Number(data.usage.prompt_tokens) || 0;
+    opts.usage.out += Number(data.usage.completion_tokens) || 0;
+  }
   const content = data.choices?.[0]?.message?.content?.trim();
   if (!content) throw new VeniceError("Venice devolvió una respuesta vacía.", 502, "upstream");
   return content;

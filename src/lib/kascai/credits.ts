@@ -11,7 +11,7 @@ export type PaidKind = "photo" | "video_5s";
 /** Lo que la interfaz necesita del estado de facturación. */
 export type BillingSnapshot = {
   available: number;
-  prices: Partial<Record<"photo" | "audio" | "audio_long" | "video_5s", number>>;
+  prices: Partial<Record<"photo" | "audio" | "video_5s" | "chat_hour", number>>;
   plan: { id: string; photos: number; videos: number; audio: number; used: Partial<Record<"photo" | "video" | "audio", number>> } | null;
 };
 
@@ -32,7 +32,7 @@ export function snapshotFromSummary(json: unknown): BillingSnapshot | null {
   if (!j || typeof j.wallet?.available !== "number" || !Array.isArray(j.contentPrices)) return null;
   const prices: BillingSnapshot["prices"] = {};
   for (const p of j.contentPrices) {
-    if ((p.kind === "photo" || p.kind === "audio" || p.kind === "audio_long" || p.kind === "video_5s") && typeof p.credits === "number") prices[p.kind] = p.credits;
+    if ((p.kind === "photo" || p.kind === "audio" || p.kind === "video_5s" || p.kind === "chat_hour") && typeof p.credits === "number") prices[p.kind] = p.credits;
   }
   const a = j.activePlan;
   const plan =
@@ -100,11 +100,9 @@ export function latestPartnerPhoto<M extends { role: string; kind: string; statu
 /** ¿La petición señala una foto concreta por posición («la primera foto», «la segunda»)? Entonces no se avisa por la última. */
 export const mentionsSpecificPhoto = (text: string) => /\b(primera|segunda|tercera|cuarta|quinta|anterior|otra)\b/i.test(text);
 
-/** Precio de las notas de voz para el aviso de la oferta: «1 crédito por nota (2 si es larga)». */
+/** Precio de las notas de voz para el aviso de la oferta: «1 crédito por nota». Formato único de hasta 20 s. */
 export function voicePriceText(prices: BillingSnapshot["prices"] | undefined, fallback: number): string {
-  const short = prices?.audio ?? fallback;
-  const long = prices?.audio_long;
-  return long && long !== short ? `${creditsText(short)} por nota (${long} si es larga)` : `${creditsText(short)} por nota`;
+  return `${creditsText(prices?.audio ?? fallback)} por nota`;
 }
 
 /** «Este vídeo cuesta 5 créditos. ¿Quieres usarlos?» / «… 1 crédito. ¿Quieres usarlo?» (concordancia, UX-013). */

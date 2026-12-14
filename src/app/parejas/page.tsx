@@ -12,12 +12,14 @@ import { api, ApiError, errorText, rememberPartner, uiError, type UiError, type 
 import { MAX_APPEARANCE_LENGTH, moderateText } from "@/lib/safety/moderation";
 import { IdentityPicker } from "@/components/kascai/identity-picker";
 import { VoicePicker } from "@/components/kascai/voice-picker";
+import { partnersLine } from "@/lib/kascai/quotas";
 import { identityLabel, type PartnerIdentity, voiceById, voiceFitsIdentity, voiceSummary } from "@/lib/voice/catalog";
 
 type Data = Omit<PartnersResponse, "mode">;
 
 /**
- * «Mis parejas»: tarjetas con foto y nombre, estado (activa o bloqueada), chatear, editar, eliminar y crear.
+ * «Mis parejas»: tarjetas con foto y nombre, estado (activa, conservada o pendiente de elegir), chatear, editar, eliminar y crear.
+ * Las parejas que el plan no cubre se conservan con todos sus datos; nunca se eligen solas (0025).
  * Todo lo decide el servidor (límites del plan, máximo por cuenta, propiedad): la pantalla solo lo muestra.
  */
 export default function PartnersPage() {
@@ -32,7 +34,16 @@ export default function PartnersPage() {
   const [busy, setBusy] = useState(false);
 
   const apply = useCallback((d: PartnersResponse | (Data & { ok?: boolean })) => {
-    setData({ partners: d.partners, planLimit: d.planLimit, accountMax: d.accountMax, canCreate: d.canCreate });
+    setData({
+      partners: d.partners,
+      planLimit: d.planLimit,
+      accountMax: d.accountMax,
+      canCreate: d.canCreate,
+      state: d.state,
+      held: d.held,
+      activeCount: d.activeCount,
+      selectionRequired: d.selectionRequired,
+    });
   }, []);
 
   useEffect(() => {
@@ -60,8 +71,14 @@ export default function PartnersPage() {
     );
   }
 
-  const activeCount = data.partners.filter((p) => p.active).length;
+  const activeCount = data.activeCount ?? data.partners.filter((p) => p.active).length;
   const blockedCount = data.partners.length - activeCount;
+  const creditsOnly = data.state === "credits_only";
+  const allowance = Math.max(1, data.planLimit);
+  const summary =
+    partnersLine({ held: data.held ?? data.partners.length, allowance, active: activeCount, state: data.state ?? "plan" }) ??
+    `${activeCount} de ${allowance} parejas en tu plan`;
+  const canChoose = blockedCount > 0 || data.selectionRequired === true;
 
   async function saveActive() {
     if (!choosing?.length) return;
@@ -70,7 +87,7 @@ export default function PartnersPage() {
     try {
       apply(await api<Data>("/api/partners", { method: "PUT", body: { active: choosing } }));
       setChoosing(null);
-      setNotice("Listo: ya puedes hablar con las parejas activas.");
+      setNotice(creditsOnly ? "Listo: ya puedes hablar con tu pareja usando créditos." : "Listo: ya puedes hablar con las parejas activas.");
     } catch (e) {
       setError(errorText(e, "No se pudieron guardar las parejas activas."));
     } finally {
@@ -91,8 +108,8 @@ export default function PartnersPage() {
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <h1 className="font-display text-3xl font-bold tracking-tight">Mis parejas</h1>
-            <p className="mt-2 text-ink-soft">
-              {activeCount} de {data.planLimit} {data.planLimit === 1 ? "pareja disponible" : "parejas disponibles"} en tu plan
+            <p data-testid="partners-line" className="mt-2 text-ink-soft">
+              {summary}
             </p>
           </div>
           {data.canCreate === "allowed" ? (
@@ -104,7 +121,14 @@ export default function PartnersPage() {
 
         {data.canCreate !== "allowed" && (
           <p className="mt-5 rounded-2xl border border-line bg-paper px-4 py-3 text-sm text-ink-soft">
-            {data.canCreate === "account_limit" ? (
+            {creditsOnly ? (
+              <>
+                Sin suscripción puedes seguir con 1 pareja usando créditos. Para crear otra o hablar con varias, elige un plan.{" "}
+                <Link href="/planes" className="font-semibold text-brand-deep underline underline-offset-2">
+                  Ver planes
+                </Link>
+              </>
+            ) : data.canCreate === "account_limit" ? (
               <>Has alcanzado el máximo de {data.accountMax} parejas de tu plan. Para crear otra, elimina una de las actuales.</>
             ) : (
               <>
@@ -117,11 +141,17 @@ export default function PartnersPage() {
           </p>
         )}
 
-        {blockedCount > 0 && !choosing && (
-          <div className="mt-5 rounded-2xl border border-gold/50 bg-gold/10 px-4 py-3 text-sm">
+        {canChoose && !choosing && (
+          <div data-testid="partners-choose" className="mt-5 rounded-2xl border border-gold/50 bg-gold/10 px-4 py-3 text-sm">
             <p>
-              Tu plan actual permite {data.planLimit === 1 ? "1 pareja activa" : `${data.planLimit} parejas activas`}. Las bloqueadas conservan su
-              conversación, recuerdos y archivos, pero no puedes chatear con ellas ni generar contenido hasta que las actives o cambies de plan.
+              {data.selectionRequired
+                ? creditsOnly
+                  ? "Ahora no tienes suscripción. Elige 1 pareja para seguir hablando con ella usando créditos."
+                  : `Tienes más parejas de las que permite tu plan. Elige ${allowance === 1 ? "1 pareja" : `hasta ${allowance} parejas`} para seguir hablando.`
+                : creditsOnly
+                  ? "Sin suscripción puedes hablar con 1 pareja usando créditos."
+                  : `Tu plan permite ${allowance === 1 ? "1 pareja activa" : `${allowance} parejas activas`}.`}{" "}
+              Las demás se conservan con su conversación, recuerdos y archivos; no se borra nada y puedes cambiar tu elección o tu plan cuando quieras.
             </p>
             <div className="mt-3 flex flex-wrap gap-3">
               <button
@@ -129,7 +159,7 @@ export default function PartnersPage() {
                 onClick={() => setChoosing(data.partners.filter((p) => p.active).map((p) => p.id))}
                 className={`${btn.base} ${btn.ghost} ${btn.size.md}`}
               >
-                Elegir parejas activas
+                {data.selectionRequired ? "Elegir ahora" : "Cambiar elección"}
               </button>
               <Link href="/planes" className={`${btn.base} ${btn.ghost} ${btn.size.md}`}>
                 Ver planes
@@ -141,22 +171,23 @@ export default function PartnersPage() {
         {choosing && (
           <fieldset className="mt-5 rounded-2xl border border-line bg-paper p-4">
             <legend className="px-1 text-sm font-semibold">
-              Elige hasta {data.planLimit} {data.planLimit === 1 ? "pareja activa" : "parejas activas"}
+              {allowance === 1 ? "Elige 1 pareja" : `Elige hasta ${allowance} parejas`}{creditsOnly ? " para usar con créditos" : ""}
             </legend>
             <div className="mt-2 space-y-2">
               {data.partners.map((p) => {
                 const checked = choosing.includes(p.id);
-                const full = !checked && choosing.length >= data.planLimit;
+                // Con 1 permitida es un selector único (cambiar de una a otra); con más, se limita el número marcado.
+                const full = allowance > 1 && !checked && choosing.length >= allowance;
                 return (
                   <label key={p.id} className={`flex items-center gap-3 rounded-xl px-2 py-2 ${full ? "opacity-50" : "hover:bg-cream-2"}`}>
                     <input
-                      type={data.planLimit === 1 ? "radio" : "checkbox"}
+                      type={allowance === 1 ? "radio" : "checkbox"}
                       name="active-partners"
                       checked={checked}
                       disabled={full}
                       onChange={() =>
                         setChoosing((list) =>
-                          data.planLimit === 1 ? [p.id] : list!.includes(p.id) ? list!.filter((x) => x !== p.id) : [...list!, p.id],
+                          allowance === 1 ? [p.id] : list!.includes(p.id) ? list!.filter((x) => x !== p.id) : [...list!, p.id],
                         )
                       }
                       className="h-4 w-4 accent-[var(--color-brand,#c2410c)]"
@@ -199,7 +230,7 @@ export default function PartnersPage() {
                 <span
                   className={`absolute left-3 top-3 rounded-full px-3 py-1 text-xs font-semibold ${p.active ? "bg-emerald-600 text-paper" : "bg-ink/80 text-paper"}`}
                 >
-                  {p.active ? "Activa" : "Bloqueada"}
+                  {p.active ? "Activa" : p.status === "selection_required" ? "Elige" : "Conservada"}
                 </span>
               </div>
               <div className="p-5">
@@ -217,7 +248,9 @@ export default function PartnersPage() {
                       Chatear
                     </Link>
                   ) : (
-                    <span className="inline-flex h-11 items-center text-sm text-ink-soft">Sin acceso al chat</span>
+                    <span className="inline-flex h-11 items-center text-sm text-ink-soft">
+                      {p.status === "selection_required" ? "Elígela para hablar" : "Conservada, sin chat"}
+                    </span>
                   )}
                   <button
                     type="button"

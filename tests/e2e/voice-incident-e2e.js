@@ -102,7 +102,7 @@ async function account(label) {
   vs = await ven("/__state");
   check("4. nota de voz entrante: 1 transcripción, 1 TTS, respuesta con audio y 1 nota del plan (0 créditos)",
     r.status() === 200 && vs.transcriptions === 1 && vs.speech.length === 1 && j.audio?.status === "ok" && j.messages[0].kind === "audio" && after.audioPlan === before.audioPlan - 1 && after.balance === before.balance,
-    `${r.status()} asr=${vs.transcriptions} tts=${vs.speech.length} chat ${before.chatCount}→${after.chatCount}`);
+    `${r.status()} asr=${vs.transcriptions} tts=${vs.speech.length} chat ${before.turnsOk}→${after.turnsOk}`);
 
   // 5. Falla la transcripción: error controlado, no se guarda nada, el mensaje no cuenta, sin TTS ni reserva.
   await fetch(`${VEN}/__reset`);
@@ -114,8 +114,8 @@ async function account(label) {
   after = await bill();
   check("5. transcripción caída: error sin detalles internos, nada guardado, el mensaje no cuenta, 0 TTS y 0 reservas nuevas",
     r.status() >= 500 && typeof j.error === "string" && !/venice|whisper|stack|500/i.test(j.error) && (await stored()).length === nBefore
-      && after.chatCount === before.chatCount && (await ven("/__state")).speech.length === 0 && after.holds.length === before.holds.length,
-    `${r.status()} «${j.error}» stored=${nBefore}→${(await stored()).length} chat ${before.chatCount}/${before.chatRefunds}→${after.chatCount}/${after.chatRefunds} holds ${before.holds.length}→${after.holds.length}`);
+      && after.turnsOk === before.turnsOk && (await ven("/__state")).speech.length === 0 && after.holds.length === before.holds.length,
+    `${r.status()} «${j.error}» stored=${nBefore}→${(await stored()).length} chat ${before.turnsOk}/${before.turnsNotOk}→${after.turnsOk}/${after.turnsNotOk} holds ${before.holds.length}→${after.holds.length}`);
 
   // 6. El TTS rechaza el texto (content_policy, como f93c8ebd): respuesta escrita + aviso breve con código; nota liberada.
   for (const [marker, code] of [["[[tts_prohibited]]", "content_policy"], ["[[tts_500]]", "model_unavailable"]]) {
@@ -134,10 +134,10 @@ async function account(label) {
         && notice.content === (code === "content_policy" ? "El servicio de voz no admitió esta respuesta. Sandy te responde por escrito; la nota no se ha cobrado." : "La nota de voz de Sandy falló por un error temporal. Te responde por escrito; no se ha cobrado.")
         && notice.notice?.code === code,
       `${j.messages?.length} «${notice?.content}» ${JSON.stringify(notice?.notice)}`);
-    check(`   ${marker}: nota del plan devuelta (reserva liberada), 0 créditos y el mensaje no cuenta`,
+    check(`   ${marker}: nota del plan devuelta (reserva liberada), 0 créditos; la respuesta escrita entregada cuenta como un turno (0025)`,
       h?.status === "released" && after.audioPlan === before.audioPlan && after.balance === before.balance && after.reserved === before.reserved
-        && after.chatCount === before.chatCount,
-      `${h?.status} plan ${before.audioPlan}→${after.audioPlan} refunds ${before.chatRefunds}→${after.chatRefunds}`);
+        && after.turnsOk === before.turnsOk + 1,
+      `${h?.status} plan ${before.audioPlan}→${after.audioPlan} turnos ${before.turnsOk}→${after.turnsOk}`);
     // 7. Reintento con el MISMO id (red de móvil que reenvía): devuelve lo guardado, sin llamadas de pago ni duplicados.
     await fetch(`${VEN}/__reset`);
     const n = (await stored()).length;
@@ -148,7 +148,7 @@ async function account(label) {
     check(`7. reintento ${marker}: replay con respuesta y aviso, 0 llamadas de pago, 0 mensajes nuevos, sin cargos`,
       r2.status() === 200 && j2.replay === true && paid(await ven("/__state")) === 0 && (await stored()).length === n
         && j2.messages.map((m) => m.id).join() === j.messages.map((m) => m.id).join() && JSON.stringify(a2.holds) === JSON.stringify(b2.holds)
-        && a2.chatCount === b2.chatCount && a2.audioPlan === b2.audioPlan && a2.balance === b2.balance,
+        && a2.turnsOk === b2.turnsOk && a2.audioPlan === b2.audioPlan && a2.balance === b2.balance,
       `${r2.status()} replay=${j2.replay} ids=${j2.messages?.length}`);
   }
   // Historial del modelo: el aviso de la app no entra; la respuesta escrita sí.
@@ -184,6 +184,8 @@ async function account(label) {
   // y el mensaje no cuenta en la prueba; la siguiente nota que sí se genera cobra 1 crédito una sola vez.
   const B = await account(2);
   await fetch(`${SB}/__plan?user=${B.uid}&id=none`);
+  // 0025: sin suscripción (antes Premium) = credits_only, sin tiempo incluido; tiene 1 hora comprada para conversar.
+  await fetch(`${SB}/__time?user=${B.uid}&extra=3600`);
   await fetch(`${SB}/__voice?user=${B.uid}&plan=0&auto=1`);
   await fetch(`${SB}/__credits?user=${B.uid}&n=3`);
   const billB = () => sb(`/__billing?user=${B.uid}`);
@@ -195,10 +197,10 @@ async function account(label) {
   j = await r.json();
   let aB = await billB();
   const hB = aB.holds.find((x) => x.key === `voice-${idB}`);
-  check("9b. créditos + rechazo de contenido: respuesta escrita + aviso de rechazo, reserva de créditos liberada, saldo intacto, el mensaje no cuenta",
+  check("9b. créditos + rechazo de contenido: respuesta escrita + aviso de rechazo, reserva de créditos liberada, saldo intacto y el turno escrito entregado cuenta una vez",
     r.status() === 200 && !j.audio && j.messages.length === 3 && j.messages[2].notice?.code === "content_policy" && hB?.source === "credits" && hB?.status === "released"
-      && aB.balance === bB.balance && aB.reserved === 0 && aB.chatCount === bB.chatCount && aB.chatRefunds === bB.chatRefunds + 1,
-    `${hB?.source}/${hB?.status} saldo ${bB.balance}/${bB.reserved}→${aB.balance}/${aB.reserved} chat ${bB.chatCount}-${bB.chatRefunds}→${aB.chatCount}-${aB.chatRefunds}`);
+      && aB.balance === bB.balance && aB.reserved === 0 && aB.turnsOk === bB.turnsOk + 1 && aB.turnsNotOk === bB.turnsNotOk,
+    `${hB?.source}/${hB?.status} saldo ${bB.balance}/${bB.reserved}→${aB.balance}/${aB.reserved} turnos ${bB.turnsOk}-${bB.turnsNotOk}→${aB.turnsOk}-${aB.turnsNotOk}`);
   await fetch(`${VEN}/__reset`);
   const r2B = await sendB("Quiero oír tu voz [[tts_prohibited]]", idB);
   const a2B = await billB();

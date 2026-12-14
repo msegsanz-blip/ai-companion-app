@@ -39,7 +39,7 @@ export type Reservation = {
   credits: number;
   locked: boolean;
 };
-export type ContentKind = "photo" | "audio" | "audio_long" | "video_5s";
+export type ContentKind = "photo" | "audio" | "video_5s";
 
 export async function reserve(session: Session, kind: ContentKind, idempotencyKey: string, confirmCredits: boolean) {
   // Antes de comprobar el saldo, se devuelven las reservas de vídeo abandonadas del usuario (M-6).
@@ -183,11 +183,6 @@ export async function portraitAttempt(session: Session) {
 }
 export const portraitRefund = (session: Session) => rpc<null>(session, "billing_portrait_refund", {});
 
-/** Mensaje de chat: prueba gratuita (sin plan) o uso razonable diario (con plan). */
-export async function chatMessage(session: Session) {
-  return first(await rpc<{ outcome: "allowed" | "trial_limit" | "fair_use_limit"; used_count: number; max_allowed: number | null }[]>(session, "billing_chat_message", {}));
-}
-export const chatRefund = (session: Session) => rpc<null>(session, "billing_chat_refund", {});
 
 /* ------------------------------------------------------------------ Notas de voz (bloque C, migración 0022) */
 
@@ -196,15 +191,15 @@ export type VoiceReservation = {
   hold_id: string | null;
   source: Reservation["source"];
   credits: number;
-  kind: "audio" | "audio_long";
+  kind: "audio";
   auto_enabled: boolean;
 };
 
 /**
- * Reserva una nota de voz de la pareja ANTES de sintetizarla: cuota del plan (Premium) → créditos, estos solo si el
- * usuario autorizó una vez su uso para voz (sin confirmar cada nota). La base de datos elige 'audio' o 'audio_long'
- * por la longitud del texto que se va a decir, libera antes las reservas caducadas y anota el mensaje que se va a
- * entregar (si luego falla el cobro, la caducidad lo cobra en lugar de regalarlo). Una sola llamada.
+ * Reserva una nota de voz de la pareja ANTES de sintetizarla: cuota del plan (Basic 10, Premium 30 al mes) → créditos,
+ * estos solo si el usuario autorizó una vez su uso para voz (sin confirmar cada nota). Formato único (0025): hasta
+ * 20 s, 1 crédito. Libera antes las reservas caducadas y anota el mensaje que se va a entregar (si luego falla el cobro,
+ * la caducidad lo cobra en lugar de regalarlo). Una sola llamada.
  */
 export async function reserveVoice(session: Session, chars: number, idempotencyKey: string, messageId: string) {
   const r = first(await rpc<VoiceReservation[]>(session, "billing_reserve_voice", { p_chars: chars, p_idempotency_key: idempotencyKey, p_message: messageId }));

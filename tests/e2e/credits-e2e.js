@@ -344,13 +344,13 @@ async function sweep(p, name, views) {
   await say("Mándame una nota de voz, porfa");
   const offer = pV.locator("[data-notice=voice]");
   const t0 = await offer.innerText().catch(() => "");
-  check("voz con 0 créditos: «Comprar créditos» y no se ofrece activar sin saldo (UX-019)", /sin créditos suficientes\. Con créditos: 1 crédito por nota \(2 si es larga\)\./.test(t0) && /1 crédito por nota \(2 si es larga\)/.test(t0) && (await offer.getByRole("link", { name: "Comprar créditos" }).count()) === 1 && (await offer.getByRole("button", { name: /Activar/ }).count()) === 0, t0.replace(/\n/g, " / "));
+  check("voz con 0 créditos: «Comprar créditos» y no se ofrece activar sin saldo (UX-019)", /sin créditos suficientes\. Con créditos: 1 crédito por nota\./.test(t0) && /1 crédito por nota/.test(t0) && !/larga/.test(t0) && (await offer.getByRole("link", { name: "Comprar créditos" }).count()) === 1 && (await offer.getByRole("button", { name: /Activar/ }).count()) === 0, t0.replace(/\n/g, " / "));
   for (const v of ["320x568", "390x844"]) { const [w, h] = VIEWS[v]; await pV.setViewportSize({ width: w, height: h }); await pV.waitForTimeout(250); await shot(pV, `voz-sin-saldo-${v}`); }
   await pV.setViewportSize({ width: 390, height: 844 });
   await sb(`/__credits?user=${uV}&n=3`);
   await say("Mándame otra nota de voz");
   const t1 = await offer.innerText().catch(() => "");
-  check("voz con créditos sin autorizar: precio del catálogo y «Activar»", /1 crédito por nota \(2 si es larga\), sin confirmar cada vez/.test(t1) && (await offer.getByRole("button", { name: /Activar notas de voz con créditos/ }).count()) === 1, t1.replace(/\n/g, " / "));
+  check("voz con créditos sin autorizar: precio del catálogo y «Activar»", /1 crédito por nota, sin confirmar cada vez/.test(t1) && (await offer.getByRole("button", { name: /Activar notas de voz con créditos/ }).count()) === 1, t1.replace(/\n/g, " / "));
   await shot(pV, "voz-activar-390x844");
   await offer.getByRole("button", { name: /Activar notas de voz con créditos/ }).click();
   await pV.waitForTimeout(500);

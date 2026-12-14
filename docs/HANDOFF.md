@@ -1,6 +1,33 @@
 # Continuación
 
-**Última sesión:** 2026-12-14 (ver 5i) · Anterior: 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
+**Última sesión:** 2026-12-14 (ver 5j) · Anterior: 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
+
+## Sesión 5j (2026-12-14): F2, cuotas y créditos conectados con la app (solo local, sin push)
+- Rama `claude/kascai-diseno`. Sin migraciones reales, sin Preview, sin Stripe, sin llamadas de pago (simuladores).
+- **Orden de despliegue obligatorio: 0025 ANTES del código F2** (el código F2 sin 0025 deja el chat en 503). Análisis
+  completo, ventana de compatibilidad y marcha atrás funcional (devolver horas compradas, etc.): `docs/F2_COMPATIBILIDAD_Y_DESPLIEGUE.md`.
+- Servidor: `src/lib/server/quotas.ts` (tiempo, horas, `usage_begin/finish`), `costs.ts` (coste estimado),
+  `/api/chat/time` (latido), `/api/chat/hour` (1 h = 2 créditos con confirmación e idempotencia); el chat comprueba el
+  tiempo antes de cualquier llamada de pago, una respuesta no entregada no cuenta (`chat_ai_abort`, nueva en 0025);
+  voz en formato único ≤ 20 s con duración MP3 medida y un reintento más corto (`src/lib/voice/duration.ts`); fotos,
+  voz, vídeo y ASR registran uso con tokens/coste; parejas con `account_entitlement`/`partner_interactive`
+  (credits_only: el usuario elige 1; nada se borra ni se elige solo).
+- Interfaz: `/planes` con tres planes y panel «Tu consumo» (horas, imágenes, notas, vídeos, créditos, parejas,
+  renovación, avisos y «Añadir 1 hora»); chat con contador solo cuando queda poco, panel de tiempo agotado y compra de
+  hora con diálogo; `/parejas` con «X de Y parejas…», estados Activa/Conservada/Elige y selección única corregida
+  (antes los radios quedaban deshabilitados con 1 permitida).
+- Simuladores: `fake-supabase.mjs` emula 0025 (`/__time`, `/__renew`, `/__rate`, `/__costblock`, `/__events`,
+  `/__plan?closed=1`); `fake-venice-mod.mjs` añade tokens, `[[chat_500]]`, `[[tts_measure]]`, `[[tts_always_long]]`.
+- Pruebas: `npm run test:db` 594 PASS; `npm test` 388/388 (nuevo `tests/unit/quotas-f2.test.ts`); E2E nuevo
+  `tests/e2e/quotas-e2e.js` 82/82 (incluye concurrencia, fallos y tokens del proveedor; requiere `VOICE_PROVIDER=venice`
+  al arrancar la app). Regresión E2E: credits 50, chat-mobile 86, offer 55, storage 14, memory 32, identity 60, locked 17,
+  age 36, voice-billing 41, voice-incident 31, partner-limit-texts 11, errors 72 y auth 23, todas sin fallos.
+  offer, errors y auth necesitan `STRIPE_SECRET_KEY=sk_test_fake-local`, `AUTH_GOOGLE_ENABLED=true` y
+  `AUTH_OTP_RESEND_SECONDS=5`, todos ficticios; sin ellos fallan por entorno. Corregido el doble envío simultáneo: la petición duplicada que guarda la
+  respuesta cierra el `chat_turn` como entregado (la original ya no lo marca como fallido).
+- No ejecutables aquí (entorno): `account-deletion` (Stripe y cron), Google en `auth` (`AUTH_GOOGLE_ENABLED`).
+  `tests/e2e/billing-c-real-e2e.js` sigue citando `audio_long`: es un guion contra Supabase real, no ejecutar sin revisar.
+- Pendiente: activación real (con autorización), F4 (bajadas con Stripe, purga), devolución de horas si se revierte.
 
 ## Sesión 5i (2026-12-14): F1 del sistema de planes, cuotas y créditos (solo local, sin push)
 - Migración `0025_plans_quotas_credits.sql` + `supabase/rollback/0025_rollback.sql`. NO aplicada al Supabase real.

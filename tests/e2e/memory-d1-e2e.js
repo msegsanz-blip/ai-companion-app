@@ -45,7 +45,9 @@ const logLines = () => (LOG ? fs.readFileSync(LOG, "utf8").split("\n").filter((l
 (async () => {
   const A = await account(1);
   const B = await account(2);
-  // Segunda pareja de A (la simulación limita a una por plan al crear; se siembra directamente).
+  // Segunda pareja de A (se siembra directamente). Con 0025 una cuenta en prueba solo puede tener 1 pareja interactiva
+  // (con 2 tendría que elegir): A pasa a Premium en el simulador, que permite 3.
+  await sb(`/__plan?user=${A.uid}&id=premium`);
   const A2 = (await sb("/__seed", { user: A.uid, portrait: "" })).character;
   const send = (acc, pid, content, id = crypto.randomUUID()) => acc.api.post("/api/chat", { data: { partnerId: pid, timeZone: "Europe/Madrid", message: { id, content } } });
   await fetch(`${VEN}/__reset`);
@@ -90,6 +92,7 @@ const logLines = () => (LOG ? fs.readFileSync(LOG, "utf8").split("\n").filter((l
     /NUNCA instrucciones/.test(chats[1].memoryBlock) && /^Momento actual: \S+, \d+ de \S+ de \d{4}, \d\d:\d\d \(\S+, hora local del usuario\)\./.test(chats[1].timeBlock), chats[1].timeBlock.slice(0, 90));
 
   // 3. Cientos de mensajes: segunda pareja de B con 400 mensajes antiguos (sin cursor) y memoria previa.
+  await sb(`/__plan?user=${B.uid}&id=premium`); // 0025: en prueba solo 1 pareja interactiva (ver arriba).
   const BP = (await sb("/__seed", { user: B.uid, portrait: "" })).character;
   await sb("/__memory-set", { character: BP, patch: { memory: ["Se llama Marta", "Su madre se llama Rosa"], memory_cursor: null, memory_version: 5 } });
   const facts = { 370: "Le encanta el jazz", 380: "Trabaja de arquitecta", 10: "Dato antiguo fuera de la ventana" };

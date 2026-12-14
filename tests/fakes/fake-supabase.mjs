@@ -46,8 +46,8 @@ const bill = (id) => { if (!B.has(id)) B.set(id, { visible: 0, blurred: 0, balan
 // Catálogo comercial con los valores de las migraciones 0008/0019 (sin inventar precios): planes, packs, tarifas y ajustes.
 const CATALOG = {
   plans: [
-    { id: "basic", name: "Basic", price_cents: 999, currency: "EUR", monthly_photos: 30, monthly_audio: 0, monthly_videos: 0, max_partners: 2, chat_daily_fair_use: null, active: true },
-    { id: "premium", name: "Premium", price_cents: 1999, currency: "EUR", monthly_photos: 60, monthly_audio: 30, monthly_videos: 5, max_partners: 3, chat_daily_fair_use: null, active: true },
+    { id: "basic", name: "Basic", price_cents: 999, currency: "EUR", monthly_photos: 30, monthly_audio: 10, monthly_videos: 1, max_partners: 2, monthly_chat_seconds: 72000, active: true },
+    { id: "premium", name: "Premium", price_cents: 1999, currency: "EUR", monthly_photos: 60, monthly_audio: 30, monthly_videos: 5, max_partners: 3, monthly_chat_seconds: 180000, active: true },
   ],
   credit_packs: [
     { id: "pack_10", price_cents: 1000, currency: "EUR", credits: 50, active: true, sort: 1 },
@@ -55,14 +55,76 @@ const CATALOG = {
     { id: "pack_50", price_cents: 5000, currency: "EUR", credits: 300, active: true, sort: 3 },
   ],
   content_prices: [
-    { kind: "photo", credits: 1, active: true }, { kind: "audio", credits: 1, active: true }, { kind: "audio_long", credits: 2, active: true },
+    { kind: "photo", credits: 1, active: true }, { kind: "audio", credits: 1, active: true }, { kind: "chat_hour", credits: 2, active: true },
     { kind: "video_5s", credits: 5, active: true }, { kind: "video_10s", credits: 10, active: false }, { kind: "video_15s", credits: 15, active: false },
   ],
   app_settings: [
     { key: "trial.visible_photos", value: 1 }, { key: "trial.blurred_photos", value: 3 }, { key: "trial.chat_messages", value: 50 },
-    { key: "partners.trial_max", value: 1 }, { key: "portrait.max_generations", value: 5 }, { key: "audio.long_threshold_chars", value: 600 },
+    { key: "partners.trial_max", value: 1 }, { key: "portrait.max_generations", value: 5 }, { key: "trial.chat_seconds", value: 1800 },
+    { key: "partners.credits_only_max", value: 1 },
   ],
 };
+/* ---- 0025: situación de la cuenta, tiempo de conversación, registro de consumo y selección de parejas (emulación;
+ * la lógica real y su concurrencia están probadas en PostgreSQL: tests/db/plans-quotas.test.sql). */
+const setting = (k) => CATALOG.app_settings.find((x) => x.key === k)?.value;
+const planOf = (b) => CATALOG.plans.find((x) => x.id === b.plan) ?? null;
+function entitlement(user) {
+  const b = bill(user);
+  const pl = planOf(b);
+  if (pl) return { state: "plan", plan: pl, allowance: S.partnerLimit?.[user] ?? pl.max_partners, createMax: pl.max_partners };
+  if (!b.trialClosed) { const a = S.partnerLimit?.[user] ?? setting("partners.trial_max"); return { state: "trial", plan: null, allowance: a, createMax: a }; }
+  return { state: "credits_only", plan: null, allowance: setting("partners.credits_only_max"), createMax: 0 };
+}
+const timeOf = (b) => (b.time ??= { trialUsed: 0, planUsed: 0, extra: 0, last: null, busy: null, ticks: 0 });
+function timeStatus(user) {
+  const b = bill(user);
+  const e = entitlement(user);
+  const t = timeOf(b);
+  const tot = e.state === "plan" ? e.plan.monthly_chat_seconds : e.state === "trial" ? setting("trial.chat_seconds") : 0;
+  const used = Math.min(e.state === "plan" ? t.planUsed : e.state === "trial" ? t.trialUsed : 0, tot);
+  const rem = Math.max(tot - used, 0);
+  return { state: e.state, plan_id: e.plan?.id ?? null, period_end: e.plan ? new Date(Date.now() + 29 * 86400000).toISOString() : null,
+    included_total: tot, included_used: used, included_remaining: rem, extra_remaining: t.extra, total_remaining: rem + t.extra };
+}
+function timeTick(user, event) {
+  const b = bill(user);
+  const t = timeOf(b);
+  t.ticks++;
+  const now = Date.now();
+  let eff = now;
+  if (t.busy !== null) {
+    if (t.busy < now - 120000) { t.busy = null; t.last = now; }
+    else eff = event === "message" ? Math.min(now, t.busy + 15000) : Math.min(now, t.busy);
+  }
+  const win = event === "heartbeat" ? 20 : 60;
+  const gap = t.last === null ? 0 : (eff - t.last) / 1000;
+  const add = gap > 0 && gap <= win ? Math.floor(gap) : 0;
+  const st = timeStatus(user);
+  t.last = Math.max(t.last ?? eff, eff);
+  if (st.total_remaining <= 0) return { outcome: "exhausted", counted: 0, included_remaining: 0, extra_remaining: 0 };
+  const fromIncl = Math.min(add, st.included_remaining);
+  const fromExtra = Math.min(add - fromIncl, st.extra_remaining);
+  if (st.state === "plan") t.planUsed += fromIncl; else t.trialUsed += fromIncl;
+  t.extra -= fromExtra;
+  return { outcome: add > 0 ? "counted" : "idle", counted: fromIncl + fromExtra, included_remaining: st.included_remaining - fromIncl, extra_remaining: st.extra_remaining - fromExtra };
+}
+const EVENTS = []; // usage_events
+function partnersSelected(user) {
+  const mine = T.characters.filter((c) => c.user_id === user);
+  const lim = entitlement(user).allowance;
+  // Semilla de pruebas anteriores: parejas sembradas con active=false equivalen a una selección de las demás.
+  const sel = (S.selection ??= {})[user] ?? (mine.some((c) => c.active === false) ? mine.filter((c) => c.active !== false).map((c) => c.id) : []);
+  const valid = sel.filter((id) => mine.some((c) => c.id === id));
+  return valid.length === 0 || valid.length > lim ? [] : valid;
+}
+function partnerInteractive(user, id) {
+  const mine = T.characters.filter((c) => c.user_id === user);
+  if (!mine.some((c) => c.id === id)) return "not_found";
+  if (mine.length <= entitlement(user).allowance) return "active";
+  const sel = partnersSelected(user);
+  return sel.length === 0 ? "selection_required" : sel.includes(id) ? "active" : "not_selected";
+}
+
 const TRIAL_CHAT = () => CATALOG.app_settings.find((x) => x.key === "trial.chat_messages").value;
 const ownerOf = (row) => row.user_id ?? T.conversations.find((c) => c.id === row.conversation_id)?.user_id;
 function filterRows(rows, url) {
@@ -98,15 +160,41 @@ async function extended(req, res, url, p, raw, body, u, admin) {
   }
   if (p === "/__credits") { bill(url.searchParams.get("user")).balance += Number(url.searchParams.get("n")); return json(res, 200, bill(url.searchParams.get("user"))); }
   // Bloque C: notas de voz incluidas (Premium) restantes y límite de mensajes de la prueba.
-  if (p === "/__voice") { const b = bill(url.searchParams.get("user")); if (url.searchParams.has("plan")) b.audioPlan = Number(url.searchParams.get("plan")); if (url.searchParams.has("auto")) b.voiceAuto = url.searchParams.get("auto") === "1"; return json(res, 200, { ...b, holds: [...b.holds.values()] }); }
+  if (p === "/__voice") { const b = bill(url.searchParams.get("user")); if (url.searchParams.has("plan")) { b.audioPlan = Number(url.searchParams.get("plan")); b.audioPlanSet = true; } if (url.searchParams.has("auto")) b.voiceAuto = url.searchParams.get("auto") === "1"; return json(res, 200, { ...b, holds: [...b.holds.values()] }); }
   // Reserva de voz huérfana (petición anterior cortada antes de guardar): la clave queda «en curso» hasta caducar.
   if (p === "/__hold") { const b = bill(url.searchParams.get("user")); const h = { id: crypto.randomUUID(), key: url.searchParams.get("key"), kind: "audio", source: "credits", credits: 1, status: "reserved" }; b.holds.set(h.key, h); return json(res, 200, h); }
   // Fase 2 UX: plan activo del usuario (none | basic | premium), mensajes de prueba usados y catálogo caído.
-  if (p === "/__usage") { const b = bill(url.searchParams.get("user")); b.used ??= {}; for (const k of ["photo", "video"]) if (url.searchParams.has(k)) b.used[k] = Number(url.searchParams.get(k)); return json(res, 200, b.used); }
-  if (p === "/__plan") { const b = bill(url.searchParams.get("user")); const id = url.searchParams.get("id"); b.plan = id === "none" ? null : id; return json(res, 200, { plan: b.plan }); }
+  if (p === "/__usage") { const b = bill(url.searchParams.get("user")); b.used ??= {}; for (const k of ["photo", "audio", "video"]) if (url.searchParams.has(k)) b.used[k] = Number(url.searchParams.get(k)); return json(res, 200, b.used); }
+  if (p === "/__plan") {
+    // id=none: sin suscripción; closed=1: prueba ya usada (credits_only). Con plan, la prueba queda cerrada (como 0025).
+    const b = bill(url.searchParams.get("user")); const id = url.searchParams.get("id");
+    b.plan = id === "none" ? null : id;
+    if (b.plan || url.searchParams.get("closed") === "1") b.trialClosed = true;
+    if (url.searchParams.get("closed") === "0") b.trialClosed = false;
+    return json(res, 200, { plan: b.plan, state: entitlement(url.searchParams.get("user")).state });
+  }
+  // Tiempo de conversación: fija los segundos usados / adicionales y desplaza el último evento hacia atrás (simula que pasó el tiempo).
+  if (p === "/__time") {
+    const user = url.searchParams.get("user"); const t = timeOf(bill(user));
+    for (const [q, k] of [["trial", "trialUsed"], ["plan", "planUsed"], ["extra", "extra"]]) if (url.searchParams.has(q)) t[k] = Number(url.searchParams.get(q));
+    if (url.searchParams.has("ago")) { const ms = Number(url.searchParams.get("ago")) * 1000; if (t.last !== null) t.last -= ms; if (t.busy !== null) t.busy -= ms; }
+    if (url.searchParams.has("last")) t.last = url.searchParams.get("last") === "null" ? null : Date.now() - Number(url.searchParams.get("last")) * 1000;
+    return json(res, 200, { ...t, status: timeStatus(user) });
+  }
+  // Renovación mensual: contadores del periodo a cero (las horas compradas se conservan).
+  if (p === "/__renew") { const b = bill(url.searchParams.get("user")); b.used = {}; timeOf(b).planUsed = 0; b.periodStart = new Date().toISOString(); return json(res, 200, timeStatus(url.searchParams.get("user"))); }
+  if (p === "/__rate") { (S.rate ??= {})[`${url.searchParams.get("user")}:${url.searchParams.get("op")}`] = Number(url.searchParams.get("limit")); return json(res, 200, S.rate); }
+  if (p === "/__costblock") { bill(url.searchParams.get("user")).costBlocked = url.searchParams.get("on") === "1"; return json(res, 200, {}); }
+  if (p === "/__events") return json(res, 200, EVENTS.filter((e) => !url.searchParams.get("user") || e.user === url.searchParams.get("user")));
+  if (p === "/__quota-rpc") return json(res, 200, S.quotaRpc ?? []);
   if (p === "/__trial") { const b = bill(url.searchParams.get("user")); if (url.searchParams.has("chat")) b.chatCount = Number(url.searchParams.get("chat")); if (url.searchParams.has("visible")) b.visible = Number(url.searchParams.get("visible")); return json(res, 200, { chat: b.chatCount, limit: TRIAL_CHAT() }); }
   if (p === "/__chatlimit") { const b = bill(url.searchParams.get("user")); b.chatLimit = url.searchParams.get("on") === "1"; return json(res, 200, { chatLimit: b.chatLimit }); }
-  if (p === "/__billing") { const b = bill(url.searchParams.get("user")); return json(res, 200, { ...b, holds: [...b.holds.values()] }); }
+  if (p === "/__billing") {
+    const user = url.searchParams.get("user"); const b = bill(user);
+    // 0025: un turno «cuenta» si se entregó (usage_events ok); «se devuelve» si falló o se bloqueó (no consume tiempo).
+    const turns = EVENTS.filter((e) => e.user === user && e.op === "chat_turn");
+    return json(res, 200, { ...b, holds: [...b.holds.values()], turnsOk: turns.filter((e) => e.outcome === "ok").length, turnsNotOk: turns.filter((e) => e.outcome === "failed" || e.outcome === "blocked").length });
+  }
   if (p === "/__object") { const o = OBJ.get(url.searchParams.get("key")); return o ? json(res, 200, { sha: crypto.createHash("sha256").update(o.bytes).digest("hex"), size: o.bytes.length }) : json(res, 404, {}); }
   if (p === "/__objects") return json(res, 200, [...OBJ.keys()]);
   if (p === "/__uploads") return json(res, 200, S.uploads);
@@ -202,13 +290,73 @@ async function extended(req, res, url, p, raw, body, u, admin) {
     if (c && c.memory_lease === body.p_lease) { c.memory_lease = null; c.memory_lease_until = null; return json(res, 200, true); }
     return json(res, 200, false);
   }
+  // 0025: tiempo de conversación, horas adicionales, registro de consumo, situación de la cuenta y selección de parejas.
+  const qrpc = p.match(/^\/rest\/v1\/rpc\/(chat_time_status|chat_time_tick|chat_ai_begin|chat_ai_end|chat_ai_abort|chat_buy_hour|usage_begin|usage_finish|account_entitlement|partners_selected|partner_interactive|partners_select)$/);
+  if (qrpc) {
+    if (!admin) return json(res, 401, { message: "permission denied" });
+    const fn = qrpc[1];
+    const user = body.p_user;
+    const b = bill(user);
+    const t = timeOf(b);
+    (S.quotaRpc ??= []).push(fn);
+    if (FAIL.has(`rpc:${fn}`)) return json(res, 500, { code: "XX000", message: "db down" });
+    if (fn === "chat_time_status") return json(res, 200, [timeStatus(user)]);
+    if (fn === "chat_time_tick") return json(res, 200, [timeTick(user, body.p_event)]);
+    if (fn === "chat_ai_begin") { t.busy ??= Date.now(); return json(res, 200, null); }
+    if (fn === "chat_ai_end") { if (t.busy !== null) { if (Date.now() > t.busy + 15000) t.last = Math.max(t.last ?? Date.now(), Date.now()); t.busy = null; } return json(res, 200, null); }
+    if (fn === "chat_ai_abort") { if (t.busy !== null) { t.busy = null; t.last = Math.max(t.last ?? Date.now(), Date.now()); } return json(res, 200, null); }
+    if (fn === "chat_buy_hour") {
+      if (EVENTS.some((e) => e.user === user && e.key === body.p_idempotency_key)) return json(res, 200, [{ outcome: "completed", credits: 0, extra_remaining: t.extra }]);
+      const price = CATALOG.content_prices.find((x) => x.kind === "chat_hour" && x.active)?.credits;
+      if (!price) return json(res, 200, [{ outcome: "unavailable", credits: 0, extra_remaining: 0 }]);
+      if (b.balance - b.reserved < price) return json(res, 200, [{ outcome: "insufficient_credits", credits: price, extra_remaining: 0 }]);
+      if (!body.p_confirm_credits) return json(res, 200, [{ outcome: "confirmation_required", credits: price, extra_remaining: 0 }]);
+      b.balance -= price; t.extra += 3600; b.hours = (b.hours ?? 0) + 1;
+      EVENTS.push({ user, op: "chat_hour", key: body.p_idempotency_key, outcome: "ok", source: "credits", units: 3600, credits: price, at: Date.now() });
+      return json(res, 200, [{ outcome: "purchased", credits: price, extra_remaining: t.extra }]);
+    }
+    if (fn === "usage_begin") {
+      if (EVENTS.some((e) => e.user === user && e.key === body.p_idempotency_key)) return json(res, 200, "duplicate");
+      const lim = S.rate?.[`${user}:${body.p_op}`];
+      if (lim !== undefined && EVENTS.filter((e) => e.user === user && e.op === body.p_op && e.at > Date.now() - 60000).length >= lim) return json(res, 200, "rate_limited");
+      if (b.costBlocked) return json(res, 200, "cost_blocked");
+      EVENTS.push({ user, op: body.p_op, key: body.p_idempotency_key, character: body.p_character ?? null, outcome: "started", at: Date.now() });
+      return json(res, 200, "ok");
+    }
+    if (fn === "usage_finish") {
+      const e = EVENTS.find((x) => x.user === user && x.key === body.p_idempotency_key);
+      if (!e) return json(res, 200, "not_found");
+      if (e.outcome !== "started") return json(res, 200, "already_final");
+      Object.assign(e, { outcome: body.p_outcome, source: body.p_source ?? e.source ?? null, units: body.p_units ?? null, credits: body.p_credits ?? null,
+        tokensIn: body.p_tokens_in ?? null, tokensOut: body.p_tokens_out ?? null, cost: body.p_cost_usd ?? null, hold: body.p_hold ?? null });
+      return json(res, 200, "updated");
+    }
+    if (fn === "account_entitlement") {
+      const e = entitlement(user);
+      return json(res, 200, [{ state: e.state, plan_id: e.plan?.id ?? null, period_start: e.plan ? (b.periodStart ??= new Date(Date.now() - 86400000).toISOString()) : null,
+        period_end: null, partner_allowance: e.allowance, partner_create_max: e.createMax }]);
+    }
+    if (fn === "partners_selected") return json(res, 200, partnersSelected(user));
+    if (fn === "partner_interactive") return json(res, 200, partnerInteractive(user, body.p_character));
+    // partners_select
+    const ids = [...new Set(body.p_ids ?? [])];
+    const mine = T.characters.filter((c) => c.user_id === user);
+    if (!ids.length) return json(res, 200, "empty");
+    if (ids.length > entitlement(user).allowance) return json(res, 200, "too_many");
+    if (!ids.every((id) => mine.some((c) => c.id === id))) return json(res, 200, "not_found");
+    (S.selection ??= {})[user] = ids;
+    for (const c of mine) if (ids.includes(c.id)) c.last_used_at = new Date().toISOString();
+    return json(res, 200, "ok");
+  }
   // Parejas (0019, emulación mínima: plan de prueba con 1 activa; la lógica real está probada en PostgreSQL: tests/db)
   const prpc = p.match(/^\/rest\/v1\/rpc\/(partners_state|partner_access|partner_can_create|partner_create|partner_update)$/);
   if (prpc) {
     if (!admin) return json(res, 401, { message: "permission denied" });
     const mine = T.characters.filter((c) => c.user_id === body.p_user);
-    const planLimit = S.partnerLimit?.[body.p_user] ?? 1;
-    const verdict = () => (mine.length >= 3 ? "account_limit" : mine.filter((c) => c.active !== false).length >= planLimit ? "plan_limit" : "allowed");
+    // Como 0025: sin plan se contrata uno (plan_limit); con plan, el máximo de la cuenta. Nada se bloquea solo.
+    const ent = entitlement(body.p_user);
+    const planLimit = ent.allowance;
+    const verdict = () => (ent.state === "credits_only" ? "plan_limit" : mine.length >= ent.createMax ? (ent.state === "plan" ? "account_limit" : "plan_limit") : "allowed");
     if (prpc[1] === "partner_can_create") return json(res, 200, verdict());
     // Identidad (0024): woman | man | nonbinary | null (código anterior / sin indicar).
     const badIdentity = body.p_identity != null && !["woman", "man", "nonbinary"].includes(body.p_identity);
@@ -229,10 +377,15 @@ async function extended(req, res, url, p, raw, body, u, admin) {
       S.partners.add(body.p_user);
       return json(res, 200, "created");
     }
-    if (prpc[1] === "partners_state") return json(res, 200, [{ plan_limit: planLimit, account_max: 3, held: mine.length, active_count: mine.filter((c) => c.active !== false).length }]);
+    if (prpc[1] === "partners_state") {
+      const sel = mine.length <= planLimit ? null : partnersSelected(body.p_user);
+      return json(res, 200, [{ plan_limit: planLimit, account_max: ent.state === "credits_only" ? Math.max(mine.length, 1) : ent.createMax, held: mine.length, active_count: sel === null ? mine.length : sel.length }]);
+    }
+    // partner_access (código anterior a 0025): active | inactive | not_found
     const c = mine.find((x) => x.id === body.p_character);
-    if (c && body.p_touch) c.last_used_at = new Date().toISOString();
-    return json(res, 200, !c ? "not_found" : c.active === false ? "blocked" : "active");
+    const v = c ? partnerInteractive(body.p_user, c.id) : "not_found";
+    if (v === "active" && body.p_touch) c.last_used_at = new Date().toISOString();
+    return json(res, 200, v === "not_found" ? "not_found" : v === "active" ? "active" : "inactive");
   }
   // Procedencia (0021, emulación mínima; la lógica real y su concurrencia están probadas en PostgreSQL: tests/db)
   const vrpc = p.match(/^\/rest\/v1\/rpc\/(media_provenance_for_video|media_provenance_claim|media_provenance_settle)$/);
@@ -297,16 +450,20 @@ async function extended(req, res, url, p, raw, body, u, admin) {
     if (fn === "billing_reserve_voice") {
       b.voiceReserves++;
       if (FAIL.has("reserve_voice")) return json(res, 500, { code: "XX000", message: "db down" });
-      const kind = body.p_chars >= 600 ? "audio_long" : "audio";
+      const kind = "audio"; // 0025: un solo formato de nota de voz (hasta 20 s)
       const prev = b.holds.get(body.p_idempotency_key);
       if (prev) {
         const outcome = prev.kind !== kind ? "key_conflict" : prev.status === "reserved" ? "in_progress" : prev.status === "captured" ? "completed" : "released";
         return json(res, 200, [{ outcome, hold_id: prev.id, source: prev.source, credits: prev.credits, kind, auto_enabled: b.voiceAuto }]);
       }
-      const price = kind === "audio_long" ? 2 : 1;
+      const price = CATALOG.content_prices.find((x) => x.kind === "audio" && x.active).credits;
       const mk = (source, credits) => { const h = { id: crypto.randomUUID(), key: body.p_idempotency_key, kind, source, credits, status: "reserved", pending_message_id: body.p_message ?? null }; b.holds.set(h.key, h); return h; };
       let h;
+      // Cuota de notas de voz: la fijada en la prueba (/__voice?plan=) o la del plan contratado (Basic 10, Premium 30).
+      const pl = planOf(b);
+      b.used ??= {};
       if (b.audioPlan > 0) { b.audioPlan--; h = mk("plan", 0); }
+      else if (pl && b.audioPlanSet !== true && (b.used.audio ?? 0) < pl.monthly_audio) { b.used.audio = (b.used.audio ?? 0) + 1; h = mk("plan", 0); h.counter = "audio"; }
       else if (b.balance - b.reserved >= price) {
         if (!b.voiceAuto) return json(res, 200, [{ outcome: "confirmation_required", hold_id: null, source: "credits", credits: price, kind, auto_enabled: false }]);
         b.reserved += price; h = mk("credits", price);
@@ -341,7 +498,7 @@ async function extended(req, res, url, p, raw, body, u, admin) {
     if (fn === "billing_capture" && FAIL.has("capture")) { S.captureFailures = (S.captureFailures ?? 0) + 1; return json(res, 500, { code: "XX000", message: "db down" }); }
     if (fn === "billing_capture") { if (hold?.status === "reserved") { hold.status = "captured"; hold.message_id = body.p_message ?? null; if (hold.credits) { b.balance -= hold.credits; b.reserved -= hold.credits; } } return json(res, 200, hold?.status ?? "captured"); }
     if (fn === "billing_release") {
-      if (hold?.status === "reserved") { hold.status = "released"; if (hold.credits) b.reserved -= hold.credits; if (hold.source === "trial_visible") b.visible--; if (hold.source === "trial_blurred") b.blurred--; if (hold.source === "plan" && hold.kind?.startsWith("audio")) b.audioPlan++; if (hold.source === "plan" && hold.counter && b.used) b.used[hold.counter] -= hold.counter === "video" ? hold.credits / 5 || 1 : 1; }
+      if (hold?.status === "reserved") { hold.status = "released"; if (hold.credits) b.reserved -= hold.credits; if (hold.source === "trial_visible") b.visible--; if (hold.source === "trial_blurred") b.blurred--; if (hold.source === "plan" && hold.kind === "audio" && hold.counter !== "audio") b.audioPlan++; if (hold.source === "plan" && hold.counter && b.used) b.used[hold.counter] -= 1; }
       return json(res, 200, hold?.status ?? "released");
     }
     if (fn === "billing_unlock") {

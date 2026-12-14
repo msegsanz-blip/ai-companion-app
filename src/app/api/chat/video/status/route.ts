@@ -3,6 +3,8 @@ import { completeVideo, readAll, retrieveVideo, type VideoStatus } from "@/lib/v
 import { VeniceError } from "@/lib/venice/config";
 import { badRequest, readJob, readJson, type VideoJob } from "@/lib/server/http";
 import { extendHold, release, settleVideo, undeliveredVideoMessage } from "@/lib/server/billing";
+import { sourceOf, usageFinish } from "@/lib/server/quotas";
+import { videoCost } from "@/lib/server/costs";
 import {
   conversationForMessage,
   discardMedia,
@@ -39,6 +41,7 @@ async function currentResponse(session: Session, conversationId: string, message
  */
 async function failVideo(session: Session, conversationId: string, job: VideoJob, error: string, status = 200) {
   if (job.holdId) await release(session, job.holdId, "failed");
+  await usageFinish(session, `video-${job.messageId}`, { outcome: "failed", source: "none", holdId: job.holdId ?? null });
   const message = await updateVideoMessage(session, job.messageId, { status: "failed", content: error });
   if (!message) return currentResponse(session, conversationId, job.messageId);
   return NextResponse.json({ status: "failed", error, message }, { status });
@@ -141,6 +144,7 @@ export async function POST(request: Request) {
         log({ outcome: "not_delivered", reason: settled, holdId: job.holdId });
         await result.stream.cancel().catch(() => undefined);
         const error = undeliveredVideoMessage(settled);
+        await usageFinish(session, `video-${job.messageId}`, { outcome: "failed", source: "none", holdId: job.holdId });
         const message = await updateVideoMessage(session, job.messageId, { status: "failed", content: error });
         if (!message) return currentResponse(session, conv!.id, job.messageId);
         await completeVideo(job);
@@ -161,6 +165,9 @@ export async function POST(request: Request) {
       return currentResponse(session, conv!.id, job.messageId);
     }
     await completeVideo(job);
+    // Registro de consumo (0025): entregado una sola vez (usage_finish es idempotente). Origen y créditos de la reserva.
+    const held = job.holdId ? (await session.db.from("generation_holds").select("source,credits").eq("id", job.holdId).eq("user_id", session.userId).maybeSingle()).data : null;
+    await usageFinish(session, `video-${job.messageId}`, { outcome: "ok", source: sourceOf(held?.source as string | undefined), credits: (held?.credits as number | undefined) ?? 0, costUsd: videoCost(job.model), holdId: job.holdId ?? null });
     return NextResponse.json({ status: "completed", message });
   } catch (e) {
     return transientResponse(e, job);

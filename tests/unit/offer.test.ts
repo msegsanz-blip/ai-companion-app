@@ -5,22 +5,22 @@ import {
   POPULAR_LABEL,
   POPULAR_PLAN_ID,
   creditPricesLine,
+  durationText,
   euros,
   partnersByPlanText,
   planFeatures,
   plansFaqText,
   trialFeatures,
   trialRulesFromSettings,
-  trialView,
   type Offer,
 } from "../../src/lib/kascai/offer.ts";
 import { supportEmail } from "../../src/lib/kascai/support.ts";
 
-// Mismos valores que las migraciones 0008/0019 (los datos reales salen de la base de datos).
+// Mismos valores que las migraciones 0008/0019/0025 (los datos reales salen de la base de datos).
 const OFFER: Offer = {
   plans: [
-    { id: "basic", name: "Basic", price_cents: 999, currency: "EUR", monthly_photos: 30, monthly_audio: 0, monthly_videos: 0, max_partners: 2, chat_daily_fair_use: null },
-    { id: "premium", name: "Premium", price_cents: 1999, currency: "EUR", monthly_photos: 60, monthly_audio: 30, monthly_videos: 5, max_partners: 3, chat_daily_fair_use: null },
+    { id: "basic", name: "Basic", price_cents: 999, currency: "EUR", monthly_photos: 30, monthly_audio: 10, monthly_videos: 1, max_partners: 2, monthly_chat_seconds: 72000 },
+    { id: "premium", name: "Premium", price_cents: 1999, currency: "EUR", monthly_photos: 60, monthly_audio: 30, monthly_videos: 5, max_partners: 3, monthly_chat_seconds: 180000 },
   ],
   packs: [
     { id: "pack_10", price_cents: 1000, currency: "EUR", credits: 50 },
@@ -29,18 +29,18 @@ const OFFER: Offer = {
   prices: [
     { kind: "photo", credits: 1 },
     { kind: "audio", credits: 1 },
-    { kind: "audio_long", credits: 2 },
+    { kind: "chat_hour", credits: 2 },
     { kind: "video_5s", credits: 5 },
   ],
   trial: trialRulesFromSettings([
-    { key: "trial.chat_messages", value: 50 },
+    { key: "trial.chat_seconds", value: 1800 },
     { key: "trial.visible_photos", value: 1 },
     { key: "trial.blurred_photos", value: 3 },
     { key: "partners.trial_max", value: 1 },
   ]),
 };
 
-const nbsp = (s: string) => s.replace(/ /g, " ");
+const nbsp = (s: string) => s.replace(/\u00a0/g, " ");
 
 test("precios en euros con formato español", () => {
   assert.equal(nbsp(euros(999)), "9,99 €");
@@ -48,59 +48,56 @@ test("precios en euros con formato español", () => {
   assert.equal(nbsp(euros(0)), "0 €");
 });
 
-test("prestaciones de los planes salen de sus columnas, sin inventar", () => {
+test("prestaciones de los planes salen de sus columnas (0025: horas, notas, vídeos), sin inventar", () => {
   assert.deepEqual(planFeatures(OFFER.plans[0]), [
     "Hasta 2 parejas activas",
-    "Mensajes sin límite diario (uso razonable)",
+    "20 horas de conversación al mes",
     "30 fotos al mes",
-    "Sus notas de voz, con créditos",
-    "Vídeos, con créditos",
+    "10 notas de voz suyas al mes",
+    "1 vídeo de 5 s al mes",
   ]);
   assert.deepEqual(planFeatures(OFFER.plans[1]), [
     "Hasta 3 parejas activas",
-    "Mensajes sin límite diario (uso razonable)",
+    "50 horas de conversación al mes",
     "60 fotos al mes",
     "30 notas de voz suyas al mes",
     "5 vídeos de 5 s al mes",
   ]);
-  assert.ok(planFeatures({ ...OFFER.plans[0], chat_daily_fair_use: 200 }).includes("Hasta 200 mensajes al día"));
-  for (const f of [...planFeatures(OFFER.plans[0]), ...planFeatures(OFFER.plans[1])]) assert.doesNotMatch(f, /memoria/i, "la memoria no es exclusiva de pago");
+  for (const f of [...planFeatures(OFFER.plans[0]), ...planFeatures(OFFER.plans[1])]) {
+    assert.doesNotMatch(f, /memoria/i, "la memoria no es exclusiva de pago");
+    assert.doesNotMatch(f, /mensajes|sin límite/i, "el chat se mide en horas, no en mensajes");
+  }
 });
 
-test("prueba gratuita: reglas de app_settings", () => {
-  assert.deepEqual(OFFER.trial, { chatMessages: 50, freePhotos: 1, previewPhotos: 3, partners: 1 });
-  assert.deepEqual(trialFeatures(OFFER.trial), ["1 pareja", "50 mensajes de prueba", "Tu primera foto, gratis", "Más fotos, notas de voz y vídeos, con créditos"]);
-  assert.equal(trialRulesFromSettings([]).chatMessages, null, "sin ajuste: sin cifra inventada");
+test("duraciones legibles", () => {
+  assert.equal(durationText(72000), "20 horas");
+  assert.equal(durationText(1800), "30 minutos");
+  assert.equal(durationText(5400), "1 hora y 30 minutos");
+});
+
+test("prueba gratuita: reglas de app_settings (30 min)", () => {
+  assert.deepEqual(OFFER.trial, { chatSeconds: 1800, freePhotos: 1, previewPhotos: 3, partners: 1 });
+  assert.deepEqual(trialFeatures(OFFER.trial), ["1 pareja", "30 minutos de conversación", "Tu primera foto, gratis", "Más tiempo, fotos, notas de voz y vídeos, con créditos"]);
+  assert.equal(trialRulesFromSettings([]).chatSeconds, null, "sin ajuste: sin cifra inventada");
   assert.match(COMMON_FEATURES, /memoria/);
 });
 
-test("tarifas de créditos y textos de la FAQ", () => {
-  assert.equal(creditPricesLine(OFFER.prices), "Foto: 1 crédito · Nota de voz: 1 crédito (2 si es larga) · Vídeo de 5 s: 5 créditos");
+test("tarifas de créditos (sin audio largo) y textos de la FAQ", () => {
+  const line = creditPricesLine(OFFER.prices);
+  assert.equal(line, "1 hora más de conversación: 2 créditos · Foto: 1 crédito · Nota de voz (hasta 20 s): 1 crédito · Vídeo de 5 s: 5 créditos");
+  assert.doesNotMatch(line, /larga/);
   assert.equal(partnersByPlanText(OFFER), "1 pareja con la prueba gratuita, hasta 2 con Basic y hasta 3 con Premium");
   const faq = nbsp(plansFaqText(OFFER));
-  assert.match(faq, /50 mensajes/);
-  assert.match(faq, /Basic \(9,99 € al mes\) y Premium \(19,99 € al mes\)/);
-  assert.match(faq, /desde 10 €/);
-  assert.doesNotMatch(faq, /no están disponibles|muy pronto/i);
+  assert.match(faq, /30 minutos de conversación/);
+  assert.match(faq, /Basic \(9,99 € al mes, 20 horas de conversación\) o Premium \(19,99 € al mes, 50 horas de conversación\)/);
+  assert.match(faq, /desde 10 €; con 2 créditos añades 1 hora más de conversación, que no caduca/);
+  assert.match(faq, /las pausas no/);
+  assert.doesNotMatch(faq, /mensajes|no están disponibles|muy pronto/i);
 });
 
 test("etiqueta del plan destacado", () => {
   assert.equal(POPULAR_PLAN_ID, "basic");
   assert.equal(POPULAR_LABEL, "Popular");
-});
-
-test("contador de prueba: visible desde el 80 % y agotado al llegar al límite", () => {
-  assert.equal(trialView(null), null);
-  assert.equal(trialView({ used: 0, limit: 0 }), null);
-  assert.equal(trialView({ used: 39, limit: 50 })!.showInChat, false);
-  const v = trialView({ used: 40, limit: 50 })!;
-  assert.equal(v.showInChat, true);
-  assert.equal(v.remaining, 10);
-  assert.equal(v.text, "Te quedan 10 mensajes de prueba");
-  assert.equal(trialView({ used: 49, limit: 50 })!.text, "Te queda 1 mensaje de prueba");
-  const end = trialView({ used: 55, limit: 50 })!;
-  assert.equal(end.exhausted, true);
-  assert.equal(end.remaining, 0);
 });
 
 test("correo de soporte: solo si está configurado y es válido", () => {
