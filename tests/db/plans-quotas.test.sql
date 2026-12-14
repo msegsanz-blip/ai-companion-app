@@ -1,6 +1,6 @@
 -- 0025 · Sistema comercial definitivo: cuotas por plan y periodo (compartidas entre parejas), prueba única por tiempo,
 -- medidor de conversación (pausas, esperas de la IA, varios dispositivos), horas adicionales con créditos (bolsa sin
--- caducidad), credits_only, retirada recuperable de parejas en bajadas, purga segura, registro de consumo con límites
+-- caducidad), credits_only, eliminación de parejas en bajadas (retención técnica interna), purga segura, registro de consumo con límites
 -- de frecuencia y freno de coste, y permisos (RLS).
 \set ON_ERROR_STOP 1
 \set QUIET 1
@@ -209,7 +209,7 @@ select pg_temp.ok(public.partner_interactive(:X, pg_temp.pid(:X, 'Uno')) = 'acti
   'al contratar un plan compatible se recuperan las dos');
 select pg_temp.sub(:X, 'basic', 'canceled');
 
-/* --------------------------------------------- Bajada de plan: selección, retirada recuperable y purga */
+/* --------------------------------------------- Bajada de plan: selección, eliminación con retención técnica y purga */
 select pg_temp.ok((select outcome from public.partner_retention_request(:P, 'basic', array[pg_temp.pid(:P, 'Ana')])) = 'wrong_count', 'hay que elegir exactamente las que permite el plan nuevo');
 select pg_temp.ok((select outcome from public.partner_retention_request(:P, 'premium', array[pg_temp.pid(:P, 'Ana')])) = 'not_needed', 'sin parejas de más no hace falta elegir');
 select pg_temp.ok((select outcome from public.partner_retention_request(:P, 'basic', array[pg_temp.pid(:P, 'Ana'), pg_temp.pid(:B, 'x')])) = 'not_found', 'no se pueden conservar parejas ajenas o inexistentes');
@@ -225,7 +225,7 @@ select pg_temp.sub(:P, 'basic');
 create temp table ap as select * from public.partner_retention_apply(:P, (select request_id from rq));
 select pg_temp.ok((select outcome || '/' || retired from ap) = 'applied/1', 'bajada efectiva: se retira solo la no elegida');
 select pg_temp.ok((select deleted_at is not null from public.characters where id = pg_temp.pid(:P, 'Cris')) and exists (select 1 from public.conversations where character_id = pg_temp.pid(:P, 'Cris')),
-  'la pareja retirada conserva sus datos (recuperable durante 7 días)');
+  'retención técnica: la fila oculta conserva sus datos hasta la purga (solo protección operativa)');
 select pg_temp.ok((select outcome || '/' || retired from public.partner_retention_apply(:P, (select request_id from rq))) = 'already_applied/1', 'webhook duplicado: idempotente');
 select pg_temp.ok(public.partner_interactive(:P, pg_temp.pid(:P, 'Ana')) = 'active' and public.partner_interactive(:P, pg_temp.pid(:P, 'Cris')) = 'not_found'
   and (select held from public.partners_state(:P)) = 2, 'las conservadas quedan activas; la retirada no cuenta ni se puede usar');
@@ -234,7 +234,9 @@ select pg_temp.ok((select count(*) from public.partner_purge_due(100) where char
   'antes de 7 días no se purga');
 select pg_temp.ok(public.partner_restore(:P, pg_temp.pid(:P, 'Cris')) = 'restored', 'restaurar');
 select pg_temp.ok((select held from public.partners_state(:P)) = 3
-  and public.partner_interactive(:P, pg_temp.pid(:P, 'Cris')) = 'selection_required', 'recuperación por error dentro del plazo: vuelve con todo (el usuario elige de nuevo)');
+  and public.partner_interactive(:P, pg_temp.pid(:P, 'Cris')) = 'not_selected'
+  and public.partner_interactive(:P, pg_temp.pid(:P, 'Ana')) = 'active' and public.partner_interactive(:P, pg_temp.pid(:P, 'Bea')) = 'active',
+  'restauración operativa interna (solo servicio): vuelve con todo; las elegidas siguen activas (sin bloqueo)');
 update public.characters set deleted_at = now() - interval '8 days', deleted_by_request = (select request_id from rq) where id = pg_temp.pid(:P, 'Cris');
 insert into storage.objects (bucket_id, name) values ('media', 'f0f0f0f0-0000-4f0f-8f0f-000000000003/' || pg_temp.pid(:P, 'Cris') || '/f.webp');
 select pg_temp.ok((select count(*) from public.partner_purge_due(100) where character_id = pg_temp.pid(:P, 'Cris')) = 1, 'pasados 7 días aparece para purgar');
@@ -291,6 +293,12 @@ exception when insufficient_privilege then raise warning 'PASS: el navegador no 
 do $$ begin
   perform public.partner_retention_apply('f0f0f0f0-0000-4f0f-8f0f-000000000002', gen_random_uuid()); raise exception 'FAIL: el navegador aplicó una retirada';
 exception when insufficient_privilege then raise warning 'PASS: el navegador no puede retirar ni purgar parejas'; end $$;
+do $$ begin
+  perform public.partner_restore('f0f0f0f0-0000-4f0f-8f0f-000000000002', gen_random_uuid()); raise exception 'FAIL: el navegador restauró una pareja';
+exception when insufficient_privilege then raise warning 'PASS: la restauración es solo operativa (el navegador no puede ejecutarla)'; end $$;
+do $$ begin
+  perform public.partner_purge('f0f0f0f0-0000-4f0f-8f0f-000000000002', gen_random_uuid()); raise exception 'FAIL: el navegador ejecutó la purga';
+exception when insufficient_privilege then raise warning 'PASS: la purga es solo interna (el navegador no puede ejecutarla)'; end $$;
 reset role;
 -- Una pareja retirada deja de verse desde el navegador con su conversación y multimedia.
 select pg_temp.sub(:X, 'premium');

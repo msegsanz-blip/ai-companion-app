@@ -94,6 +94,8 @@ export type PartnersResponse = {
   activeCount?: number;
   /** Hay más parejas que las permitidas y el usuario aún no ha elegido con cuáles seguir. */
   selectionRequired?: boolean;
+  /** Bajada programada: al ser efectiva se eliminan definitivamente las parejas no incluidas en keepIds (F4). */
+  scheduledRetention?: { targetPlan: string; keepIds: string[] } | null;
 };
 export type CompanionResponse = {
   mode: StorageMode;

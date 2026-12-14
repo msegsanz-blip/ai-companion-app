@@ -109,8 +109,10 @@ function timeTick(user, event) {
   return { outcome: add > 0 ? "counted" : "idle", counted: fromIncl + fromExtra, included_remaining: st.included_remaining - fromIncl, extra_remaining: st.extra_remaining - fromExtra };
 }
 const EVENTS = []; // usage_events
+/** Parejas no retiradas (0025: deleted_at marca una pareja retirada en una bajada, recuperable durante 7 días). */
+const liveOf = (user) => T.characters.filter((c) => c.user_id === user && !c.deleted_at);
 function partnersSelected(user) {
-  const mine = T.characters.filter((c) => c.user_id === user);
+  const mine = liveOf(user);
   const lim = entitlement(user).allowance;
   // Semilla de pruebas anteriores: parejas sembradas con active=false equivalen a una selección de las demás.
   const sel = (S.selection ??= {})[user] ?? (mine.some((c) => c.active === false) ? mine.filter((c) => c.active !== false).map((c) => c.id) : []);
@@ -118,7 +120,7 @@ function partnersSelected(user) {
   return valid.length === 0 || valid.length > lim ? [] : valid;
 }
 function partnerInteractive(user, id) {
-  const mine = T.characters.filter((c) => c.user_id === user);
+  const mine = liveOf(user);
   if (!mine.some((c) => c.id === id)) return "not_found";
   if (mine.length <= entitlement(user).allowance) return "active";
   const sel = partnersSelected(user);
@@ -132,6 +134,8 @@ function filterRows(rows, url) {
   for (const [k, v] of url.searchParams) {
     if (["select", "order", "limit", "offset", "on_conflict", "columns"].includes(k)) continue;
     if (v.startsWith("eq.")) out = out.filter((r) => String(r[k]) === v.slice(3));
+    else if (v === "is.null") out = out.filter((r) => r[k] == null);
+    else if (v === "not.is.null") out = out.filter((r) => r[k] != null);
     else if (v.startsWith("in.(")) { const set = v.slice(4, -1).split(",").map((x) => x.replace(/"/g, "")); out = out.filter((r) => set.includes(String(r[k]))); }
     // Comparaciones (fechas ISO y números) como PostgREST: gt. gte. lt. lte. neq.
     else { const m = v.match(/^(gt|gte|lt|lte|neq)\.(.*)$/); if (m) { const cmp = (a) => (typeof a === "number" ? a - Number(m[2]) : String(a ?? "").localeCompare(m[2])); out = out.filter((r) => ({ gt: cmp(r[k]) > 0, gte: cmp(r[k]) >= 0, lt: cmp(r[k]) < 0, lte: cmp(r[k]) <= 0, neq: String(r[k]) !== m[2] })[m[1]]); } }
@@ -144,7 +148,8 @@ function filterRows(rows, url) {
 const wantsObject = (req) => (req.headers.accept ?? "").includes("vnd.pgrst.object");
 async function extended(req, res, url, p, raw, body, u, admin) {
   const uid = u?.id;
-  const visible = (rows) => (admin ? rows : rows.filter((r) => ownerOf(r) === uid));
+  const retiredIds = new Set(T.characters.filter((c) => c.deleted_at).map((c) => c.id));
+  const visible = (rows) => (admin ? rows : rows.filter((r) => ownerOf(r) === uid && !retiredIds.has(r.character_id ?? (r.user_id && r.name ? r.id : null))));
   // Controles de la prueba
   // Límite de parejas activas del plan para un usuario (por defecto 1); el máximo por cuenta es 3 (como 0019).
   if (p === "/__partnerlimit") { (S.partnerLimit ??= {})[url.searchParams.get("user")] = Number(url.searchParams.get("limit")); return json(res, 200, S.partnerLimit); }
@@ -340,7 +345,7 @@ async function extended(req, res, url, p, raw, body, u, admin) {
     if (fn === "partner_interactive") return json(res, 200, partnerInteractive(user, body.p_character));
     // partners_select
     const ids = [...new Set(body.p_ids ?? [])];
-    const mine = T.characters.filter((c) => c.user_id === user);
+    const mine = liveOf(user);
     if (!ids.length) return json(res, 200, "empty");
     if (ids.length > entitlement(user).allowance) return json(res, 200, "too_many");
     if (!ids.every((id) => mine.some((c) => c.id === id))) return json(res, 200, "not_found");
@@ -352,7 +357,7 @@ async function extended(req, res, url, p, raw, body, u, admin) {
   const prpc = p.match(/^\/rest\/v1\/rpc\/(partners_state|partner_access|partner_can_create|partner_create|partner_update)$/);
   if (prpc) {
     if (!admin) return json(res, 401, { message: "permission denied" });
-    const mine = T.characters.filter((c) => c.user_id === body.p_user);
+    const mine = liveOf(body.p_user);
     // Como 0025: sin plan se contrata uno (plan_limit); con plan, el máximo de la cuenta. Nada se bloquea solo.
     const ent = entitlement(body.p_user);
     const planLimit = ent.allowance;
@@ -409,6 +414,101 @@ async function extended(req, res, url, p, raw, body, u, admin) {
     }
     if (r.validation === "pending") { if (body.p_outcome !== "release") r.validation = body.p_outcome; r.checking_until = null; }
     return json(res, 200, r.validation);
+  }
+  /* ---- F4: pagos sincronizados con Stripe (simulado) y retirada recuperable de parejas (emulación; la lógica real y
+   * su concurrencia están probadas en PostgreSQL: tests/db/plans-quotas.test.sql). */
+  if (p === "/__customer") { (S.customers ??= []).push({ user_id: url.searchParams.get("user"), customer_ref: url.searchParams.get("ref"), provider: "stripe", livemode: false }); return json(res, 200, S.customers); }
+  if (p === "/__retention") return json(res, 200, { requests: S.retention ?? [], webhook: S.webhook ?? [], characters: T.characters.filter((c) => !url.searchParams.get("user") || c.user_id === url.searchParams.get("user")).map(({ id, name, deleted_at }) => ({ id, name, deleted_at: deleted_at ?? null })) });
+  if (p === "/rest/v1/payment_customers" && req.method === "GET") {
+    const rows = filterRows((S.customers ?? []).filter((r) => admin || r.user_id === uid), url);
+    if (wantsObject(req)) return rows.length === 1 ? json(res, 200, rows[0]) : json(res, 406, { code: "PGRST116", message: "no rows" });
+    return json(res, 200, rows);
+  }
+  if (p === "/rest/v1/partner_retention_requests" && req.method === "GET") {
+    if (!admin) return json(res, 200, []);
+    return json(res, 200, filterRows(S.retention ?? [], url));
+  }
+  const frpc = p.match(/^\/rest\/v1\/rpc\/(billing_sync_subscription|billing_record_subscription_payment|billing_claim_event|billing_finish_event|partner_retention_request|partner_retention_confirm|partner_retention_cancel|partner_retention_apply|partner_restore|partner_purge_due|partner_purge|partner_delete)$/);
+  if (frpc) {
+    if (!admin) return json(res, 401, { message: "permission denied" });
+    const fn = frpc[1];
+    const R = (S.retention ??= []);
+    if (FAIL.has(`rpc:${fn}`)) return json(res, 500, { code: "XX000", message: "db down" });
+    if (fn === "billing_claim_event") {
+      const W = (S.webhook ??= []);
+      const prev = W.find((w) => w.ref === body.p_ref);
+      if (prev) return json(res, 200, prev.status === "processing" ? "in_progress" : "duplicate");
+      W.push({ ref: body.p_ref, type: body.p_type, status: "processing" });
+      return json(res, 200, "claimed");
+    }
+    if (fn === "billing_finish_event") { const w = (S.webhook ?? []).find((x) => x.ref === body.p_ref); if (w) Object.assign(w, { status: body.p_status, detail: body.p_detail }); return json(res, 200, null); }
+    if (fn === "billing_record_subscription_payment") return json(res, 200, "recorded");
+    const b = bill(body.p_user);
+    if (fn === "billing_sync_subscription") {
+      // Como 0008/0025: activa o en impago conserva el plan (impago: periodo de gracia); cancelada o caducada, ninguno.
+      b.sub = { user_id: body.p_user, plan_id: body.p_plan, status: body.p_status, current_period_start: body.p_start, current_period_end: body.p_end,
+        cancel_at_period_end: body.p_cancel_at_period_end === true, provider: body.p_provider, provider_ref: body.p_ref };
+      b.plan = ["active", "past_due"].includes(body.p_status) ? body.p_plan : null;
+      b.trialClosed = true;
+      return json(res, 200, "synced");
+    }
+    const user = body.p_user;
+    const lim = (plan) => CATALOG.plans.find((x) => x.id === plan)?.max_partners ?? null;
+    if (fn === "partner_retention_request") {
+      const max = lim(body.p_target_plan);
+      if (max === null) return json(res, 200, [{ outcome: "invalid_plan", request_id: null }]);
+      if (liveOf(user).length <= max) return json(res, 200, [{ outcome: "not_needed", request_id: null }]);
+      const keep = [...new Set(body.p_keep ?? [])];
+      if (keep.length !== max) return json(res, 200, [{ outcome: "wrong_count", request_id: null }]);
+      if (!keep.every((id) => liveOf(user).some((c) => c.id === id))) return json(res, 200, [{ outcome: "not_found", request_id: null }]);
+      for (const r of R) if (r.user_id === user && ["pending", "confirmed"].includes(r.status)) r.status = "superseded";
+      const r = { id: crypto.randomUUID(), user_id: user, target_plan: body.p_target_plan, keep_ids: keep, status: "pending", provider_ref: null, reason: null };
+      R.push(r);
+      return json(res, 200, [{ outcome: "pending", request_id: r.id }]);
+    }
+    const r = R.find((x) => x.id === body.p_request && x.user_id === user);
+    if (fn === "partner_retention_confirm") { if (!r || r.status !== "pending") return json(res, 200, "not_found"); r.status = "confirmed"; r.provider_ref = body.p_provider_ref; return json(res, 200, "confirmed"); }
+    if (fn === "partner_retention_cancel") { if (!r || !["pending", "confirmed"].includes(r.status)) return json(res, 200, "not_found"); r.status = "canceled"; r.reason = body.p_reason; return json(res, 200, "canceled"); }
+    if (fn === "partner_retention_apply") {
+      if (!r) return json(res, 200, [{ outcome: "not_found", retired: 0 }]);
+      if (r.status === "applied") return json(res, 200, [{ outcome: "already_applied", retired: T.characters.filter((c) => c.deleted_by_request === r.id).length }]);
+      if (r.status !== "confirmed") return json(res, 200, [{ outcome: "not_confirmed", retired: 0 }]);
+      if (b.plan !== r.target_plan) return json(res, 200, [{ outcome: "not_effective", retired: 0 }]);
+      const now = new Date().toISOString();
+      let n = 0;
+      for (const c of liveOf(user)) if (!r.keep_ids.includes(c.id)) { c.deleted_at = now; c.deleted_by_request = r.id; n++; }
+      r.status = "applied";
+      (S.selection ??= {})[user] = [...r.keep_ids];
+      return json(res, 200, [{ outcome: "applied", retired: n }]);
+    }
+    if (fn === "partner_delete") {
+      // Eliminación voluntaria (definitiva): la app ya borró los archivos; aquí la pareja y todos sus datos.
+      const c = T.characters.find((x) => x.id === body.p_character && x.user_id === user && !x.deleted_at);
+      if (!c) return json(res, 200, "not_found");
+      const convs = T.conversations.filter((x) => x.character_id === c.id).map((x) => x.id);
+      T.messages = T.messages.filter((m) => !convs.includes(m.conversation_id));
+      T.media_items = T.media_items.filter((m) => m.character_id !== c.id);
+      T.conversations = T.conversations.filter((x) => x.character_id !== c.id);
+      T.characters = T.characters.filter((x) => x.id !== c.id);
+      return json(res, 200, "deleted");
+    }
+    if (fn === "partner_restore") {
+      const c = T.characters.find((x) => x.id === body.p_character && x.user_id === user && x.deleted_at);
+      if (!c) return json(res, 200, "not_found");
+      c.deleted_at = null; c.deleted_by_request = null;
+      return json(res, 200, "restored");
+    }
+    const due = (c) => c.deleted_at && Date.parse(c.deleted_at) <= Date.now() - 7 * 86400000;
+    if (fn === "partner_purge_due") return json(res, 200, T.characters.filter(due).slice(0, body.p_limit ?? 50).map((c) => ({ user_id: c.user_id, character_id: c.id, deleted_at: c.deleted_at })));
+    // partner_purge: solo retiradas con el plazo vencido y sin archivos; idempotente.
+    const c = T.characters.find((x) => x.id === body.p_character && x.user_id === user);
+    if (!c || !c.deleted_at) return json(res, 200, "not_found");
+    if (!due(c)) return json(res, 200, "not_due");
+    if ([...OBJ.keys()].some((k) => k.startsWith(`media/${user}/${c.id}/`) || k.startsWith(`locked/${user}/${c.id}/`))) return json(res, 200, "files_remaining");
+    T.characters = T.characters.filter((x) => x.id !== c.id);
+    T.conversations = T.conversations.filter((x) => x.character_id !== c.id);
+    (S.purged ??= []).push(c.id);
+    return json(res, 200, "purged");
   }
   // Funciones de negocio (emulación mínima; la lógica real está probada en PostgreSQL: tests/db)
   const rpc = p.match(/^\/rest\/v1\/rpc\/(billing_\w+)$/);
@@ -537,7 +637,7 @@ async function extended(req, res, url, p, raw, body, u, admin) {
     return json(res, 200, filterRows(admin ? rows : rows.filter((r) => r.user_id === uid), url));
   }
   if (p === "/rest/v1/subscriptions" && req.method === "GET") {
-    const rows = [...B.entries()].filter(([, b]) => b.plan).map(([user_id, b]) => ({ user_id, plan_id: b.plan, status: "active", current_period_start: new Date(Date.now() - 86400000).toISOString(), current_period_end: new Date(Date.now() + 29 * 86400000).toISOString(), cancel_at_period_end: false }));
+    const rows = [...B.entries()].filter(([, b]) => b.sub || b.plan).map(([user_id, b]) => b.sub ?? ({ user_id, plan_id: b.plan, status: "active", current_period_start: new Date(Date.now() - 86400000).toISOString(), current_period_end: new Date(Date.now() + 29 * 86400000).toISOString(), cancel_at_period_end: false }));
     return json(res, 200, filterRows(admin ? rows : rows.filter((r) => r.user_id === uid), url));
   }
   if (p === "/rest/v1/usage_counters" && req.method === "GET") {

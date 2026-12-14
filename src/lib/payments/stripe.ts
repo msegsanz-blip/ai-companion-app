@@ -2,6 +2,7 @@ import "server-only";
 import Stripe from "stripe";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { StoreError } from "@/lib/server/store";
+import { localStripeHost } from "@/lib/payments/stripe-local";
 
 /**
  * Stripe (solo servidor). En esta fase solo se admite el modo TEST: una clave LIVE (`sk_live_`/`rk_live_`) desactiva
@@ -28,6 +29,7 @@ export function stripe(): Stripe {
     httpClient: Stripe.createFetchHttpClient(),
     maxNetworkRetries: 2,
     appInfo: { name: "Kascai" },
+    ...(localStripeHost() ?? {}),
   });
   return client;
 }

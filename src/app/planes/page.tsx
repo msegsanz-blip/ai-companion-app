@@ -14,6 +14,9 @@ import { PAYMENT_RETURN_TEXT, type PaymentReturnState } from "@/lib/payments/ret
 import { COMMON_FEATURES, POPULAR_PLAN_ID, creditPricesLine, euros, planFeatures, trialFeatures, type OfferPack, type OfferPlan, type TrialRules } from "@/lib/kascai/offer";
 import { partnersLine, timeStatusFromJson, usageRows, type AccountState } from "@/lib/kascai/quotas";
 import { useConfirmSheet } from "@/components/kascai/sheet";
+import { VoiceCreditsToggle } from "@/components/kascai/voice-credits-toggle";
+import { DowngradeSheet } from "@/components/kascai/downgrade-sheet";
+import type { PartnersResponse } from "@/lib/client/api";
 
 type Plan = OfferPlan;
 type Pack = OfferPack;
@@ -32,6 +35,8 @@ type Summary = {
   time?: unknown;
   trialPhotos?: { used: number; total: number } | null;
   partners?: { state: AccountState; held: number; allowance: number; active: number; selectionRequired: boolean } | null;
+  /** Autorización voluntaria para notas de voz adicionales con créditos (desactivada por defecto). */
+  voiceAutoCredits?: boolean;
 };
 
 const date = (iso: string) => new Date(iso).toLocaleDateString("es-ES", { day: "numeric", month: "long", year: "numeric" });
@@ -52,7 +57,10 @@ export default function PlansPage() {
   /** Estado del pago al volver de Stripe (UX-022): lo decide el servidor, nunca los parámetros de la URL. */
   const [payment, setPayment] = useState<{ state: PaymentReturnState | "checking"; sessionId: string } | null>(null);
   const [loading, setLoading] = useState(false);
-  const { askCredits, dialog } = useConfirmSheet();
+  const { askCredits, confirm, dialog } = useConfirmSheet();
+  /** Bajada programada al final del periodo pagado (F4): la informa el servidor tras consultar Stripe. */
+  const [scheduled, setScheduled] = useState<{ plan: string; at: string } | null>(null);
+  const [downgrade, setDowngrade] = useState<{ target: Plan; partners: PartnersResponse["partners"] } | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -116,9 +124,10 @@ export default function PlansPage() {
         // cancelaciones hechos en el portal). Es idempotente y no depende de que el webhook haya llegado.
         const post = async (url: string, body?: object) => {
           const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined }).catch(() => null);
-          return ((await r?.json().catch(() => null)) ?? null) as { outcome?: string; detail?: string } | null;
+          return ((await r?.json().catch(() => null)) ?? null) as { outcome?: string; detail?: string; scheduled?: { plan: string; at: string } | null } | null;
         };
-        await post("/api/billing/sync");
+        const synced = await post("/api/billing/sync");
+        if (!cancelled) setScheduled(synced?.scheduled ?? null);
         if (result === "cancelado") {
           await load();
           setNotice(PAYMENT_RETURN_TEXT.cancelled);
@@ -150,6 +159,40 @@ export default function PlansPage() {
     if (res?.ok && typeof d.url === "string") return void window.location.assign(d.url);
     setError({ message: res ? messageFor(res.ok ? 500 : res.status, d.error) : statusMessage(0), code: supportCodeFrom(d) });
     setBusy(null);
+  }
+
+  /**
+   * Bajar de plan (F4): no es inmediata ni se hace en el portal. Se programa para el final del periodo pagado y, si
+   * sobran parejas, el usuario elige expresamente cuáles conserva y confirma la eliminación definitiva de las demás.
+   */
+  async function openDowngrade(target: Plan) {
+    setBusy(target.id);
+    setError(null);
+    const r = await fetch("/api/partners", { cache: "no-store" }).catch(() => null);
+    const d = ((await r?.json().catch(() => null)) ?? null) as PartnersResponse | null;
+    setBusy(null);
+    if (!r?.ok || !d) return void setError({ message: statusMessage(r?.status ?? 0), code: null });
+    setDowngrade({ target, partners: d.partners });
+  }
+
+  async function cancelDowngrade() {
+    if (!scheduled) return;
+    const target = data?.plans.find((p) => p.id === scheduled.plan)?.name ?? "el nuevo plan";
+    const ok = await confirm({
+      title: "Anular el cambio de plan",
+      body: `Seguirás con tu plan actual y no pasarás a ${target}. No se eliminará ninguna pareja.`,
+      confirmLabel: "Anular el cambio",
+    });
+    if (!ok) return;
+    setBusy("cancel-downgrade");
+    setError(null);
+    const r = await fetch("/api/billing/downgrade/cancel", { method: "POST" }).catch(() => null);
+    const d = ((await r?.json().catch(() => null)) ?? {}) as { error?: unknown };
+    setBusy(null);
+    if (!r?.ok) return void setError({ message: r ? messageFor(r.status, d.error) : statusMessage(0), code: supportCodeFrom(d) });
+    setScheduled(null);
+    setNotice("Has anulado el cambio de plan. Sigues con tu plan actual y todas tus parejas.");
+    await load();
   }
 
   /** Añadir 1 hora de conversación con créditos (confirmación propia con coste y saldo; nunca automática). */
@@ -242,7 +285,10 @@ export default function PlansPage() {
                 <p className="text-sm text-ink-soft">Tu saldo</p>
                 <p className="mt-1 font-display text-4xl font-bold" data-testid="balance">{credits(data.wallet.available)}</p>
                 {data.wallet.reserved > 0 && <p className="mt-1 text-xs text-ink-soft">{credits(data.wallet.reserved)} reservados para contenido en preparación.</p>}
-                <p className="mt-3 text-sm text-ink-soft">Los créditos no caducan y se usan cuando se acaba lo incluido en tu plan, siempre con confirmación previa.</p>
+                <p className="mt-3 text-sm text-ink-soft">
+                  Los créditos no caducan y se usan cuando se acaba lo incluido en tu plan. Siempre te pedimos confirmación antes, salvo para
+                  las notas de voz adicionales si has activado esa opción.
+                </p>
               </div>
               <div className="rounded-[1.75rem] border border-line bg-paper p-6 shadow-soft">
                 <p className="text-sm text-ink-soft">Tu plan</p>
@@ -251,11 +297,28 @@ export default function PlansPage() {
                     <p className="mt-1 font-display text-4xl font-bold" data-testid="current-plan">{currentPlan.name}</p>
                     <p className="mt-1 text-sm text-ink-soft">
                       {sub!.status === "past_due"
-                        ? "Hay un problema con el último pago. Actualiza tu método de pago para no perder el plan."
+                        ? "Hay un problema con el último pago. Actualiza tu método de pago para no perder el plan. No se elimina nada de tu cuenta."
                         : sub!.cancel_at_period_end
                           ? `Cancelado: sigue activo hasta el ${date(sub!.current_period_end)}.`
                           : `Se renueva el ${date(sub!.current_period_end)}.`}
                     </p>
+                    {scheduled && (
+                      <div data-testid="scheduled-change" className="mt-3 rounded-2xl border border-line bg-cream-2 px-3 py-2 text-sm text-ink">
+                        <p>
+                          El {date(scheduled.at)} pasarás a <strong>{data.plans.find((p) => p.id === scheduled.plan)?.name ?? scheduled.plan}</strong>. Hasta
+                          entonces sigues con {currentPlan.name}.
+                        </p>
+                        <button
+                          type="button"
+                          data-testid="cancel-downgrade"
+                          disabled={!!busy}
+                          onClick={() => void cancelDowngrade()}
+                          className="mt-1 text-sm font-semibold text-brand-deep underline underline-offset-2"
+                        >
+                          {busy === "cancel-downgrade" ? "Anulando…" : "Anular el cambio"}
+                        </button>
+                      </div>
+                    )}
                     <div className="mt-4 flex flex-wrap gap-2">
                       {/* Impago (UX-023): el portal se abre directamente en «Actualizar método de pago». */}
                       {sub!.status === "past_due" && (
@@ -326,7 +389,7 @@ export default function PlansPage() {
                     <span className="font-medium text-ink">Créditos</span>
                     <span className="font-semibold text-ink">{credits(data.wallet.available)}</span>
                   </div>
-                  <p className="mt-1 text-xs text-ink-soft">No caducan. Siempre te pedimos confirmación antes de usarlos.</p>
+                  <p className="mt-1 text-xs text-ink-soft">No caducan. Te pedimos confirmación antes de usarlos (salvo notas de voz adicionales autorizadas).</p>
                 </li>
                 {partnersText && (
                   <li data-usage="partners">
@@ -352,6 +415,13 @@ export default function PlansPage() {
                   </button>
                 </div>
               )}
+              {/* Consumo adicional autorizado: solo las notas de voz, y solo si el usuario lo activa. */}
+              <div className="mt-5 border-t border-line/70 pt-4">
+                <VoiceCreditsToggle
+                  enabled={data.voiceAutoCredits === true}
+                  price={data.contentPrices.find((p) => p.kind === "audio")?.credits ?? 1}
+                />
+              </div>
             </section>
 
             {!data.paymentsEnabled && (
@@ -382,6 +452,10 @@ export default function PlansPage() {
                 )}
                 {data.plans.map((p) => {
                   const isCurrent = subActive && sub!.plan_id === p.id;
+                  // Bajada (plan más barato): se programa al final del periodo con selección de parejas; nunca en el portal.
+                  const isDowngrade = subActive && !!currentPlan && !isCurrent && p.price_cents < currentPlan.price_cents;
+                  const isScheduled = scheduled?.plan === p.id;
+                  const blocked = isDowngrade && (!!scheduled || sub!.cancel_at_period_end || sub!.status !== "active");
                   return (
                     <PlanCard
                       key={p.id}
@@ -396,18 +470,21 @@ export default function PlansPage() {
                       action={
                         <button
                           type="button"
-                          disabled={!!busy || !data.paymentsEnabled || isCurrent}
-                          onClick={() => void go(subActive ? "/api/billing/portal" : "/api/billing/checkout", subActive ? null : { type: "plan", id: p.id }, p.id)}
+                          data-action={isDowngrade ? "downgrade" : undefined}
+                          disabled={!!busy || !data.paymentsEnabled || isCurrent || blocked}
+                          onClick={() =>
+                            void (isDowngrade ? openDowngrade(p) : go(subActive ? "/api/billing/portal" : "/api/billing/checkout", subActive ? null : { type: "plan", id: p.id }, p.id))
+                          }
                           className={`${btn.base} ${isCurrent ? btn.ghost : p.id === POPULAR_PLAN_ID ? btn.brand : btn.primary} ${btn.size.md} w-full`}
                         >
-                          {busy === p.id ? "Abriendo…" : isCurrent ? "Plan actual" : subActive ? `Cambiar a ${p.name}` : `Suscribirme a ${p.name}`}
+                          {busy === p.id ? "Abriendo…" : isCurrent ? "Plan actual" : isScheduled ? "Cambio programado" : subActive ? `Cambiar a ${p.name}` : `Suscribirme a ${p.name}`}
                         </button>
                       }
                     />
                   );
                 })}
               </div>
-              <p className="mt-3 text-xs text-ink-soft">Puedes cancelar cuando quieras: el plan sigue activo hasta el final del periodo pagado. Al cambiar de plan se prorratea la diferencia.</p>
+              <p className="mt-3 text-xs text-ink-soft">Puedes cancelar cuando quieras: el plan sigue activo hasta el final del periodo pagado y no se elimina ninguna pareja. Si subes de plan, se prorratea la diferencia; si bajas, el cambio se aplica al final del periodo pagado.</p>
               <p className="mt-1 text-xs text-ink-soft">
                 Al contratar aceptas las{" "}
                 <Link href="/legal/contratacion" className="underline underline-offset-2">
@@ -468,6 +545,23 @@ export default function PlansPage() {
           </>
         )}
         {dialog}
+        {downgrade && data && sub && currentPlan && (
+          <DowngradeSheet
+            currentName={currentPlan.name}
+            target={{ id: downgrade.target.id, name: downgrade.target.name, price: euros(downgrade.target.price_cents, downgrade.target.currency), maxPartners: downgrade.target.max_partners ?? 1 }}
+            periodEnd={sub.current_period_end}
+            partners={downgrade.partners}
+            onClose={() => setDowngrade(null)}
+            onDone={(r) => {
+              setDowngrade(null);
+              setScheduled({ plan: downgrade.target.id, at: r.at });
+              setNotice(
+                `Cambio programado: el ${date(r.at)} pasarás a ${downgrade.target.name}.` +
+                  (r.retired.length ? ` Ese día se eliminará${r.retired.length > 1 ? "n" : ""} definitivamente ${r.retired.join(", ")}.` : ""),
+              );
+            }}
+          />
+        )}
         <p className="mt-12 text-center text-xs text-ink-soft">
           <SupportLink prefix="¿Dudas sobre tu plan o un pago? Escríbenos a " />
         </p>

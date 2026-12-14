@@ -1,13 +1,23 @@
 import { connection, NextResponse } from "next/server";
 import { badRequest, errorResponse, readJson, sameOrigin } from "@/lib/server/http";
 import { getSession, isSupabaseConfigured, isUuid, listPartners, setActivePartners } from "@/lib/server/store";
+import { openRetention } from "@/lib/server/retention";
 
-/** «Mis parejas»: lista (activas y bloqueadas), límite del plan y máximo por cuenta. */
+/**
+ * «Mis parejas»: lista (activas y conservadas), límite del plan y máximo por cuenta; parejas retiradas en una bajada
+ * (recuperables hasta su fecha de eliminación) y la retirada programada, si la hay (F4).
+ */
 export async function GET() {
   await connection();
   if (!isSupabaseConfigured()) return NextResponse.json({ mode: "local" });
   try {
-    return NextResponse.json({ mode: "supabase", ...(await listPartners(await getSession())) });
+    const session = await getSession();
+    const [state, retention] = await Promise.all([listPartners(session), openRetention(session.db, session.userId)]);
+    return NextResponse.json({
+      mode: "supabase",
+      ...state,
+      scheduledRetention: retention?.status === "confirmed" ? { targetPlan: retention.targetPlan, keepIds: retention.keepIds } : null,
+    });
   } catch (e) {
     return errorResponse(e);
   }

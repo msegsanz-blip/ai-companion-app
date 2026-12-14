@@ -2,6 +2,8 @@ import "server-only";
 import type Stripe from "stripe";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { planFromLookupKey, PROVIDER, stripe, userForCustomer } from "@/lib/payments/stripe";
+import { scheduledChange, type ScheduledChange } from "@/lib/payments/downgrade";
+import { cancelRetention, openRetention, settleRetention } from "@/lib/server/retention";
 
 /**
  * Procesa un evento de Stripe ya verificado (firma) y reclamado (idempotencia). Nunca se confía en importes ni en
@@ -58,7 +60,13 @@ export async function syncSubscription(db: SupabaseClient, subscriptionId: strin
     p_end: new Date(item.current_period_end * 1000).toISOString(),
     p_cancel_at_period_end: sub.cancel_at_period_end || sub.cancel_at !== null,
   });
-  return { status: "processed", detail: `${result}:${plan}:${status}${sub.cancel_at_period_end ? ":cancel_at_period_end" : ""}`, userId };
+  // Bajada con retirada de parejas (F4): solo cuando ya es efectiva; cancelación o impago nunca retiran nada.
+  const retention = await settleRetention(db, userId, status);
+  return {
+    status: "processed",
+    detail: `${result}:${plan}:${status}${sub.cancel_at_period_end ? ":cancel_at_period_end" : ""}${retention !== "none" ? `;retention_${retention}` : ""}`,
+    userId,
+  };
 }
 
 export async function grantPack(db: SupabaseClient, s: Stripe.Checkout.Session): Promise<Outcome> {
@@ -100,6 +108,20 @@ export async function handleEvent(db: SupabaseClient, event: Stripe.Event): Prom
     case "customer.subscription.paused":
     case "customer.subscription.resumed":
       return syncSubscription(db, event.data.object.id);
+    case "subscription_schedule.released":
+    case "subscription_schedule.canceled": {
+      // La bajada programada ya no se hará (anulada en Kascai, en el portal o en Stripe): si la retirada de parejas
+      // seguía pendiente y el plan no cambió, se anula. Si el cambio ya fue efectivo, la retirada ya se aplicó.
+      const sched = event.data.object;
+      const subId = id(sched.subscription) ?? sched.released_subscription ?? null;
+      if (!subId) return { status: "ignored", detail: "schedule_without_subscription" };
+      const synced = await syncSubscription(db, subId);
+      if (synced.status !== "processed" || !synced.userId) return synced;
+      const plan = synced.detail.split(":")[1];
+      const open = await openRetention(db, synced.userId);
+      if (open && open.targetPlan !== plan) await cancelRetention(db, synced.userId, open.id, "schedule_released");
+      return { ...synced, detail: `${event.type.split(".").pop()};${synced.detail}${open && open.targetPlan !== plan ? ";retention_canceled" : ""}` };
+    }
     case "invoice.paid": {
       const inv = event.data.object;
       const subId = id(inv.parent?.subscription_details?.subscription);
@@ -170,14 +192,16 @@ export async function confirmCheckout(db: SupabaseClient, userId: string, sessio
  * Sincroniza la suscripción del usuario con Stripe (al abrir «Planes y créditos» o volver del portal): recoge altas,
  * cambios de plan, cancelaciones e impagos aunque el webhook no haya llegado. Prioriza la suscripción vigente.
  */
-export async function syncCustomer(db: SupabaseClient, userId: string, customerRef: string): Promise<Outcome> {
+export async function syncCustomer(db: SupabaseClient, userId: string, customerRef: string): Promise<Outcome & { scheduled?: ScheduledChange | null }> {
   const { data } = await stripe().subscriptions.list({ customer: customerRef, status: "all", limit: 20 });
   const rank = (st: string) => (["active", "trialing", "past_due", "unpaid"].includes(st) ? 0 : st === "canceled" ? 1 : 2);
   const sub = [...data].filter((x) => !x.livemode).sort((a, b) => rank(a.status) - rank(b.status) || b.created - a.created)[0];
   if (!sub) return { status: "ignored", detail: "no_subscription", userId };
   const synced = await syncSubscription(db, sub.id);
   if (synced.status === "processed") await recordPaidInvoices(db, sub.id, userId, synced.detail.split(":")[1]);
-  return synced;
+  // Cambio programado (bajada al final del periodo): solo informativo para la pantalla de planes.
+  const scheduled = ["active", "trialing", "past_due"].includes(sub.status) ? await scheduledChange(sub).catch(() => null) : null;
+  return { ...synced, scheduled };
 }
 
 /** Tipos de evento que el endpoint del webhook debe recibir (scripts/stripe-setup.mjs). */
@@ -192,6 +216,8 @@ export const WEBHOOK_EVENTS = [
   "customer.subscription.deleted",
   "customer.subscription.paused",
   "customer.subscription.resumed",
+  "subscription_schedule.released",
+  "subscription_schedule.canceled",
   "invoice.paid",
   "invoice.payment_failed",
   "charge.refunded",

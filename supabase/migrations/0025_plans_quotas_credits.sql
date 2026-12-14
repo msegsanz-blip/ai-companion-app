@@ -15,8 +15,9 @@
 --     créditos) con UNA que elige él; no crea parejas nuevas.
 --   · Nunca se elige automáticamente qué parejas siguen accesibles. Si hay más parejas que las permitidas, el usuario
 --     elige; hasta entonces no hay interacción, pero no se borra ni se oculta nada.
---   · Bajada de plan: el usuario elige qué parejas conserva; las demás se RETIRAN (ocultas, recuperables) solo cuando la
---     bajada es efectiva y se purgan pasados 7 días. Cancelaciones e impagos: nunca se retira ni se borra nada.
+--   · Bajada de plan: el usuario elige qué parejas conserva; las demás se ELIMINAN DEFINITIVAMENTE para el usuario cuando la
+--     bajada es efectiva (se ocultan al instante y se purgan pasados 7 días; esa retención es solo una protección técnica
+--     interna ante errores operativos, no una recuperación ofrecida al usuario). Cancelaciones e impagos: nunca se borra nada.
 --
 -- Compatibilidad con el código desplegado (Preview 8f460a8): las funciones existentes conservan firma y valores de
 -- retorno. partners_reconcile deja de bloquear; partner_access sigue devolviendo active | inactive | not_found;
@@ -38,7 +39,7 @@ insert into public.app_settings (key, value, description) values
   ('chat.ai_wait_stale_seconds', '120', 'Una espera de la IA más larga se da por terminada (proceso caído).'),
   ('chat.extra_hour_seconds', '3600', 'Segundos que añade una hora adicional comprada con créditos.'),
   ('partners.credits_only_max', '1', 'Parejas con interacción sin suscripción (prueba consumida), elegida por el usuario.'),
-  ('partners.retention_days', '7', 'Días que una pareja retirada en una bajada de plan se puede recuperar antes de purgarla.'),
+  ('partners.retention_days', '7', 'Días de retención técnica interna de una pareja eliminada en una bajada de plan antes de purgarla (protección ante errores operativos; no es una recuperación para el usuario).'),
   ('rate.chat_turn.per_minute', '20', 'Mensajes de chat por minuto (protección contra automatizaciones).'),
   ('rate.chat_turn.per_hour', '600', 'Mensajes de chat por hora.'),
   ('rate.photo.per_hour', '20', 'Imágenes por hora.'),
@@ -109,7 +110,7 @@ create table if not exists public.partner_selection (
   updated_at timestamptz not null default now()
 );
 
--- Retirada (recuperable) de parejas en una bajada de plan.
+-- Eliminación de parejas en una bajada de plan (oculta al instante; purga diferida tras la retención técnica).
 alter table public.characters add column if not exists deleted_at timestamptz;
 alter table public.characters add column if not exists deleted_by_request uuid;
 create index if not exists characters_deleted on public.characters (deleted_at) where deleted_at is not null;
@@ -310,7 +311,7 @@ begin
   return case v when 'empty' then 'not_found' else v end;
 end $$;
 
-/* ---------------------------------------------------------- Bajada de plan: retirada recuperable */
+/* ------------------------------------------- Bajada de plan: eliminación con retención técnica interna */
 
 -- Registra la selección del usuario antes de programar la bajada. outcome: pending | not_needed | invalid_plan |
 -- wrong_count | not_found. Sustituye cualquier petición abierta anterior.
@@ -380,11 +381,15 @@ begin
    where user_id = p_user and deleted_at is null and not (id = any(r.keep_ids));
   get diagnostics n = row_count;
   update public.partner_retention_requests set status = 'applied', applied_at = now() where id = r.id;
-  delete from public.partner_selection where user_id = p_user;
+  -- La selección pasa a ser la que el usuario eligió conservar: si un operador restaurase una pareja por un error
+  -- operativo, las elegidas siguen activas y la restaurada queda conservada sin interacción. Nunca se bloquea el chat.
+  insert into public.partner_selection (user_id, character_ids, updated_at) values (p_user, r.keep_ids, now())
+  on conflict (user_id) do update set character_ids = excluded.character_ids, updated_at = now();
   return query select 'applied'::text, n;
 end $$;
 
--- Recupera una pareja retirada (error o arrepentimiento dentro del plazo). outcome: restored | not_found
+-- Restauración OPERATIVA interna (solo servicio; no se ofrece al usuario) ante un error operativo dentro de la retención
+-- técnica, p. ej. un webhook aplicado por error. outcome: restored | not_found
 create or replace function public.partner_restore(p_user uuid, p_character uuid)
 returns text language plpgsql security definer set search_path = public as $$
 begin
@@ -394,7 +399,7 @@ begin
   return case when found then 'restored' else 'not_found' end;
 end $$;
 
--- Parejas retiradas cuyo plazo de recuperación ha vencido (para el proceso de purga).
+-- Parejas eliminadas cuya retención técnica ha vencido (para el proceso de purga).
 create or replace function public.partner_purge_due(p_limit integer default 50)
 returns table (user_id uuid, character_id uuid, deleted_at timestamptz)
 language sql stable security definer set search_path = public as $$

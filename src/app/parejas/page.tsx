@@ -34,7 +34,7 @@ export default function PartnersPage() {
   const [busy, setBusy] = useState(false);
 
   const apply = useCallback((d: PartnersResponse | (Data & { ok?: boolean })) => {
-    setData({
+    setData((prev) => ({
       partners: d.partners,
       planLimit: d.planLimit,
       accountMax: d.accountMax,
@@ -43,7 +43,9 @@ export default function PartnersPage() {
       held: d.held,
       activeCount: d.activeCount,
       selectionRequired: d.selectionRequired,
-    });
+      // Las respuestas de guardar o editar no traen el cambio programado: se conserva el último conocido.
+      scheduledRetention: d.scheduledRetention !== undefined ? d.scheduledRetention : (prev?.scheduledRetention ?? null),
+    }));
   }, []);
 
   useEffect(() => {
@@ -210,6 +212,18 @@ export default function PartnersPage() {
           </fieldset>
         )}
 
+        {data.scheduledRetention && (
+          <p data-testid="scheduled-retention" className="mt-5 rounded-2xl border border-gold/50 bg-gold/10 px-4 py-3 text-sm">
+            Has programado el cambio de plan. Cuando empiece, se eliminarán definitivamente{" "}
+            <strong>{data.partners.filter((p) => !data.scheduledRetention!.keepIds.includes(p.id)).map((p) => p.name).join(", ") || "las parejas no elegidas"}</strong>
+            , con sus conversaciones, recuerdos y archivos. No se podrán recuperar. Hasta entonces puedes anular el cambio en{" "}
+            <Link href="/planes" className="font-semibold text-brand-deep underline underline-offset-2">
+              Planes y créditos
+            </Link>
+            .
+          </p>
+        )}
+
         {notice && (
           <p role="status" className="mt-5 rounded-2xl border border-line bg-paper px-4 py-3 text-sm">
             {notice}
@@ -238,6 +252,9 @@ export default function PartnersPage() {
                   {p.name}
                   {p.age ? <span className="font-normal text-ink-soft"> · {p.age} años</span> : null}
                 </p>
+                {data.scheduledRetention && !data.scheduledRetention.keepIds.includes(p.id) && (
+                  <p className="mt-1 text-xs font-semibold text-brand-deep">Se eliminará definitivamente cuando empiece tu nuevo plan</p>
+                )}
                 <div className="mt-4 flex flex-wrap gap-2">
                   {p.active ? (
                     <Link
@@ -300,6 +317,7 @@ export default function PartnersPage() {
             </li>
           ))}
         </ul>
+
       </main>
     </div>
   );

@@ -13,7 +13,7 @@ export async function POST() {
     const { data } = await session.db.from("payment_customers").select("customer_ref").eq("user_id", session.userId).eq("provider", PROVIDER).eq("livemode", LIVEMODE).maybeSingle();
     if (!data) return NextResponse.json({ ok: true, outcome: "no_customer" });
     const r = await syncCustomer(session.db, session.userId, data.customer_ref);
-    return NextResponse.json({ ok: true, outcome: r.status, detail: r.detail });
+    return NextResponse.json({ ok: true, outcome: r.status, detail: r.detail, scheduled: r.scheduled ?? null });
   } catch (e) {
     return errorResponse(e);
   }

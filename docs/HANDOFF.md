@@ -1,6 +1,29 @@
 # Continuación
 
-**Última sesión:** 2026-12-14 (ver 5j) · Anterior: 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
+**Última sesión:** 2026-12-14 (ver 5k) · Anterior: 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
+
+## Sesión 5k (2026-12-14): F3 (interfaz, voz autorizada, transición) y F4 preparada (solo local, sin push)
+- Rama `claude/kascai-diseno`. Sin migraciones reales, sin Preview, sin Stripe real ni llamadas de pago (simuladores).
+- **Voz con créditos (F3)**: opción voluntaria «Utilizar mis créditos para notas de voz adicionales», desactivada por
+  defecto, en /planes y en el perfil (`src/components/kascai/voice-credits-toggle.tsx`): 1 crédito por nota adicional,
+  sin confirmar cada una, revocable, sin cobro si falla. Textos del chat, del panel de consumo y de la FAQ alineados.
+- **Transición de parejas sin bloqueos**: `partners_selected` conserva la elección de 0019 (`characters.active`)
+  mientras no haya una nueva; `supabase/checks/0025_preflight.sql` (solo lectura) cuenta qué cuentas deberán elegir.
+- **F4 (preparado, no activado), reglas definitivas**: eliminar una pareja es definitivo; al bajar de Premium a Basic
+  el usuario elige las 2 que conserva y confirma que la tercera **se elimina definitivamente** al acabar el periodo
+  pagado; **sin recuperación** para el usuario (sin «Recuperar», sin lista de retiradas, sin ruta de restauración); la
+  retención de 7 días es solo técnica e interna; cancelación e impago nunca eliminan nada; purga con `CRON_SECRET`,
+  desactivada salvo `PARTNER_PURGE_ENABLED=true`, idempotente y sin cron. Detalle: `docs/F2_COMPATIBILIDAD_Y_DESPLIEGUE.md` §6.
+- **Defectos corregidos**: (1) tras una bajada, `partner_retention_apply` borraba la selección y una restauración
+  operativa habría dejado todas las parejas en «Elige»: ahora la selección pasa a ser la de las conservadas; (2) la ruta
+  de purga quedaba tras la verificación de edad (403); (3) `/api/partners` respondía con un mensaje técnico distinto si
+  fallaba la lista de retiradas (detectado por `errors-e2e`; desaparece al quitar esa lista); (4) un impago con el
+  cambio ya efectivo ya no aplica la eliminación (`waiting_payment`).
+- Simuladores: `tests/fakes/fake-stripe.mjs` (nuevo; suscripciones, precios, schedules, `/__advance`, `/__status`,
+  `/__fail`); `fake-supabase.mjs` con suscripción sincronizada, `payment_customers`, eventos de webhook y
+  `partner_retention_*`/`partner_restore`/`partner_purge*`. Stripe simulado solo con `STRIPE_API_BASE` local y nunca en Vercel.
+- Pruebas: ver el informe de cierre de esta sesión (test:db, unitarias, E2E nuevos `downgrade-retention-e2e.js` y
+  `f3-interface-e2e.js`, regresión). `billing-c-real-e2e.js` actualizado (sin `audio_long`), NO ejecutado.
 
 ## Sesión 5j (2026-12-14): F2, cuotas y créditos conectados con la app (solo local, sin push)
 - Rama `claude/kascai-diseno`. Sin migraciones reales, sin Preview, sin Stripe, sin llamadas de pago (simuladores).
@@ -37,7 +60,7 @@
   30/5; prueba única de 30 min por tiempo efectivo; medidor de conversación en el servidor (latido 20 s, mensaje 60 s,
   espera de IA hasta 15 s); hora adicional = 2 créditos en una bolsa aparte que no caduca; voz en formato único
   (`audio`, 1 crédito; `audio_long` inactivo); credits_only conserva todo y el usuario ELIGE 1 pareja (nunca
-  automático); bajada: retirada recuperable 7 días y purga solo sin archivos; cancelación/impago no retiran nada;
+  automático); bajada: retirada recuperable 7 días (sustituido en 5k: eliminación definitiva, retención solo técnica) y purga solo sin archivos; cancelación/impago no retiran nada;
   registro `usage_events` con límites de frecuencia y freno de abuso (5 $/24 h; alerta 0,15 $/h sin bloquear).
 - Pruebas: `npm run test:db` 591 PASS (nuevas: `plans-quotas.test.sql`, `quotas-concurrency.test.sh`,
   `migration-0025.test.sh`); `npm test` 378/378; tsc, eslint y build OK.
