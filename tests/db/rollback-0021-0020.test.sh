@@ -10,7 +10,7 @@ T=$(mktemp -d); trap 'rm -rf $T; psql -q -d postgres -c "drop database if exists
 sql() { psql -X -t -A -v ON_ERROR_STOP=1 -d $DB -c "$1"; }
 psql -q -v ON_ERROR_STOP=1 -d postgres -c "drop database if exists $DB" -c "create database $DB"
 psql -q -v ON_ERROR_STOP=1 -d $DB -f "$ROOT/tests/db/supabase-stub.sql"
-for f in "$ROOT"/supabase/migrations/*.sql; do case "$(basename "$f")" in 0020_*|0021_*) continue ;; esac; psql -q -v ON_ERROR_STOP=1 -d $DB -f "$f"; done
+for f in "$ROOT"/supabase/migrations/*.sql; do case "$(basename "$f")" in 0020_*|0021_*) continue ;; esac; [ "$((10#$(basename "$f" | cut -c1-4)))" -le 21 ] || continue; psql -q -v ON_ERROR_STOP=1 -d $DB -f "$f"; done
 sql "create schema if not exists supabase_migrations; create table if not exists supabase_migrations.schema_migrations (version text primary key, statements text[], name text); insert into supabase_migrations.schema_migrations (version) values ('0019')" >/dev/null
 A=a1a1a1a1-7b00-4a1a-8a1a-a1a1a1a1a1a1; P=a1a1a1a1-7b00-4000-8000-00000000000a
 sql "insert into auth.users (id, email) values ('$A', 'rb@test.local')" >/dev/null

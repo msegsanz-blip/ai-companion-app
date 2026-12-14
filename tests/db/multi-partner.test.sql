@@ -1,5 +1,6 @@
--- Varias parejas por cuenta (migración 0019): límites por plan, máximo por cuenta, bloqueo sin borrado al bajar de plan
--- o cancelar, recuperación al subir, borrado de una sola pareja, aislamiento entre usuarios y retratos por pareja.
+-- Varias parejas por cuenta (0019, reglas de 0025): límite por plan (prueba 1, Basic 2, Premium 3) que es también el
+-- máximo de parejas conservadas; sin bloqueo automático (si sobran, el usuario elige y no se borra nada); sin
+-- suscripción, una pareja elegida; borrado de una sola pareja, aislamiento entre usuarios y retratos por pareja.
 \set ON_ERROR_STOP 1
 \set QUIET 1
 set client_min_messages = warning;
@@ -33,11 +34,11 @@ select pg_temp.plan(:P, 'premium');
 -- Límites por plan.
 select pg_temp.ok(public.partners_limit(:T) = 1 and public.partners_limit(:B) = 2 and public.partners_limit(:P) = 3, 'límite de parejas activas: prueba 1, Basic 2, Premium 3');
 select pg_temp.ok(pg_temp.mk(:T, 'Ana') = 'created', 'prueba gratuita: crea 1 pareja');
-select pg_temp.ok(pg_temp.mk(:T, 'Bea') = 'plan_limit', 'prueba gratuita: la 2.ª se rechaza (plan_limit)');
+select pg_temp.ok(pg_temp.mk(:T, 'Bea') = 'account_limit', 'prueba gratuita: la 2.ª se rechaza (máximo del plan)');
 select pg_temp.ok(pg_temp.mk(:B, 'Ana') = 'created' and pg_temp.mk(:B, 'Bea') = 'created', 'Basic: crea 2 parejas');
-select pg_temp.ok(pg_temp.mk(:B, 'Cris') = 'plan_limit', 'Basic: la 3.ª se rechaza (plan_limit)');
+select pg_temp.ok(pg_temp.mk(:B, 'Cris') = 'account_limit', 'Basic: la 3.ª se rechaza (máximo del plan)');
 select pg_temp.ok(pg_temp.mk(:P, 'Ana') = 'created' and pg_temp.mk(:P, 'Bea') = 'created' and pg_temp.mk(:P, 'Cris') = 'created', 'Premium: crea 3 parejas');
-select pg_temp.ok(pg_temp.mk(:P, 'Dani') = 'account_limit', 'Premium: la 4.ª se rechaza (máximo 3 por cuenta)');
+select pg_temp.ok(pg_temp.mk(:P, 'Dani') = 'account_limit', 'Premium: la 4.ª se rechaza (máximo del plan: 3)');
 select pg_temp.ok((select count(*) from public.characters where user_id = :P) = 3 and (select count(*) from public.conversations where user_id = :P) = 3,
   'cada pareja tiene su propia conversación');
 
@@ -56,38 +57,46 @@ select pg_temp.ok(public.partner_delete(:X, pg_temp.pid(:P, 'Ana')) = 'not_found
 select pg_temp.ok(public.partners_set_active(:X, array[pg_temp.pid(:P, 'Ana')]) = 'not_found', 'otro usuario no puede activar la pareja');
 select pg_temp.ok(public.partner_update(:X, pg_temp.pid(:P, 'Ana'), 'Hack', null, null) = 'not_found' and pg_temp.pid(:P, 'Ana') is not null, 'otro usuario no puede editar la pareja');
 
--- Bajada de plan Premium → Basic: se conservan las 2 usadas más recientemente, nada se borra.
+-- Bajada de plan Premium → Basic SIN selección previa (p. ej. desde el portal): nada se bloquea automáticamente ni se
+-- borra; hasta que el usuario elige, ninguna tiene interacción.
 update public.characters set last_used_at = now() - interval '3 hours' where id = pg_temp.pid(:P, 'Ana');
 update public.characters set last_used_at = now() - interval '1 hours' where id = pg_temp.pid(:P, 'Bea');
 update public.characters set last_used_at = now() - interval '2 hours' where id = pg_temp.pid(:P, 'Cris');
 select pg_temp.plan(:P, 'basic');
 select pg_temp.ok(public.partners_limit(:P) = 2, 'tras bajar a Basic el límite es 2 (sin esperar a ningún proceso)');
-select pg_temp.ok(public.partner_access(:P, pg_temp.pid(:P, 'Ana')) = 'inactive', 'la menos usada queda bloqueada (sin acceso al chat)');
-select pg_temp.ok(pg_temp.active(:P) = 'Bea,Cris', 'siguen activas las 2 usadas más recientemente');
-select pg_temp.ok((select count(*) from public.characters where user_id = :P) = 3 and (select count(*) from public.messages m join public.conversations v on v.id = m.conversation_id where v.user_id = :P) = 3,
-  'la bajada de plan no borra parejas ni conversaciones');
-select pg_temp.ok(pg_temp.mk(:P, 'Dani') = 'account_limit', 'con 3 conservadas (1 bloqueada) no se puede crear otra');
--- El usuario elige cuáles quedan activas.
-select pg_temp.ok(public.partners_set_active(:P, array[pg_temp.pid(:P, 'Ana'), pg_temp.pid(:P, 'Bea'), pg_temp.pid(:P, 'Cris')]) = 'too_many', 'no puede activar más de las que permite el plan');
-select pg_temp.ok(public.partners_set_active(:P, array[pg_temp.pid(:P, 'Ana'), pg_temp.pid(:P, 'Bea')]) = 'ok' and pg_temp.active(:P) = 'Ana,Bea', 'elige qué parejas quedan activas');
-select pg_temp.ok(public.partner_access(:P, pg_temp.pid(:P, 'Cris')) = 'inactive' and public.partner_access(:P, pg_temp.pid(:P, 'Ana')) = 'active', 'la elegida vuelve a tener acceso y la otra queda bloqueada');
+select pg_temp.ok(public.partner_interactive(:P, pg_temp.pid(:P, 'Ana')) = 'selection_required' and public.partner_interactive(:P, pg_temp.pid(:P, 'Bea')) = 'selection_required'
+  and public.partner_access(:P, pg_temp.pid(:P, 'Bea')) = 'inactive', 'con más parejas que el límite no se elige automáticamente: hay que elegir (ninguna queda bloqueada por uso)');
+select pg_temp.ok(pg_temp.active(:P) = 'Ana,Bea,Cris', 'la columna active no se modifica (sin bloqueo automático)');
+select pg_temp.ok((select count(*) from public.characters where user_id = :P and deleted_at is null) = 3 and (select count(*) from public.messages m join public.conversations v on v.id = m.conversation_id where v.user_id = :P) = 3,
+  'la bajada de plan no borra ni retira parejas ni conversaciones');
+select pg_temp.ok(pg_temp.mk(:P, 'Dani') = 'account_limit', 'con 3 conservadas y límite 2 no se puede crear otra');
+-- El usuario elige con cuáles interactúa.
+select pg_temp.ok(public.partners_set_active(:P, array[pg_temp.pid(:P, 'Ana'), pg_temp.pid(:P, 'Bea'), pg_temp.pid(:P, 'Cris')]) = 'too_many', 'no puede elegir más de las que permite el plan');
+select pg_temp.ok(public.partners_select(:P, array[]::uuid[]) = 'empty', 'una selección vacía no vale');
+select pg_temp.ok(public.partners_set_active(:P, array[pg_temp.pid(:P, 'Ana'), pg_temp.pid(:P, 'Bea')]) = 'ok', 'elige con qué parejas interactúa');
+select pg_temp.ok(public.partner_access(:P, pg_temp.pid(:P, 'Cris')) = 'inactive' and public.partner_interactive(:P, pg_temp.pid(:P, 'Cris')) = 'not_selected'
+  and public.partner_access(:P, pg_temp.pid(:P, 'Ana')) = 'active', 'las elegidas tienen acceso; la otra se conserva sin interacción');
+select pg_temp.ok((select active_count from public.partners_state(:P)) = 2 and (select held from public.partners_state(:P)) = 3, 'estado: 3 conservadas, 2 con interacción');
 select pg_temp.ok(public.partners_set_active(:P, array[pg_temp.pid(:P, 'Ana'), pg_temp.pid(:P, 'Ana')]) = 'ok', 'ids repetidos no cuentan dos veces');
 select public.partners_set_active(:P, array[pg_temp.pid(:P, 'Ana'), pg_temp.pid(:P, 'Bea')]);
 
--- Cancelación (fin del periodo): 1 activa, todas conservadas.
+-- Cancelación (fin del periodo): sin suscripción y sin prueba (ya tuvo plan) → credits_only: 1 pareja elegida.
 update public.subscriptions set status = 'canceled' where user_id = :P;
-select pg_temp.ok(public.partners_limit(:P) = 1, 'cancelada: límite de la prueba gratuita (1)');
-select public.partners_reconcile(:P);
-select pg_temp.ok((select count(*) from public.characters where user_id = :P and active) = 1 and (select count(*) from public.characters where user_id = :P) = 3,
-  'cancelada: 1 pareja activa y las 3 conservadas');
+select pg_temp.ok((select state from public.account_entitlement(:P)) = 'credits_only' and public.partners_limit(:P) = 1, 'cancelada: sin prueba nueva; 1 pareja con interacción');
+select pg_temp.ok(public.partner_interactive(:P, pg_temp.pid(:P, 'Ana')) = 'selection_required', 'la selección anterior (2) ya no vale: el usuario vuelve a elegir, nada automático');
+select pg_temp.ok(public.partner_can_create(:P) = 'plan_limit', 'sin suscripción no se crean parejas');
+select pg_temp.ok(public.partners_select(:P, array[pg_temp.pid(:P, 'Bea')]) = 'ok' and public.partner_access(:P, pg_temp.pid(:P, 'Bea')) = 'active'
+  and public.partner_access(:P, pg_temp.pid(:P, 'Ana')) = 'inactive', 'elige una pareja para seguir con créditos');
+select pg_temp.ok((select count(*) from public.characters where user_id = :P and deleted_at is null) = 3 and pg_temp.active(:P) = 'Ana,Bea,Cris',
+  'cancelada: las 3 se conservan, sin retirar ni bloquear nada');
 update public.subscriptions set status = 'active', current_period_end = now() - interval '1 minute' where user_id = :P;
-select pg_temp.ok(public.partners_limit(:P) = 1, 'periodo vencido sin renovar: límite 1');
+select pg_temp.ok(public.partners_limit(:P) = 1 and (select state from public.account_entitlement(:P)) = 'credits_only', 'periodo vencido sin renovar: 1 pareja');
 update public.subscriptions set current_period_end = now() + interval '29 days' where user_id = :P;
 
--- Subida a Premium: se recuperan todas.
+-- Subida a Premium: todas con interacción.
 select pg_temp.plan(:P, 'premium');
-select public.partners_reconcile(:P);
-select pg_temp.ok(pg_temp.active(:P) = 'Ana,Bea,Cris', 'al subir a Premium se recuperan las bloqueadas');
+select pg_temp.ok(public.partner_access(:P, pg_temp.pid(:P, 'Ana')) = 'active' and public.partner_access(:P, pg_temp.pid(:P, 'Bea')) = 'active'
+  and public.partner_access(:P, pg_temp.pid(:P, 'Cris')) = 'active', 'al subir a Premium las 3 tienen interacción');
 
 -- Borrar una sola pareja.
 do $$ declare u uuid := 'e3e3e3e3-e3e3-4e3e-8e3e-e3e3e3e3e3e3'; c uuid; v uuid; m uuid; h uuid; begin
@@ -108,20 +117,19 @@ do $$ declare u uuid := 'e3e3e3e3-e3e3-4e3e-8e3e-e3e3e3e3e3e3'; c uuid; v uuid; 
 end $$;
 select pg_temp.ok(pg_temp.mk(:P, 'Dani') = 'created', 'tras eliminar una, se puede crear otra');
 
--- Eliminar una pareja libera hueco: una bloqueada vuelve a estar activa.
+-- Eliminar una pareja libera hueco.
 select pg_temp.plan(:B, 'basic');
-select pg_temp.ok(pg_temp.active(:B) = 'Ana,Bea', 'Basic con 2 activas');
+select pg_temp.ok(pg_temp.active(:B) = 'Ana,Bea', 'Basic con 2 parejas');
 select pg_temp.plan(:B, 'premium');
 select pg_temp.ok(pg_temp.mk(:B, 'Cris') = 'created', 'Basic → Premium: puede crear la 3.ª');
 select pg_temp.plan(:B, 'basic');
-select public.partners_reconcile(:B);
-select pg_temp.ok((select count(*) from public.characters where user_id = :B and active) = 2, 'Premium → Basic: 2 activas de 3');
-select public.partner_delete(:B, (select id from public.characters where user_id = :B and active order by last_used_at limit 1));
-select pg_temp.ok((select count(*) from public.characters where user_id = :B and active) = 2 and (select count(*) from public.characters where user_id = :B) = 2,
-  'al eliminar una activa, la bloqueada recupera el hueco');
+select pg_temp.ok(public.partner_interactive(:B, pg_temp.pid(:B, 'Cris')) = 'selection_required', 'Premium → Basic con 3: hay que elegir');
+select public.partner_delete(:B, pg_temp.pid(:B, 'Cris'));
+select pg_temp.ok(public.partner_access(:B, pg_temp.pid(:B, 'Ana')) = 'active' and public.partner_access(:B, pg_temp.pid(:B, 'Bea')) = 'active'
+  and (select count(*) from public.characters where user_id = :B) = 2, 'al eliminar una, las otras 2 caben en el plan y tienen interacción');
 
 -- Retratos: hasta 5 por pareja nueva; sin hueco no se genera ninguno.
-select pg_temp.ok((select outcome from public.billing_portrait_attempt(:T)) = 'plan_limit', 'prueba con 1 pareja: no se genera retrato (sin hueco, sin coste)');
+select pg_temp.ok((select outcome from public.billing_portrait_attempt(:T)) = 'account_limit', 'prueba con 1 pareja: no se genera retrato (sin hueco, sin coste)');
 select pg_temp.ok((select outcome from public.billing_portrait_attempt(:P)) = 'account_limit', 'cuenta con 3 parejas: no se genera retrato');
 insert into auth.users (id, email) values ('e5e5e5e5-e5e5-4e5e-8e5e-e5e5e5e5e5e5', 'retratos@test.local');
 select pg_temp.plan('e5e5e5e5-e5e5-4e5e-8e5e-e5e5e5e5e5e5', 'premium');

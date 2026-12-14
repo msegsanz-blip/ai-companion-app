@@ -9,7 +9,7 @@ T=$(mktemp -d); trap 'rm -rf $T; psql -q -d postgres -c "drop database if exists
 sql() { psql -X -t -A -v ON_ERROR_STOP=1 -d $DB -c "$1"; }
 psql -q -v ON_ERROR_STOP=1 -d postgres -c "drop database if exists $DB" -c "create database $DB"
 psql -q -v ON_ERROR_STOP=1 -d $DB -f "$ROOT/tests/db/supabase-stub.sql"
-for f in "$ROOT"/supabase/migrations/*.sql; do case "$(basename "$f")" in 0022_*) continue ;; esac; psql -q -v ON_ERROR_STOP=1 -d $DB -f "$f"; done
+for f in "$ROOT"/supabase/migrations/*.sql; do case "$(basename "$f")" in 0022_*) continue ;; esac; [ "$((10#$(basename "$f" | cut -c1-4)))" -le 22 ] || continue; psql -q -v ON_ERROR_STOP=1 -d $DB -f "$f"; done
 U=a2a2a2a2-7b00-4a2a-8a2a-a2a2a2a2a2a2
 sql "insert into auth.users (id, email) values ('$U', 'rb22@test.local'); select public.billing_ensure_user('$U'); select public.billing_log('$U', 'purchase', 7, 0, 'saldo')" >/dev/null
 pg_dump -s -d $DB | grep -v '^--' | grep -Ev '^.(un)?restrict ' | sed '/^$/d' > $T/before.schema

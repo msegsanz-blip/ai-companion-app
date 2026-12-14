@@ -11,7 +11,7 @@ T=$(mktemp -d); trap 'rm -rf $T; psql -q -d postgres -c "drop database if exists
 sql() { psql -X -t -A -v ON_ERROR_STOP=1 -d $DB -c "$1"; }
 psql -q -v ON_ERROR_STOP=1 -d postgres -c "drop database if exists $DB" -c "create database $DB"
 psql -q -v ON_ERROR_STOP=1 -d $DB -f "$ROOT/tests/db/supabase-stub.sql"
-for f in "$ROOT"/supabase/migrations/*.sql; do case "$(basename "$f")" in 0024_*) continue ;; esac; psql -q -v ON_ERROR_STOP=1 -d $DB -f "$f"; done
+for f in "$ROOT"/supabase/migrations/*.sql; do case "$(basename "$f")" in 0024_*) continue ;; esac; [ "$((10#$(basename "$f" | cut -c1-4)))" -le 24 ] || continue; psql -q -v ON_ERROR_STOP=1 -d $DB -f "$f"; done
 U=a4a4a4a4-7b00-4a4a-8a4a-a4a4a4a4a4a4
 C=a4a4a4a4-c000-4a4a-8a4a-a4a4a4a4a4a4
 sql "insert into auth.users (id, email) values ('$U', 'rb24@test.local'); select public.billing_ensure_user('$U')" >/dev/null

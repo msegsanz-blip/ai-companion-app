@@ -1,6 +1,22 @@
 # Continuación
 
-**Última sesión:** 2026-12-14 (ver 5h) · Anterior: 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
+**Última sesión:** 2026-12-14 (ver 5i) · Anterior: 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
+
+## Sesión 5i (2026-12-14): F1 del sistema de planes, cuotas y créditos (solo local, sin push)
+- Migración `0025_plans_quotas_credits.sql` + `supabase/rollback/0025_rollback.sql`. NO aplicada al Supabase real.
+  Compatible con el código desplegado (mismas firmas y resultados); la reversión restaura las funciones de 0010/0015/
+  0019/0021/0022 y conserva tablas y datos nuevos (horas compradas incluidas).
+- Reglas: cuotas por cuenta y periodo (compartidas entre parejas); Basic 20 h/30 img/10 voz/1 vídeo, Premium 50 h/60/
+  30/5; prueba única de 30 min por tiempo efectivo; medidor de conversación en el servidor (latido 20 s, mensaje 60 s,
+  espera de IA hasta 15 s); hora adicional = 2 créditos en una bolsa aparte que no caduca; voz en formato único
+  (`audio`, 1 crédito; `audio_long` inactivo); credits_only conserva todo y el usuario ELIGE 1 pareja (nunca
+  automático); bajada: retirada recuperable 7 días y purga solo sin archivos; cancelación/impago no retiran nada;
+  registro `usage_events` con límites de frecuencia y freno de abuso (5 $/24 h; alerta 0,15 $/h sin bloquear).
+- Pruebas: `npm run test:db` 591 PASS (nuevas: `plans-quotas.test.sql`, `quotas-concurrency.test.sh`,
+  `migration-0025.test.sh`); `npm test` 378/378; tsc, eslint y build OK.
+- Pendiente (F2): código de la app (medidor en el chat, compra de horas, selección de pareja, flujo de bajada,
+  pantalla de consumo, `usage_begin/finish`), quitar `audio_long` de `offer.ts`/`credits.ts`/`/planes`/`billing.ts`
+  y del simulador `tests/fakes/fake-supabase.mjs` y sus E2E de voz, purga programada de Storage, Stripe TEST.
 
 ## Sesión 5h (2026-12-14): corrección de voz publicada en la Preview (`8f460a8`)
 - Push autorizado de `e56f586`, `9adebee`, `8f460a8` → `dpl_48LQwxzj1rDtE73XaTWHCMPwZajW` READY (Preview). Producción

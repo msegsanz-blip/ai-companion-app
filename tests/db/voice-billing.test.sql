@@ -56,9 +56,9 @@ select pg_temp.ok((pg_temp.h('P1')).pending_message_id = 'a1a1a1a1-0000-4000-800
   and (pg_temp.h('P1')).expires_at between now() + interval '4 min' and now() + interval '6 min',
   'la reserva anota el mensaje que va a entregar y caduca a los 5 minutos');
 insert into k select 'P2', * from public.billing_reserve_voice('a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1', 600, 'voice-p-0002');
-select pg_temp.ok((select outcome = 'reserved' and source = 'plan' and kind = 'audio_long' from k where step = 'P2')
+select pg_temp.ok((select outcome = 'reserved' and source = 'plan' and kind = 'audio' from k where step = 'P2')
   and pg_temp.audio_used('a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1') = 2,
-  'Premium: nota larga (600 caracteres) también con la cuota (1 nota de la cuota, sin créditos)');
+  'Premium: nota de 600 caracteres: formato único, 1 nota de la cuota, sin créditos (0025)');
 insert into k select 'P1b', * from public.billing_reserve_voice('a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1', 180, 'voice-p-0001');
 select pg_temp.ok((select outcome from k where step = 'P1b') = 'in_progress' and pg_temp.audio_used('a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1') = 2,
   'la misma clave mientras se genera: in_progress, sin otra reserva');
@@ -81,13 +81,13 @@ select pg_temp.ok((select voice_auto_credits and voice_auto_updated_at is not nu
 insert into k select 'P4', * from public.billing_reserve_voice('a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1', 180, 'voice-p-0004');
 insert into k select 'P5', * from public.billing_reserve_voice('a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1', 900, 'voice-p-0005');
 select pg_temp.ok((select outcome = 'reserved' and source = 'credits' and credits = 1 and kind = 'audio' and auto from k where step = 'P4')
-  and (select outcome = 'reserved' and source = 'credits' and credits = 2 and kind = 'audio_long' from k where step = 'P5')
-  and pg_temp.w('a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1') = '10/3' and pg_temp.audio_used('a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1') = 30,
-  'con autorización: 1 crédito (normal) y 2 (larga) reservados sin confirmar cada nota; la cuota no pasa de 30');
+  and (select outcome = 'reserved' and source = 'credits' and credits = 1 and kind = 'audio' from k where step = 'P5')
+  and pg_temp.w('a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1') = '10/2' and pg_temp.audio_used('a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1') = 30,
+  'con autorización: 1 crédito por nota, también con 900 caracteres (formato único), sin confirmar cada nota; la cuota no pasa de 30');
 select public.billing_capture('a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1', (select hold from k where step = 'P4'));
 select public.billing_release('a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1', (select hold from k where step = 'P5'));
 select pg_temp.ok(pg_temp.w('a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1') = '9/0',
-  'saldo exacto: entregada → −1; fallida → se devuelven sus 2 créditos');
+  'saldo exacto: entregada → −1; fallida → se devuelve su crédito');
 select pg_temp.ok((select count(*) from public.wallet_ledger where user_id = 'a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1' and entry_type = 'capture' and description = 'Consumo: audio') = 1,
   'el movimiento del consumo queda registrado una vez');
 select public.billing_set_voice_auto('a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1', false);
@@ -97,8 +97,13 @@ select pg_temp.ok((select outcome from k where step = 'P6') = 'confirmation_requ
 
 /* ---------------------------------------------------------------- Basic, prueba gratuita y sin saldo */
 insert into k select 'B1', * from public.billing_reserve_voice('b2b2b2b2-b2b2-4b2b-8b2b-b2b2b2b2b2b2', 180, 'voice-b-0001');
-select pg_temp.ok((select outcome from k where step = 'B1') = 'confirmation_required' and pg_temp.audio_used('b2b2b2b2-b2b2-4b2b-8b2b-b2b2b2b2b2b2') = 0,
-  'Basic no incluye notas de voz: sin autorización no se usa nada');
+select pg_temp.ok((select outcome = 'reserved' and source = 'plan' from k where step = 'B1') and pg_temp.audio_used('b2b2b2b2-b2b2-4b2b-8b2b-b2b2b2b2b2b2') = 1,
+  'Basic incluye 10 notas de voz al mes (0025): la nota sale de la cuota');
+select public.billing_release('b2b2b2b2-b2b2-4b2b-8b2b-b2b2b2b2b2b2', (select hold from k where step = 'B1'));
+update public.usage_counters set used = 10 where user_id = 'b2b2b2b2-b2b2-4b2b-8b2b-b2b2b2b2b2b2' and kind = 'audio';
+insert into k select 'B1b', * from public.billing_reserve_voice('b2b2b2b2-b2b2-4b2b-8b2b-b2b2b2b2b2b2', 180, 'voice-b-0001b');
+select pg_temp.ok((select outcome from k where step = 'B1b') = 'confirmation_required' and pg_temp.audio_used('b2b2b2b2-b2b2-4b2b-8b2b-b2b2b2b2b2b2') = 10,
+  'Basic con las 10 agotadas: sin autorización no se usa ningún crédito');
 select public.billing_set_voice_auto('b2b2b2b2-b2b2-4b2b-8b2b-b2b2b2b2b2b2', true);
 insert into k select 'B2', * from public.billing_reserve_voice('b2b2b2b2-b2b2-4b2b-8b2b-b2b2b2b2b2b2', 180, 'voice-b-0002');
 select pg_temp.ok((select outcome = 'reserved' and source = 'credits' and credits = 1 from k where step = 'B2'),
@@ -106,9 +111,14 @@ select pg_temp.ok((select outcome = 'reserved' and source = 'credits' and credit
 select public.billing_set_voice_auto('c3c3c3c3-c3c3-4c3c-8c3c-c3c3c3c3c3c3', true);
 insert into k select 'T1', * from public.billing_reserve_voice('c3c3c3c3-c3c3-4c3c-8c3c-c3c3c3c3c3c3', 700, 'voice-t-0001');
 insert into k select 'T2', * from public.billing_reserve_voice('c3c3c3c3-c3c3-4c3c-8c3c-c3c3c3c3c3c3', 700, 'voice-t-0002');
-select pg_temp.ok((select outcome = 'reserved' and credits = 2 from k where step = 'T1') and (select outcome from k where step = 'T2') = 'insufficient_credits'
-  and pg_temp.w('c3c3c3c3-c3c3-4c3c-8c3c-c3c3c3c3c3c3') = '3/2',
-  'prueba gratuita con 3 créditos: una nota larga (2) sí; la segunda no (saldo disponible 1), nunca saldo negativo');
+insert into k select 'T3', * from public.billing_reserve_voice('c3c3c3c3-c3c3-4c3c-8c3c-c3c3c3c3c3c3', 700, 'voice-t-0003');
+insert into k select 'T4', * from public.billing_reserve_voice('c3c3c3c3-c3c3-4c3c-8c3c-c3c3c3c3c3c3', 700, 'voice-t-0004');
+select pg_temp.ok((select outcome = 'reserved' and credits = 1 from k where step = 'T1') and (select outcome = 'reserved' and credits = 1 from k where step = 'T2')
+  and (select outcome = 'reserved' and credits = 1 from k where step = 'T3') and (select outcome from k where step = 'T4') = 'insufficient_credits'
+  and pg_temp.w('c3c3c3c3-c3c3-4c3c-8c3c-c3c3c3c3c3c3') = '3/3',
+  'prueba gratuita con 3 créditos: 3 notas de 1 crédito (formato único); la cuarta no, nunca saldo negativo');
+-- La tercera falla: se libera su crédito (deja 1 disponible, como antes de 0025, para las pruebas de foto de abajo).
+select public.billing_release('c3c3c3c3-c3c3-4c3c-8c3c-c3c3c3c3c3c3', (select hold from k where step = 'T3'));
 insert into k select 'Z1', * from public.billing_reserve_voice('d4d4d4d4-d4d4-4d4d-8d4d-d4d4d4d4d4d4', 50, 'voice-z-0001');
 select pg_temp.ok((select outcome from k where step = 'Z1') = 'insufficient_credits' and (select count(*) from public.generation_holds where user_id = 'd4d4d4d4-d4d4-4d4d-8d4d-d4d4d4d4d4d4') = 0,
   'sin cuota ni créditos: insufficient_credits y ninguna reserva');
