@@ -217,12 +217,20 @@ language sql stable security definer set search_path = public as $$
 $$;
 
 -- Selección vigente: solo parejas propias no retiradas, y como mucho las permitidas (si no, no vale: hay que elegir).
+-- Transición desde 0019 (sin bloqueos): mientras el usuario no haya guardado ninguna selección en 0025, vale la que ya
+-- tenía en el sistema anterior (characters.active, que 0019 mantenía y 0025 ya no modifica). No es una elección nueva:
+-- conserva el acceso que el usuario tenía el día anterior. Si esa selección anterior ya no cabe en lo permitido (p. ej.
+-- canceló un plan con 3 parejas activas), no vale y el usuario elige.
 create or replace function public.partners_selected(p_user uuid) returns uuid[]
 language plpgsql stable security definer set search_path = public as $$
 declare sel uuid[]; lim integer := public.partners_limit(p_user);
 begin
-  select array(select c.id from public.characters c join public.partner_selection s on s.user_id = c.user_id
-                where c.user_id = p_user and c.deleted_at is null and c.id = any(s.character_ids)) into sel;
+  if exists (select 1 from public.partner_selection s where s.user_id = p_user) then
+    select array(select c.id from public.characters c join public.partner_selection s on s.user_id = c.user_id
+                  where c.user_id = p_user and c.deleted_at is null and c.id = any(s.character_ids)) into sel;
+  else
+    select array(select c.id from public.characters c where c.user_id = p_user and c.deleted_at is null and c.active) into sel;
+  end if;
   if cardinality(sel) = 0 or cardinality(sel) > lim then return '{}'; end if;
   return sel;
 end $$;

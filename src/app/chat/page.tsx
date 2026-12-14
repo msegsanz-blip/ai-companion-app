@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
+import { VOICE_CREDITS_LABEL } from "@/components/kascai/voice-credits-toggle";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/kascai/icons";
 import { AccountMenu } from "@/components/kascai/account-menu";
@@ -922,13 +923,14 @@ export default function ChatPage() {
             <div data-notice="voice" data-testid="voice-offer" className="mb-2 rounded-2xl border border-line bg-cream-2/60 px-3 py-2 text-[13px] leading-snug" role="status">
               {voiceOfferState === "done" ? (
                 <p className="text-ink">
-                  Notas de voz con créditos activadas. La próxima respuesta con voz usará tus créditos si no te quedan notas incluidas.
-                  Puedes desactivarlo en <Link href="/cuenta" className="font-semibold underline">Perfil y configuración</Link>.
+                  Notas de voz con créditos activadas: cada nota de voz adicional consume {voicePriceText(billing?.prices, voiceOffer.credits).replace(" por nota", "")}
+                  cuando no te quedan notas incluidas. Puedes desactivarlo cuando quieras en{" "}
+                  <Link href="/cuenta" className="font-semibold underline">Perfil y configuración</Link>.
                 </p>
               ) : (
                 <p className="text-ink-soft">
                   {voiceOffer.reason === "needs_activation"
-                    ? `Respuesta por escrito: no te quedan notas de voz incluidas. Con tus créditos: ${voicePriceText(billing?.prices, voiceOffer.credits)}, sin confirmar cada vez.`
+                    ? `Respuesta por escrito: no te quedan notas de voz incluidas. Si activas «${VOICE_CREDITS_LABEL}»: ${voicePriceText(billing?.prices, voiceOffer.credits)}, sin confirmar cada vez y desactivable cuando quieras.`
                     : `Respuesta por escrito: te has quedado sin notas de voz incluidas y sin créditos suficientes. Con créditos: ${voicePriceText(billing?.prices, voiceOffer.credits)}.`}
                 </p>
               )}

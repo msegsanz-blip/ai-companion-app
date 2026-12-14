@@ -1,8 +1,11 @@
 // E2E del bloque C con SUPABASE REAL + Venice SIMULADO (tests/fakes/fake-venice-mod.mjs). Ninguna llamada real a Venice.
 // Cuenta temporal creada aquí y borrada al final (con sus archivos). Los créditos son movimientos internos de prueba.
-// Cubre: cuota de notas de Premium por cuenta y ciclo (no por pareja), créditos solo con autorización, nota larga,
+// Cubre: cuota de notas de Premium por cuenta y ciclo (no por pareja), créditos solo con autorización, nota de formato
+// único (0025: sin «audio_long»; una respuesta larga se acorta a ≤ 20 s y cuesta 1 crédito),
 // reintento y duplicados simultáneos sin doble cobro, fallo del TTS sin cobro, revocación, renovación, aislamiento
 // entre parejas, foto anotada y cobrada una vez, y caducidad de reservas con/sin evidencia de entrega (0022).
+// ATENCIÓN: escribe en el Supabase indicado. NO ejecutar contra el Supabase real sin autorización expresa (F3: solo se
+// actualizó a las reglas de 0025, no se ejecutó). Requiere 0025 aplicada.
 // Requiere: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY. Uso: node tests/e2e/billing-c-real-e2e.js [app] [fake-venice]
 const { request } = require("playwright");
 const crypto = require("crypto");
@@ -157,8 +160,11 @@ let userId = null;
     await rpc("billing_release", { p_user: userId, p_hold: orphan.hold_id, p_reason: "failed" });
     check("   la reserva huérfana se libera sin coste (movimientos netos 0)", JSON.stringify(await net(orphan.hold_id)) === "[0,0]" && (await bal()).reserved === 0);
     x = await step(async () => { const q = await send(A.id, "Mándame un audio largo [[reply_long]]"); return { s: q.status(), j: await q.json() }; });
-    const longHold = (await holds()).filter((h) => h.kind === "audio_long").at(-1);
-    check("nota larga: exactamente 2 créditos, cobrada una vez", x.out.s === 200 && x.out.j.audio?.status === "ok" && longHold?.status === "captured" && longHold?.credits === 2 && x.d === -2 && x.reserved === 0 && JSON.stringify(await net(longHold.id)) === "[-2,0]", `Δ${x.d} ${longHold?.status}`);
+    const longHold = (await holds()).filter((h) => h.kind === "audio").at(-1);
+    check("respuesta larga: nota de formato único (audio), exactamente 1 crédito y cobrada una vez; ninguna reserva «audio_long»",
+      x.out.s === 200 && x.out.j.audio?.status === "ok" && longHold?.status === "captured" && longHold?.credits === 1 && x.d === -1 && x.reserved === 0
+        && JSON.stringify(await net(longHold.id)) === "[-1,0]" && !(await holds()).some((h) => h.kind === "audio_long"),
+      `Δ${x.d} ${longHold?.status} ${longHold?.credits}`);
     for (const m of ["[[tts_500]]", "[[tts_timeout]]"]) {
       x = await step(async () => (await send(A.id, `Mándame un audio ${m}`)).status());
       const h = (await holds()).at(-1);

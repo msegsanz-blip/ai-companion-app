@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -105,4 +106,20 @@ test("correo de soporte: solo si está configurado y es válido", () => {
   assert.equal(supportEmail(""), null);
   assert.equal(supportEmail("no-es-un-correo"), null);
   assert.equal(supportEmail("  ayuda@ejemplo.test "), "ayuda@ejemplo.test");
+});
+
+test("FAQ (0025/F3/F4): voz con autorización, bajadas con retención y sin textos anteriores", () => {
+  // content.ts importa sin extensión (resolución de Next): se comprueba su texto.
+  const all = readFileSync("src/lib/kascai/content.ts", "utf8") + nbsp(plansFaqText(OFFER));
+  assert.match(all, /«Utilizar mis créditos para notas de voz adicionales»/);
+  assert.match(all, /cada nota adicional consume \$\{voiceCredits\(offer\)\}/);
+  assert.match(all, /desactivado por defecto/);
+  assert.match(all, /si una nota falla, no se descuenta nada/);
+  assert.match(all, /final del periodo que ya has pagado/);
+  assert.match(all, /Las demás se eliminan definitivamente ese día/);
+  assert.match(all, /no se pueden recuperar/);
+  assert.match(all, /Eliminar una pareja es definitivo/);
+  assert.doesNotMatch(all, /puedes recuperarlas|podrás recuperar/);
+  assert.match(all, /salvo en las notas de voz adicionales/);
+  assert.doesNotMatch(all, /quedan bloqueadas|hasta 3 parejas; para crear|no para enviar más mensajes|nota larga/);
 });

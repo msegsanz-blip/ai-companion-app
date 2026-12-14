@@ -1,4 +1,9 @@
-import { partnersByPlanText, plansFaqText, type Offer } from "./offer";
+import { creditsText, partnersByPlanText, plansFaqText, type Offer } from "./offer";
+
+const voiceCredits = (o: Offer | null) => {
+  const n = o?.prices.find((p) => p.kind === "audio")?.credits;
+  return typeof n === "number" ? creditsText(n) : "créditos";
+};
 
 /**
  * Contenido de la landing de Kascai. Textos propios (no reutilizados de Rolkyn).
@@ -76,7 +81,7 @@ export function faq(offer: Offer | null) {
   },
   {
     q: "¿Qué pasa con mis parejas si cambio a un plan inferior o cancelo?",
-    a: "No se borra ninguna. Siguen activas las que has usado más recientemente, hasta el límite del nuevo plan, y puedes elegir cuáles en «Mis parejas». Las demás quedan bloqueadas: conservan su conversación y sus recuerdos, pero no puedes chatear con ellas hasta que las actives o vuelvas a un plan superior. Cada cuenta puede conservar hasta 3 parejas; para crear otra tendrías que eliminar una.",
+    a: "Si cancelas o hay un problema con un pago, no se borra ninguna: conservas todas tus parejas con su conversación y sus recuerdos. Sin suscripción puedes seguir con créditos hablando con una pareja a la vez, que eliges tú en «Mis parejas». Si bajas a un plan con menos parejas, el cambio se aplica al final del periodo que ya has pagado y antes eliges tú cuáles conservas; nunca se elige sola. Las demás se eliminan definitivamente ese día, con sus conversaciones, recuerdos y archivos, y no se pueden recuperar. Te lo pediremos confirmar antes y, hasta esa fecha, puedes anular el cambio.",
   },
   {
     q: "¿Puedo cambiar su voz?",
@@ -92,7 +97,7 @@ export function faq(offer: Offer | null) {
   },
   {
     q: "¿Qué pasa con mis datos?",
-    a: "Tus conversaciones se usan para que tu pareja te responda y te recuerde, y se procesan con proveedores de inteligencia artificial. Puedes eliminar cada pareja por separado desde «Mis parejas», o tu cuenta y todos tus datos desde tu perfil.",
+    a: "Tus conversaciones se usan para que tu pareja te responda y te recuerde, y se procesan con proveedores de inteligencia artificial. Puedes eliminar cada pareja por separado desde «Mis parejas», o tu cuenta y todos tus datos desde tu perfil. Eliminar una pareja es definitivo: se borran su conversación, sus recuerdos y sus archivos, y no se puede deshacer.",
   },
   {
     q: "¿Cómo funcionan los planes y los créditos?",
@@ -102,7 +107,11 @@ export function faq(offer: Offer | null) {
   },
   {
     q: "¿Qué pasa cuando termina la prueba gratuita?",
-    a: "Tu pareja y vuestra conversación se guardan. Para seguir hablando, elige un plan: continuaréis justo donde lo dejasteis. Los créditos sirven para fotos, notas de voz y vídeos, no para enviar más mensajes.",
+    a: "Tu pareja y vuestra conversación se guardan. Para seguir hablando, elige un plan o añade horas de conversación con créditos: continuaréis justo donde lo dejasteis.",
+  },
+  {
+    q: "¿Cómo funcionan las notas de voz?",
+    a: `Tu pareja puede responderte con notas de voz de hasta 20 segundos. Los planes incluyen un número de notas al mes. Cuando se acaban, te responde por escrito, salvo que actives «Utilizar mis créditos para notas de voz adicionales» en tu perfil: entonces cada nota adicional consume ${voiceCredits(offer)}, sin pedirte confirmación cada vez. Está desactivado por defecto, puedes desactivarlo cuando quieras y, si una nota falla, no se descuenta nada.`,
   },
   ];
 }

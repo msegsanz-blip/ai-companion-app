@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { VoiceCreditsToggle } from "@/components/kascai/voice-credits-toggle";
 import { KascaiLogo } from "@/components/kascai/brand";
 import { Icon } from "@/components/kascai/icons";
 import { AccountMenu } from "@/components/kascai/account-menu";
@@ -18,31 +19,19 @@ export default function AccountPage() {
   const [typed, setTyped] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Uso automático de créditos para notas de voz (autorización única, se puede retirar aquí).
-  const [voiceAuto, setVoiceAuto] = useState<boolean | null>(null);
-  const [voiceBusy, setVoiceBusy] = useState(false);
-  const [voiceError, setVoiceError] = useState<string | null>(null);
+  // Autorización voluntaria para usar créditos en notas de voz adicionales (desactivada por defecto, revocable aquí).
+  const [voice, setVoice] = useState<{ enabled: boolean; price: number } | null>(null);
 
   useEffect(() => {
     fetch("/api/billing/summary", { cache: "no-store" })
-      .then(async (res) => (res.ok ? setVoiceAuto((await res.json())?.voiceAutoCredits === true) : undefined))
+      .then(async (res) => {
+        if (!res.ok) return;
+        const d = await res.json();
+        const price = (d?.contentPrices as { kind: string; credits: number }[] | undefined)?.find((p) => p.kind === "audio")?.credits ?? 1;
+        setVoice({ enabled: d?.voiceAutoCredits === true, price });
+      })
       .catch(() => undefined);
   }, []);
-
-  async function toggleVoiceAuto(enabled: boolean) {
-    setVoiceBusy(true);
-    setVoiceError(null);
-    try {
-      const res = await fetch("/api/account/voice-credits", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled }) });
-      const d = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(d?.error ?? "No se pudo guardar. Inténtalo de nuevo.");
-      setVoiceAuto(d?.enabled === true);
-    } catch (e) {
-      setVoiceError(e instanceof Error ? e.message : "No se pudo guardar.");
-    } finally {
-      setVoiceBusy(false);
-    }
-  }
 
   useEffect(() => {
     fetch("/api/auth/me", { cache: "no-store" })
@@ -111,23 +100,12 @@ export default function AccountPage() {
           </p>
         </section>
 
-        {voiceAuto !== null && (
+        {voice && (
           <section aria-labelledby="voz" className="mt-6 rounded-[1.75rem] border border-line bg-paper p-6 shadow-soft">
-            <h2 id="voz" className="text-lg font-semibold">Notas de voz con créditos</h2>
-            <label className="mt-3 flex items-start gap-3 text-sm text-ink-soft">
-              <input
-                type="checkbox"
-                className="mt-0.5 h-5 w-5 shrink-0 accent-brand"
-                checked={voiceAuto}
-                disabled={voiceBusy}
-                onChange={(e) => toggleVoiceAuto(e.target.checked)}
-              />
-              <span>
-                Cuando tu plan no incluya más notas de voz, usar mis créditos para que tu pareja te responda con su voz:{" "}
-                1 crédito por nota y 2 si es larga. Sin confirmar cada nota. Si una nota falla, no se descuenta nada.
-              </span>
-            </label>
-            {voiceError && <p role="alert" className="mt-2 text-sm text-brand-deep">{voiceError}</p>}
+            <h2 id="voz" className="text-lg font-semibold">Notas de voz adicionales</h2>
+            <div className="mt-3">
+              <VoiceCreditsToggle enabled={voice.enabled} price={voice.price} />
+            </div>
           </section>
         )}
 

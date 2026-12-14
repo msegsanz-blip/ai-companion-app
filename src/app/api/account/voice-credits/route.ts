@@ -4,9 +4,10 @@ import { setVoiceAutoCredits } from "@/lib/server/billing";
 import { badRequest, errorResponse, readJson } from "@/lib/server/http";
 
 /**
- * Autorización única (y su retirada) para usar créditos comprados en las notas de voz de la pareja cuando no quedan
- * notas incluidas en el plan (decisión del usuario, 2026-12-12). Se guarda en el servidor; con ella activada no se
- * pide confirmación por cada nota. No cambia precios: 1 crédito por nota normal, 2 por nota larga.
+ * «Utilizar mis créditos para notas de voz adicionales»: autorización voluntaria, desactivada por defecto y revocable
+ * en cualquier momento, para usar créditos en las notas de voz de la pareja cuando no quedan notas incluidas en el plan.
+ * Se guarda en el servidor; con ella activada no se pide confirmación por cada nota. Precio: tarifa `audio` (1 crédito
+ * por nota, formato único desde 0025). Si la generación falla, la reserva se libera y no se descuenta nada.
  */
 export async function POST(request: Request) {
   if (!isSupabaseConfigured()) return badRequest("No disponible.", 404);
