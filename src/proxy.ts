@@ -3,6 +3,7 @@ import { createServerClient } from "@supabase/ssr";
 import { AGE_COOKIE, verifyAgeToken } from "@/lib/age/token";
 import { isKnownAppPath, isPublicPath } from "@/lib/age/public-paths";
 import { isAccountRequiredPath } from "@/lib/auth/config";
+import { hasSessionCookie } from "@/lib/auth/session-cookie";
 import { deploymentMode } from "@/lib/deployment";
 import { isSameOriginRequest, needsOriginCheck } from "@/lib/request-origin";
 
@@ -21,6 +22,13 @@ export async function proxy(request: NextRequest) {
   // Tras declararse menor, la puerta de edad muestra directamente el bloqueo (no un formulario que no sirve).
   if (pathname === "/verificar-edad" && request.cookies.get("age_blocked")?.value === "1") {
     return NextResponse.redirect(new URL("/bloqueado", request.url));
+  }
+  // Portada con sesión: se sirve su variante estática con la cabecera de usuario (la dirección sigue siendo «/»). Solo
+  // mira si existe la cookie de sesión; no autentica (ver src/lib/auth/session-cookie.ts).
+  if (pathname === "/" && hasSessionCookie(request.cookies.getAll())) {
+    const url = request.nextUrl.clone();
+    url.pathname = "/inicio-con-sesion";
+    return NextResponse.rewrite(url);
   }
   if (isPublicPath(pathname)) return NextResponse.next(); // sin contenido privado ni llamadas de pago
   // Ruta que no existe: se muestra la 404 en español sin pasar por la puerta de edad (UX-031). La 404 es estática y
@@ -44,7 +52,8 @@ export async function proxy(request: NextRequest) {
     return NextResponse.json({ error: "Verificación de edad requerida", code: "age_required" }, { status: 403 });
   }
   const url = new URL("/verificar-edad", request.url);
-  url.searchParams.set("next", pathname);
+  // Se conserva la consulta (p. ej. /acceder?modo=registro) para volver exactamente a la acción elegida.
+  url.searchParams.set("next", pathname + request.nextUrl.search);
   return NextResponse.redirect(url);
 }
 

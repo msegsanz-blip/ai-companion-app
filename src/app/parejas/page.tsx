@@ -99,7 +99,7 @@ export default function PartnersPage() {
 
   return (
     <div className="min-h-dvh bg-cream text-ink">
-      <header className="border-b border-line/70 bg-cream/85 backdrop-blur-xl">
+      <header className="relative z-20 border-b border-line/70 bg-cream/85 backdrop-blur-xl">
         <div className="mx-auto flex h-16 max-w-5xl items-center justify-between px-5">
           <KascaiLogo />
           <AccountMenu />

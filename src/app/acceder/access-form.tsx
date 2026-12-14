@@ -6,15 +6,25 @@ import { KascaiLogo } from "@/components/kascai/brand";
 import { btn } from "@/components/kascai/ui";
 
 type Step = "options" | "email" | "code";
+type Mode = "login" | "signup" | null;
+
+/** Textos según la acción elegida en la cabecera de inicio; sin modo, los textos generales de siempre. */
+const COPY: Record<"login" | "signup" | "both", { title: string; intro: string }> = {
+  login: { title: "Inicia sesión", intro: "Sin contraseñas: entra con la misma opción con la que te registraste. Tu pareja y vuestras conversaciones te esperan." },
+  signup: { title: "Crea tu cuenta", intro: "Sin contraseñas y gratis para empezar, sin tarjeta. Crea tu cuenta y conoce a tu pareja en un minuto." },
+  both: { title: "Entra o crea tu cuenta", intro: "Sin contraseñas. Tu pareja y vuestras conversaciones se guardan en tu cuenta y las recuperas en cualquier dispositivo." },
+};
 
 export function AccessForm({
   enabled,
+  mode = null,
   providers,
   resendSeconds,
   initialError,
   notice,
 }: {
   enabled: boolean;
+  mode?: Mode;
   providers: { email: boolean; google: boolean; apple: boolean };
   resendSeconds: number;
   initialError: string | null;
@@ -90,12 +100,12 @@ export function AccessForm({
       <KascaiLogo className="mb-10" />
       <div className="animate-rise">
         <h1 className="font-display text-3xl font-bold leading-tight tracking-tight">
-          {step === "code" ? "Revisa tu correo" : "Entra o crea tu cuenta"}
+          {step === "code" ? "Revisa tu correo" : COPY[mode ?? "both"].title}
         </h1>
         <p className="mt-3 text-[15px] leading-relaxed text-ink-soft">
           {step === "code"
             ? "Escribe el código para entrar. Caduca en unos minutos."
-            : "Sin contraseñas. Tu pareja y vuestras conversaciones se guardan en tu cuenta y las recuperas en cualquier dispositivo."}
+            : COPY[mode ?? "both"].intro}
         </p>
       </div>
 
@@ -242,6 +252,15 @@ export function AccessForm({
             </p>
           )}
         </div>
+      )}
+
+      {enabled && mode && step !== "code" && (
+        <p className="mt-6 text-center text-sm text-ink-soft">
+          {mode === "login" ? "¿Aún no tienes cuenta? " : "¿Ya tienes cuenta? "}
+          <Link href={mode === "login" ? "/acceder?modo=registro" : "/acceder?modo=entrar"} className="font-semibold text-ink underline underline-offset-2">
+            {mode === "login" ? "Regístrate" : "Inicia sesión"}
+          </Link>
+        </p>
       )}
 
       <p className="mt-8 text-center text-xs text-ink-soft">

@@ -92,6 +92,8 @@ async function account(browser, label, viewport) {
     const womanVoice = await voiceText();
     check("crear: voz inicial entre las cuatro de «Mujer», sin texto de género", ["Cálida", "Serena", "Alegre", "Profunda"].includes(womanVoice) && !/femenina|masculina/.test(await main()), womanVoice);
     // Cambiar la identidad tras el retrato: la voz pasa al grupo nuevo (mismo tono) sin regenerar.
+    // Antes, esperar a que termine el desplazamiento suave hasta el retrato (si no, el clic cae donde estaba la opción).
+    await p.waitForFunction(() => new Promise((ok) => { const y = scrollY; setTimeout(() => ok(scrollY === y), 250); }), null, { timeout: 5000 }).catch(() => {});
     await p.getByRole("radio", { name: "No binario" }).check({ force: true });
     const nbVoice = await voiceText();
     check("crear: al cambiar a «No binario» la voz pasa a su grupo sin regenerar", ["Claro", "Suave", "Cercano", "Sereno"].includes(nbVoice) && (await p.getByRole("button", { name: /Confirmar y hablar/ }).isEnabled()), `${womanVoice} → ${nbVoice}`);

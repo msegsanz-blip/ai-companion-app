@@ -252,7 +252,7 @@ export default function PlansPage({ offer }: { offer: Offer | null }) {
 
   return (
     <div className="min-h-dvh bg-cream text-ink">
-      <header className="border-b border-line/70 bg-cream/85 backdrop-blur-xl">
+      <header className="relative z-20 border-b border-line/70 bg-cream/85 backdrop-blur-xl">
         <div className="mx-auto flex h-16 max-w-5xl items-center justify-between px-5">
           <KascaiLogo />
           <div className="flex items-center gap-2">
@@ -638,7 +638,7 @@ function VisitorPlans({ offer }: { offer: Offer | null }) {
   const signup = "/acceder";
   return (
     <div className="min-h-dvh bg-cream text-ink" data-testid="planes-visitor">
-      <header className="border-b border-line/70 bg-cream/85 backdrop-blur-xl">
+      <header className="relative z-20 border-b border-line/70 bg-cream/85 backdrop-blur-xl">
         <div className="mx-auto flex h-16 max-w-5xl items-center justify-between px-5">
           <KascaiLogo />
           <Link href={signup} data-testid="visitor-login" className={`${btn.base} ${btn.ghost} ${btn.size.md}`}>

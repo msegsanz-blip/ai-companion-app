@@ -23,6 +23,9 @@ export default function AgeGatePage() {
   // Los años dependen de la fecha actual: se calculan en el navegador, no durante el prerender (año 0 = aún no).
   const currentYear = useSyncExternalStore(noSubscribe, () => new Date().getFullYear(), () => 0);
   const years = currentYear ? yearOptions(new Date(currentYear, 6, 1)) : [];
+  // Hasta que la página no está hidratada (año 0) el formulario está inactivo: lo que se eligiera antes se perdería al
+  // hidratar (React restablece los controles a su estado vacío) y el botón quedaría desactivado sin explicación.
+  const ready = currentYear !== 0;
   const complete = Boolean(day && month && year);
   const birthdate = complete ? birthdateFromParts(day, month, year) : null;
   const invalidDate = complete && !birthdate;
@@ -67,7 +70,8 @@ export default function AgeGatePage() {
         </p>
       </div>
 
-      <form onSubmit={submit} className="mt-7 space-y-4" noValidate>
+      <form onSubmit={submit} className="mt-7" noValidate aria-busy={!ready}>
+        <fieldset disabled={!ready} className="min-w-0 space-y-4">
         <fieldset>
           <legend className="mb-2 block text-sm font-medium text-ink">Fecha de nacimiento</legend>
           <div className="grid grid-cols-[3.75rem_1fr_4.75rem] gap-1.5 sm:grid-cols-[5rem_1fr_6rem] sm:gap-2">
@@ -157,6 +161,7 @@ export default function AgeGatePage() {
           </Link>
           .
         </p>
+        </fieldset>
       </form>
     </main>
   );

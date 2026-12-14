@@ -9,6 +9,9 @@ const providerLabel = (p: string) => (p === "google" ? "Google" : p === "apple" 
 
 /**
  * Menú de la cuenta (solo con cuentas de Supabase): correo con el que se ha entrado y «Cerrar sesión».
+ * El panel se dibuja dentro de la cabecera, que crea su propio contexto de apilamiento (backdrop-blur): por eso la
+ * CABECERA que lo contiene debe estar por encima del contenido de la página («relative z-20»), o las fotos y tarjetas
+ * posicionadas que vienen después lo tapan (prueba: tests/e2e/account-menu-e2e.js).
  * Cerrar sesión no borra la cuenta, la pareja ni las conversaciones: solo la sesión de este dispositivo.
  */
 export function AccountMenu({ onBeforeLogout }: { onBeforeLogout?: () => void }) {

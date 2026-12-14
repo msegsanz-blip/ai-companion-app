@@ -21,13 +21,14 @@ async function passAgeGate(p) {
   const errs = [];
   p.on("pageerror", (e) => errs.push(e.message));
 
-  // 1. Landing → «Crear mi pareja» → edad → acceso
+  // 1. Landing → «Registrarse» (cabecera) → edad → registro
   await p.goto(BASE + "/");
-  await p.click("header >> text=Crear mi pareja");
+  await p.click("header >> text=Registrarse");
   await p.waitForURL(/verificar-edad/);
   await passAgeGate(p);
   await p.waitForURL(/\/acceder/);
-  check("landing → edad → /acceder (sin cuenta no se entra en /crear)", p.url().includes("/acceder") && p.url().includes("next=%2Fcrear"));
+  check("landing «Registrarse» → edad → /acceder en modo registro", p.url().includes("/acceder?modo=registro"), p.url());
+  check("registro: título «Crea tu cuenta» y enlace a «Inicia sesión»", (await p.locator("h1").innerText()) === "Crea tu cuenta" && (await p.locator("a[href='/acceder?modo=entrar']").count()) === 1);
   check("Apple visible pero desactivado («próximamente»)", (await p.locator("button:has-text('Apple')").isDisabled()) && (await p.locator("text=próximamente").count()) === 1);
   check("Google disponible (AUTH_GOOGLE_ENABLED=true)", (await p.locator("button:has-text('Continuar con Google')").count()) === 1);
 
@@ -86,6 +87,37 @@ async function passAgeGate(p) {
   check("tras cerrar sesión, /chat exige volver a entrar", r2.status() === 307 && r2.headers().location.includes("/acceder"));
   const api = await p2.request.get(BASE + "/api/companion");
   check("API privada sin sesión: 401", api.status() === 401);
+
+  // 8b. Landing sin sesión → «Iniciar sesión» → acceso de usuario registrado → su pareja; con sesión, cabecera de siempre
+  await p2.goto(BASE + "/");
+  check("sin sesión: cabecera con «Iniciar sesión» y «Registrarse»", (await p2.locator("header >> text=Iniciar sesión").count()) === 1 && (await p2.locator("header >> text=Registrarse").count()) === 1);
+  await p2.click("header >> text=Iniciar sesión");
+  await p2.waitForURL(/\/acceder\?modo=entrar/);
+  // Navegación en cliente: la URL cambia antes que el contenido y Next conserva la página anterior oculta en el DOM.
+  await p2.waitForSelector("h1:text-is('Inicia sesión')", { timeout: 10000 }).catch(() => {});
+  check("«Iniciar sesión» → /acceder en modo entrar, distinto del registro", (await p2.locator("h1:visible").allInnerTexts()).join() === "Inicia sesión" && (await p2.locator("main a[href='/acceder?modo=registro']:visible").count()) === 1, (await p2.locator("h1:visible").allInnerTexts()).join(" | "));
+  await p2.waitForTimeout(5500); // espera de reenvío del mismo correo (AUTH_OTP_RESEND_SECONDS=5) desde el paso 4
+  await p2.check("input[type=checkbox]");
+  await p2.click("text=Continuar con correo electrónico");
+  await p2.fill("input[type=email]", "nuevo@test.local");
+  await p2.click("text=Enviarme el código");
+  await p2.waitForSelector("input[aria-label='Código de 6 dígitos']");
+  await p2.fill("input[aria-label='Código de 6 dígitos']", (await fake("/__state")).codes["nuevo@test.local"]);
+  await p2.waitForURL(/\/chat/, { timeout: 15000 });
+  check("inicio de sesión de usuario registrado: entra en su chat (misma cuenta)", p2.url().endsWith("/chat") && (await fake("/__state")).users.filter((u) => u.email === "nuevo@test.local").length === 1);
+  await p2.goto(BASE + "/");
+  await p2.waitForSelector("header >> text=Crear mi pareja");
+  check("con sesión: cabecera de siempre («Entrar», «Crear mi pareja»), sin «Iniciar sesión» ni «Registrarse»", (await p2.locator("header >> text=Iniciar sesión").count()) === 0 && (await p2.locator("header >> text=Registrarse").count()) === 0 && (await p2.locator("header a[href='/acceder']").count()) === 1);
+  // Navegación interna (sin recarga): del logotipo de /parejas a la portada, también con la cabecera de usuario
+  await p2.goto(BASE + "/parejas");
+  await p2.click("header a[aria-label='Kascai, inicio']");
+  await p2.waitForURL(BASE + "/");
+  await p2.waitForTimeout(800);
+  check("navegación interna a la portada con sesión: cabecera de usuario", (await p2.locator("header a:visible", { hasText: "Crear mi pareja" }).count()) === 1 && (await p2.locator("header a:visible", { hasText: "Registrarse" }).count()) === 0);
+  await p2.request.post(BASE + "/api/auth/logout");
+  await p2.goto(BASE + "/");
+  check("tras cerrar sesión: cabecera de visitante", (await p2.locator("header a:visible", { hasText: "Registrarse" }).count()) === 1 && (await p2.locator("header a:visible", { hasText: "Crear mi pareja" }).count()) === 0);
+  await p2.waitForTimeout(5500); // espera de reenvío de nuevo@test.local antes del paso 11
 
   // 9. Google (OAuth con PKCE) y vinculación por correo verificado
   await fetch(`${FAKE}/__google-email?email=nuevo@test.local`);

@@ -10,7 +10,11 @@ const ERRORS: Record<string, string> = {
   terms: "Acepta los términos y la política de privacidad para continuar.",
 };
 
-/** Pantalla única de acceso y registro. Con sesión válida no se vuelve a pedir: se continúa directamente. */
+/**
+ * Pantalla de acceso y registro (mismo flujo sin contraseñas: código por correo o Google). «?modo=entrar» y
+ * «?modo=registro» (botones «Iniciar sesión» y «Registrarse» de la cabecera de inicio) solo adaptan los textos a la
+ * acción elegida. Con sesión válida no se vuelve a pedir: se continúa directamente.
+ */
 export default function AccessPage({ searchParams }: PageProps<"/acceder">) {
   return (
     <Suspense
@@ -26,7 +30,7 @@ export default function AccessPage({ searchParams }: PageProps<"/acceder">) {
 }
 
 async function AccessGate({ searchParams }: { searchParams: PageProps<"/acceder">["searchParams"] }) {
-  const { error, sesion, cuenta } = await searchParams;
+  const { error, sesion, cuenta, modo } = await searchParams;
   const enabled = isSupabaseConfigured();
   if (enabled) {
     const supabase = await getSupabaseServerClient();
@@ -36,6 +40,7 @@ async function AccessGate({ searchParams }: { searchParams: PageProps<"/acceder"
   return (
     <AccessForm
       enabled={enabled}
+      mode={modo === "registro" ? "signup" : modo === "entrar" ? "login" : null}
       providers={authProviders()}
       resendSeconds={otpResendSeconds()}
       initialError={typeof error === "string" ? (ERRORS[error] ?? null) : null}
