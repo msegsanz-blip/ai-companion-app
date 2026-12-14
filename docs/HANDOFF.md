@@ -1,6 +1,16 @@
 # Continuación
 
-**Última sesión:** 2026-12-14 (ver 5g) · Anterior: 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
+**Última sesión:** 2026-12-14 (ver 5h) · Anterior: 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
+
+## Sesión 5h (2026-12-14): corrección de voz publicada en la Preview (`8f460a8`)
+- Push autorizado de `e56f586`, `9adebee`, `8f460a8` → `dpl_48LQwxzj1rDtE73XaTWHCMPwZajW` READY (Preview). Producción
+  sigue en su despliegue del 30-11; `main` intacto. Sin migraciones ni escrituras en el Supabase real.
+- Humo sin escrituras ni pagos: 16/17 (8 muestras idénticas y reproducibles, puerta de edad, /crear y APIs sin
+  sesión → acceso/401). El FAIL es de la prueba (`/api/status` consultado antes de la puerta de edad); el commit
+  desplegado se confirmó por la API de Vercel. Saldo de Venice igual antes y después (9,85108336 $).
+- NO verificado en la Preview: «Quiero oír tu voz» con Premium, rechazo real del TTS e Identidad con sesión. Requieren
+  una cuenta (escritura en el Supabase real) y llamadas de pago al modelo/TTS: pendiente de autorización o de la
+  prueba manual del usuario en Safari de iPhone.
 
 ## Sesión 5g (2026-12-14): notas de voz, incidente f93c8ebd (solo local, sin push)
 - Incidente (Safari iPhone, Premium, pareja Sandy, voz «nb-cercano»): (1) a «Quiero oír tu voz» y «Voz» Sandy dijo
