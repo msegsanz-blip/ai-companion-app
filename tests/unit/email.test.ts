@@ -173,6 +173,17 @@ test("configuración: desactivado por defecto, remitente y respuesta, URLs HTTPS
   assert.equal(emailConfig({ APP_BASE_URL: "http://localhost:3100" }).baseUrl, "http://localhost:3100");
   assert.ok(allowedRecipient(on, "A@x.com") && allowedRecipient(on, "q@test.dev") && !allowedRecipient(on, "q@other.dev"));
   assert.ok(allowedRecipient(off, "cualquiera@x.com"));
+  // Base del logotipo: admite ruta (bucket público), rechaza HTTP, parámetros y credenciales.
+  const B = "https://ref.supabase.co/storage/v1/object/public/email-assets";
+  assert.equal(emailConfig({ EMAIL_ASSET_BASE_URL: B + "/" }).assetBaseUrl, B);
+  assert.equal(emailConfig({ EMAIL_ASSET_BASE_URL: "https://cdn.kascai.com" }).assetBaseUrl, "https://cdn.kascai.com");
+  for (const bad of ["http://cdn.kascai.com/x", B + "?token=1", B + "#a", "https://u:p@cdn.kascai.com", "javascript:alert(1)"])
+    assert.equal(emailConfig({ EMAIL_ASSET_BASE_URL: bad }).assetBaseUrl, null, bad);
+  // Preview sin lista (o con una lista vacía): no se envía a nadie.
+  assert.ok(!allowedRecipient(emailConfig({ VERCEL_ENV: "preview" }), "cualquiera@x.com"));
+  assert.ok(!allowedRecipient(emailConfig({ VERCEL_ENV: "preview", EMAIL_ALLOWLIST: " , " }), "cualquiera@x.com"));
+  assert.ok(allowedRecipient(emailConfig({ VERCEL_ENV: "preview", EMAIL_ALLOWLIST: "a@x.com" }), "a@x.com"));
+  assert.ok(allowedRecipient(emailConfig({ VERCEL_ENV: "production" }), "cualquiera@x.com"));
 });
 
 test("configuración: fecha de activación de la bienvenida (ISO con zona) e intervalo de barrido", () => {

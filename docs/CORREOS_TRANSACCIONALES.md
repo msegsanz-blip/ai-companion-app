@@ -97,7 +97,8 @@ Nuevos:
 - `public/email/kascai-logo.png` (logotipo oficial completo, 744×247, mostrado a 248×82) y
   `scripts/generate-email-logo.mjs`.
 - Pruebas: `tests/unit/email.test.ts`, `tests/db/email-outbox.test.sql`, `tests/db/email-concurrency.test.sh`,
-  `tests/db/rollback-0026.test.sh`, `tests/e2e/email-e2e.js`, `tests/fakes/fake-resend.mjs`.
+  `tests/db/rollback-0026.test.sh`, `tests/e2e/email-e2e.js`, `tests/e2e/email-allowlist-e2e.js` (con lista y en
+  Preview sin lista, `MODE=preview-sin-lista`), `tests/fakes/fake-resend.mjs`.
 
 Modificados (solo para avisar; **sin cambiar la lógica de cobro, cuotas, créditos, parejas ni autenticación**):
 - `src/lib/payments/webhook.ts`: lee la fila previa de la suscripción (solo con correos activos) y, tras `synced`,
@@ -120,11 +121,11 @@ Modificados (solo para avisar; **sin cambiar la lógica de cobro, cuotas, crédi
 | `EMAIL_NOTIFICATIONS` | `on` | Interruptor general. Sin ella no se encola ni se envía nada (por eso el código es compatible sin 0026). |
 | `RESEND_API_KEY` | `re_…` (secreta) | Clave de Resend con permiso **solo de envío** («Sending access») y limitada al dominio `kascai.com`. Solo servidor. |
 | `APP_BASE_URL` | p. ej. `https://kascai.com` | Origen de los enlaces de los correos. HTTPS obligatorio. |
-| `EMAIL_ASSET_BASE_URL` | origen HTTPS **público** | Donde se sirve `/email/kascai-logo.png`. Por defecto `APP_BASE_URL`. La Preview está protegida (SSO): su logotipo no cargaría en un correo. |
+| `EMAIL_ASSET_BASE_URL` | base HTTPS **pública** (puede llevar ruta) | El logotipo se pide en `<base>/email/kascai-logo.png`, p. ej. un bucket público de Supabase: `https://<ref>.supabase.co/storage/v1/object/public/email-assets`. Sin parámetros, fragmento ni credenciales. Por defecto `APP_BASE_URL`. La Preview está protegida (SSO): su logotipo no cargaría en un correo. |
 | `EMAIL_WELCOME_SINCE` | fecha y hora ISO con zona, p. ej. `2027-01-15T10:00:00Z` | **Obligatoria para la bienvenida**: el momento de activación. Solo la reciben cuentas verificadas desde entonces (nunca las ya registradas). Sin ella no se envía ninguna. |
 | `EMAIL_FOLLOWUP_MS` | opcional, por defecto `20000` | Tiempo que la invocación que envía sigue viva, solo tras un error temporal, para repetirlo a los 15 s. `0` lo desactiva (todo reintento quedaría al planificador). |
 | `EMAIL_SWEEP_MS` | opcional, por defecto `60000` | Intervalo mínimo entre barridos de la cola con la actividad del chat (reintentos sin la tarea programada). |
-| `EMAIL_ALLOWLIST` | p. ej. `tu@correo.com,@kascai.com` | **Recomendado en Preview**: solo se envía a esas direcciones/dominios; el resto queda `skipped`. |
+| `EMAIL_ALLOWLIST` | p. ej. `tu@correo.com,@kascai.com` | **Obligatoria en Preview** (`VERCEL_ENV=preview`): sin ella, o vacía, no se envía a nadie. Solo se envía a esas direcciones exactas o dominios exactos (`@dominio`, sin subdominios); el resto queda `skipped: not_allowlisted` y no se reintenta. **No afecta al OTP** (lo envía Supabase Auth). Probado en `tests/e2e/email-allowlist-e2e.js`. |
 | `RESEND_WEBHOOK_SECRET` | `whsec_…` (secreta) | Opcional: firma del webhook de Resend para registrar entregas y rebotes. |
 | `EMAIL_FROM` / `EMAIL_REPLY_TO` | — | Opcionales; por defecto `Kascai <info@kascai.com>` y `help@kascai.com`. |
 | `CRON_SECRET` | ya existe | Lo usa `GET /api/email/dispatch`. |

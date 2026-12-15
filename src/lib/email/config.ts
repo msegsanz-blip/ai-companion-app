@@ -8,10 +8,12 @@
  *   EMAIL_FROM            remitente. Por defecto «Kascai <info@kascai.com>» (dominio verificado en Resend).
  *   EMAIL_REPLY_TO        respuesta. Por defecto help@kascai.com (buzón real).
  *   APP_BASE_URL          origen público de los enlaces (p. ej. https://kascai.com). Obligatorio para enviar.
- *   EMAIL_ASSET_BASE_URL  origen HTTPS público del logotipo (por defecto APP_BASE_URL). Debe ser accesible sin
- *                         sesión: la Preview de Vercel está protegida y sus imágenes no cargan en un correo.
- *   EMAIL_ALLOWLIST       opcional (Preview): direcciones o dominios (@dominio) separados por comas. Si existe, solo se
- *                         envía a ellos; el resto queda «skipped: not_allowlisted».
+ *   EMAIL_ASSET_BASE_URL  base HTTPS pública del logotipo (por defecto APP_BASE_URL); puede llevar ruta, p. ej. un
+ *                         bucket público: <base>/email/kascai-logo.png. Sin parámetros ni fragmento. Debe ser accesible
+ *                         sin sesión: la Preview de Vercel está protegida y sus imágenes no cargan en un correo.
+ *   EMAIL_ALLOWLIST       direcciones o dominios (@dominio) separados por comas. Si existe, solo se envía a ellos; el
+ *                         resto queda «skipped: not_allowlisted». En Preview (VERCEL_ENV=preview) es obligatoria: sin
+ *                         ella no se envía a nadie, para que un olvido nunca escriba a usuarios ajenos a las pruebas.
  *   RESEND_WEBHOOK_SECRET opcional: secreto de firma (whsec_…) del webhook de Resend para registrar entregas.
  *   EMAIL_WELCOME_SINCE   fecha y hora ISO de activación de la bienvenida (p. ej. 2027-01-15T10:00:00Z). Solo reciben
  *                         bienvenida las cuentas verificadas desde entonces; sin ella no se envía ninguna (así nunca
@@ -32,6 +34,8 @@ export type EmailConfig = {
   baseUrl: string | null;
   assetBaseUrl: string | null;
   allowlist: string[] | null;
+  /** Preview sin lista: no se envía a nadie. */
+  requireAllowlist: boolean;
   apiBase: string;
   welcomeSince: Date | null;
   sweepMs: number;
@@ -50,6 +54,15 @@ const origin = (v: string | undefined) => {
   } catch {
     return null;
   }
+};
+
+/** Base de recursos: como `origin`, pero conserva la ruta (sin «/» final). Rechaza parámetros y fragmentos. */
+const assetBase = (v: string | undefined) => {
+  const o = origin(v);
+  if (!o) return null;
+  const u = new URL(v!.trim());
+  if (u.search || u.hash || u.username || u.password) return null;
+  return o + u.pathname.replace(/\/+$/, "");
 };
 
 /** Solo fechas ISO completas con zona (evita que «2027-01-15» se interprete según la zona del servidor). */
@@ -76,8 +89,9 @@ export function emailConfig(env: Record<string, string | undefined> = process.en
     from: env.EMAIL_FROM?.trim() || DEFAULT_FROM,
     replyTo: env.EMAIL_REPLY_TO?.trim() || DEFAULT_REPLY_TO,
     baseUrl,
-    assetBaseUrl: origin(env.EMAIL_ASSET_BASE_URL) ?? baseUrl,
+    assetBaseUrl: assetBase(env.EMAIL_ASSET_BASE_URL) ?? baseUrl,
     allowlist: list.length ? list : null,
+    requireAllowlist: env.VERCEL_ENV === "preview",
     apiBase: (env.RESEND_API_BASE?.trim() || "https://api.resend.com").replace(/\/$/, ""),
     welcomeSince: isoDate(env.EMAIL_WELCOME_SINCE),
     sweepMs: sweep(env.EMAIL_SWEEP_MS),
@@ -86,8 +100,8 @@ export function emailConfig(env: Record<string, string | undefined> = process.en
 }
 
 /** ¿Se puede enviar a esta dirección con la lista de pruebas actual? */
-export function allowedRecipient(cfg: Pick<EmailConfig, "allowlist">, email: string) {
-  if (!cfg.allowlist) return true;
+export function allowedRecipient(cfg: Pick<EmailConfig, "allowlist"> & { requireAllowlist?: boolean }, email: string) {
+  if (!cfg.allowlist) return !cfg.requireAllowlist;
   const e = email.trim().toLowerCase();
   return cfg.allowlist.some((x) => (x.startsWith("@") ? e.endsWith(x) : e === x));
 }

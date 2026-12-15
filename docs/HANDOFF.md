@@ -1,6 +1,16 @@
 # Continuación
 
-**Última sesión:** 2026-12-15 (ver 5m) · Anterior: 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
+**Última sesión:** 2026-12-15 (ver 5n) · Anterior: 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
+
+## Sesión 5n (2026-12-15): preparación de la activación de correos en Preview (solo local, sin push; NADA activado)
+
+- Guía paso a paso: `docs/ACTIVACION_CORREOS_PREVIEW.md` (pasos 🔐 pendientes de autorización).
+- Token de Supabase de la sesión: **solo lectura** → 0026/0027 y Vault se aplican desde el editor SQL (paquete
+  `aplicar-0026-0027.sql` en una transacción, probado en réplica local idéntica; reversión probada).
+- Vercel inaccesible (SAML): aislamiento de Producción sin confirmar en Vercel (paso 1 de la guía).
+- Código: en Preview (`VERCEL_ENV=preview`) `EMAIL_ALLOWLIST` es obligatoria (sin ella no se envía a nadie);
+  `EMAIL_ASSET_BASE_URL` admite ruta (bucket público). Nueva E2E `tests/e2e/email-allowlist-e2e.js`.
+- El repositorio figura como **público** en GitHub.
 
 ## Sesión 5m (2026-12-15): correos transaccionales (commit y push a `claude/kascai-diseno`; NADA activado)
 - Detalle completo, variables y pasos de activación: `docs/CORREOS_TRANSACCIONALES.md`.
