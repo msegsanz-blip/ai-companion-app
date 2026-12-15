@@ -1,23 +1,14 @@
 import Link from "next/link";
-import { ButtonLink, btn } from "@/components/kascai/ui";
+import { btn } from "@/components/kascai/ui";
+import { UserHeaderActions } from "@/components/kascai/user-header-actions";
 
 /**
  * Acciones de la cabecera de inicio. Cada variante de la portada es estática (ver src/app/landing.tsx):
  * - Visitante: solo «Iniciar sesión» y «Registrarse», cada uno a su modo de /acceder.
- * - Con sesión: las acciones de siempre («Entrar», que lleva a la app, y «Crear mi pareja»).
+ * - Con sesión: «Mis parejas» y el icono de perfil (como en las páginas internas).
  */
 export function LandingHeaderActions({ signedIn }: { signedIn: boolean }) {
-  if (!signedIn) return <VisitorActions />;
-  return (
-    <div className="ml-auto flex items-center gap-6">
-      <a href="/acceder" className="text-[15px] font-medium text-ink-soft transition hover:text-ink">
-        Entrar
-      </a>
-      <ButtonLink href="/crear" variant="primary">
-        Crear mi pareja
-      </ButtonLink>
-    </div>
-  );
+  return signedIn ? <UserHeaderActions /> : <VisitorActions />;
 }
 
 function VisitorActions() {

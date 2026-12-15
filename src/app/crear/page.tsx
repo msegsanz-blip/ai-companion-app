@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { KascaiLogo } from "@/components/kascai/brand";
 import { Icon } from "@/components/kascai/icons";
-import { AccountMenu } from "@/components/kascai/account-menu";
+import { UserHeaderActions } from "@/components/kascai/user-header-actions";
 import { btn } from "@/components/kascai/ui";
 import { useConfirmSheet } from "@/components/kascai/sheet";
 import { api, ApiError, type CompanionResponse, errorText, type PartnersResponse, rememberPartner, supportCode } from "@/lib/client/api";
@@ -177,17 +177,13 @@ export default function CreatePartnerPage() {
         <div className="mx-auto flex h-16 max-w-5xl items-center justify-between px-5">
           <KascaiLogo />
           <div className="flex items-center gap-2">
-            {mode === "supabase" && (
-              <Link href="/parejas" className={`${btn.base} ${btn.ghost} ${btn.size.md}`}>
-                Mis parejas
-              </Link>
-            )}
+            {/* Desde el primer fotograma (sin esperar a saber el modo); en el modo local de desarrollo desaparece. */}
+            {mode !== "local" && <UserHeaderActions />}
             {existing && (
               <Link href="/chat" className={`${btn.base} ${btn.ghost} ${btn.size.md}`}>
                 Ir al chat
               </Link>
             )}
-            {mode === "supabase" && <AccountMenu />}
           </div>
         </div>
       </header>
@@ -206,20 +202,32 @@ export default function CreatePartnerPage() {
             </h1>
             <p className="mt-3 text-ink-soft">
               {noSlot.code === "account_limit"
-                ? `Has alcanzado el máximo de ${noSlot.accountMax} parejas de tu plan. Para crear otra, primero tendrás que eliminar una de las actuales.`
+                ? `Has alcanzado el máximo de ${noSlot.accountMax} parejas de tu plan. Puedes seguir hablando con todas ellas desde «Mis parejas».`
                 : noSlot.creditsOnly
                   ? "Sin suscripción puedes seguir hablando con 1 de tus parejas usando créditos. Con Basic puedes tener 2 y con Premium, 3."
                   : `Tu plan actual permite ${noSlot.planLimit === 1 ? "1 pareja activa" : `${noSlot.planLimit} parejas activas`}. Con Basic puedes tener 2 y con Premium, 3.`}
             </p>
+            {/* Siempre las dos salidas: seguir con las parejas que ya tiene o ver los planes. Nunca bloquea las existentes. */}
             <div className="mt-7 flex flex-col gap-3">
-              {noSlot.code === "plan_limit" && (
-                <Link href="/planes" className={`${btn.base} ${btn.brand} ${btn.size.lg}`}>
-                  Ver planes
-                </Link>
+              {noSlot.code === "plan_limit" ? (
+                <>
+                  <Link href="/planes" className={`${btn.base} ${btn.brand} ${btn.size.lg}`}>
+                    Ver planes
+                  </Link>
+                  <Link href="/parejas" className={`${btn.base} ${btn.ghost} ${btn.size.md}`}>
+                    Ir a Mis parejas
+                  </Link>
+                </>
+              ) : (
+                <>
+                  <Link href="/parejas" className={`${btn.base} ${btn.brand} ${btn.size.lg}`}>
+                    Ir a Mis parejas
+                  </Link>
+                  <Link href="/planes" className={`${btn.base} ${btn.ghost} ${btn.size.md}`}>
+                    Ver planes
+                  </Link>
+                </>
               )}
-              <Link href="/parejas" className={`${btn.base} ${noSlot.code === "plan_limit" ? btn.ghost : btn.brand} ${btn.size.md}`}>
-                Ir a Mis parejas
-              </Link>
             </div>
           </section>
         )}

@@ -431,9 +431,9 @@ const wallet = async (uid) => { const b = await sb(`/__billing?user=${uid}`); re
   await fetch(`${SB}/__plan?user=${C.uid}&id=none&closed=1`);
   ({ ctx, page } = await ui(C));
   await page.goto(`${BASE}/parejas`);
-  await page.waitForSelector("[data-testid=partners-line]");
-  const line = await page.locator("[data-testid=partners-line]").innerText();
-  check("/parejas: «1 pareja activa con créditos · el resto se conservan»", /1 pareja activa con créditos/.test(line), line);
+  await page.waitForSelector("[data-testid=partners-count]");
+  const line = `${await page.locator("[data-testid=partners-count]").innerText()} · ${await page.locator("[data-testid=partners-choose]").innerText()}`;
+  check("/parejas: contador «· 1 de 1» y «Sin suscripción puedes hablar con 1 pareja usando créditos» (el resto se conservan)", /· 1 de 1/.test(line) && /Sin suscripción puedes hablar con 1 pareja usando créditos/.test(line) && /se conservan/.test(line), line);
   const labels = await page.locator("li span.absolute").allInnerTexts();
   check("/parejas: estados «Activa» y «Conservada» (nunca «Bloqueada»)", labels.includes("Activa") && labels.filter((l) => l === "Conservada").length === 2 && !labels.includes("Bloqueada"), labels.join(","));
   check("/parejas: sin desbordamiento en móvil", await noOverflow(page));

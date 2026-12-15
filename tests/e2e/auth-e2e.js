@@ -106,17 +106,17 @@ async function passAgeGate(p) {
   await p2.waitForURL(/\/chat/, { timeout: 15000 });
   check("inicio de sesión de usuario registrado: entra en su chat (misma cuenta)", p2.url().endsWith("/chat") && (await fake("/__state")).users.filter((u) => u.email === "nuevo@test.local").length === 1);
   await p2.goto(BASE + "/");
-  await p2.waitForSelector("header >> text=Crear mi pareja");
-  check("con sesión: cabecera de siempre («Entrar», «Crear mi pareja»), sin «Iniciar sesión» ni «Registrarse»", (await p2.locator("header >> text=Iniciar sesión").count()) === 0 && (await p2.locator("header >> text=Registrarse").count()) === 0 && (await p2.locator("header a[href='/acceder']").count()) === 1);
+  await p2.waitForSelector("header >> text=Mis parejas");
+  check("con sesión: cabecera de usuario («Mis parejas» y perfil), sin «Iniciar sesión», «Registrarse», «Entrar» ni «Crear mi pareja»", (await p2.locator("header >> text=Iniciar sesión").count()) === 0 && (await p2.locator("header >> text=Registrarse").count()) === 0 && (await p2.locator("header a[href='/acceder']").count()) === 0 && (await p2.locator("header >> text=Crear mi pareja").count()) === 0 && (await p2.locator("header a[href='/parejas']").count()) === 1 && (await p2.locator("header button[aria-label='Tu cuenta']").count()) === 1);
   // Navegación interna (sin recarga): del logotipo de /parejas a la portada, también con la cabecera de usuario
   await p2.goto(BASE + "/parejas");
   await p2.click("header a[aria-label='Kascai, inicio']");
   await p2.waitForURL(BASE + "/");
   await p2.waitForTimeout(800);
-  check("navegación interna a la portada con sesión: cabecera de usuario", (await p2.locator("header a:visible", { hasText: "Crear mi pareja" }).count()) === 1 && (await p2.locator("header a:visible", { hasText: "Registrarse" }).count()) === 0);
+  check("navegación interna a la portada con sesión: cabecera de usuario", (await p2.locator("header a:visible", { hasText: "Mis parejas" }).count()) === 1 && (await p2.locator("header a:visible", { hasText: "Registrarse" }).count()) === 0);
   await p2.request.post(BASE + "/api/auth/logout");
   await p2.goto(BASE + "/");
-  check("tras cerrar sesión: cabecera de visitante", (await p2.locator("header a:visible", { hasText: "Registrarse" }).count()) === 1 && (await p2.locator("header a:visible", { hasText: "Crear mi pareja" }).count()) === 0);
+  check("tras cerrar sesión: cabecera de visitante", (await p2.locator("header a:visible", { hasText: "Registrarse" }).count()) === 1 && (await p2.locator("header a:visible", { hasText: "Mis parejas" }).count()) === 0);
   await p2.waitForTimeout(5500); // espera de reenvío de nuevo@test.local antes del paso 11
 
   // 9. Google (OAuth con PKCE) y vinculación por correo verificado

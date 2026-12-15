@@ -1,4 +1,5 @@
-// E2E (SIMULADO) de los textos (semántica 0025: plan real vía /__plan, «X de Y parejas … en tu plan/prueba») del máximo de parejas: «Mis parejas» y /crear en móvil (390 y 320 px).
+// E2E (SIMULADO) del máximo de parejas (semántica 0025: plan real vía /__plan) en móvil (390 y 320 px): «Mis parejas» solo
+// muestra el contador «Mis parejas · N de M» (sin avisos de límite) y el aviso contextual aparece únicamente en /crear.
 // Supabase y Venice simulados; ninguna llamada de pago. Uso: PORTRAIT=<webp> node tests/e2e/partner-limit-texts-e2e.js [shotsDir]
 const { request, chromium, devices } = require("playwright");
 const fs = require("fs");
@@ -24,9 +25,10 @@ async function account(label, limit, partners, plan) {
   for (const [name, active] of partners) await sb(`/__seed?user=${uid}`, { user: uid, name, portrait: PORTRAIT, active });
   return api;
 }
-const CREAR_DESC = "Has alcanzado el máximo de 3 parejas de tu plan. Para crear otra, primero tendrás que eliminar una de las actuales.";
-const PAREJAS_AVISO_BASIC = "Has alcanzado el máximo de 2 parejas de tu plan. Para crear otra, elimina una de las actuales."; // 0025: máximo = parejas del plan
-const PAREJAS_AVISO = "Has alcanzado el máximo de 3 parejas de tu plan. Para crear otra, elimina una de las actuales.";
+const CREAR_DESC = "Has alcanzado el máximo de 3 parejas de tu plan. Puedes seguir hablando con todas ellas desde «Mis parejas».";
+// En «Mis parejas» no hay avisos de límite (el contador es solo informativo).
+const NO_LIMIT_WARNING = (t) => !/Has alcanzado|Tu plan permite|elimina una|Con Basic puedes/.test(t);
+const count = async (page) => (await page.getByTestId("partners-count").innerText()).trim();
 
 (async () => {
   const premium = await account(1, 3, [["Ana", true], ["Bea", true], ["Carla", true]], "premium");
@@ -45,16 +47,16 @@ const PAREJAS_AVISO = "Has alcanzado el máximo de 3 parejas de tu plan. Para cr
     await page.waitForTimeout(600);
     const main = await page.locator("main").innerText();
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
-    check(`${w}px «Mis parejas» Premium: subtítulo «3 de 3 parejas en tu plan» y aviso nuevo`,
-      main.includes("3 de 3 parejas en tu plan") && main.includes(PAREJAS_AVISO) && !/contando las bloqueadas|por cuenta/.test(main) && (await page.getByRole("link", { name: "Crear pareja" }).count()) === 0 && !overflow && errs.length === 0,
+    check(`${w}px «Mis parejas» Premium: contador «· 3 de 3», sin avisos de límite ni «Crear pareja»`,
+      (await count(page)) === "· 3 de 3" && NO_LIMIT_WARNING(main) && (await page.getByRole("link", { name: "Crear pareja" }).count()) === 0 && !overflow && errs.length === 0,
       `overflow=${overflow} ${main.slice(0, 160).replace(/\n/g, " | ")}`);
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/parejas-premium-${w}.png` });
     await page.goto("/crear");
     await page.getByRole("heading", { name: "Ya tienes 3 parejas" }).waitFor({ timeout: 10000 }).catch(() => {});
     const crear = await page.locator("main").innerText();
     const btn = page.getByRole("link", { name: "Ir a Mis parejas" });
-    check(`${w}px /crear Premium: «Ya tienes 3 parejas» + descripción nueva + botón «Ir a Mis parejas»`,
-      (await page.getByRole("heading", { name: "Ya tienes 3 parejas" }).count()) === 1 && crear.includes(CREAR_DESC) && (await btn.count()) === 1 && !/contando las bloqueadas/.test(crear)
+    check(`${w}px /crear Premium: «Ya tienes 3 parejas» + aviso contextual + «Ir a Mis parejas» y «Ver planes»`,
+      (await page.getByRole("heading", { name: "Ya tienes 3 parejas" }).count()) === 1 && crear.includes(CREAR_DESC) && (await btn.count()) === 1 && (await page.getByRole("link", { name: "Ver planes" }).count()) === 1 && !/eliminar una/.test(crear)
         && !(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)),
       crear.slice(0, 200).replace(/\n/g, " | "));
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/crear-premium-${w}.png` });
@@ -63,28 +65,30 @@ const PAREJAS_AVISO = "Has alcanzado el máximo de 3 parejas de tu plan. Para cr
     check(`${w}px «Ir a Mis parejas» lleva a /parejas`, page.url().endsWith("/parejas"));
     await ctx.close();
 
-    // Basic con 3 parejas (2 elegidas + 1 conservada): account_limit (las conservadas cuentan) y «2 de 2 parejas activas en tu plan».
+    // Basic con 3 parejas (2 elegidas + 1 conservada, tras una bajada): contador «2 de 2» (activas) y la elección de siempre.
     const ctxB = await ctxFor(basic);
     const pb = await ctxB.newPage();
     await pb.goto("/parejas");
     await pb.getByRole("heading", { name: "Mis parejas" }).waitFor();
     await pb.waitForTimeout(600);
     const mb = await pb.locator("main").innerText();
-    check(`${w}px «Mis parejas» Basic (2 activas + 1 conservada): «2 de 2 parejas activas en tu plan», aviso de máximo, sin «contando las bloqueadas»`,
-      mb.includes("2 de 2 parejas activas en tu plan") && mb.includes(PAREJAS_AVISO_BASIC) && !/contando las bloqueadas/.test(mb) && (await pb.getByText("Conservada", { exact: true }).count()) === 1,
+    // Tras una bajada se mantiene la elección de siempre (las demás se conservan, nada se borra); no es un aviso de máximo.
+    const choose = (await pb.getByTestId("partners-choose").count()) === 1 && /Las demás se conservan/.test(mb);
+    check(`${w}px «Mis parejas» Basic (2 activas + 1 conservada): contador «· 2 de 2», «Conservada», la elección de siempre y sin avisos de máximo`,
+      (await count(pb)) === "· 2 de 2" && !/Has alcanzado|elimina una/.test(mb) && choose && (await pb.getByText("Conservada", { exact: true }).count()) === 1 && (await pb.getByRole("link", { name: "Crear pareja" }).count()) === 0,
       mb.slice(0, 200).replace(/\n/g, " | "));
     if (SHOTS) await pb.screenshot({ path: `${SHOTS}/parejas-basic-${w}.png` });
     await ctxB.close();
 
-    // Prueba gratuita con 1 pareja: «1 de 1 pareja en tu prueba» (singular) y aviso de plan.
+    // Prueba gratuita con 1 pareja: contador «1 de 1», sin avisos de plan; «Chatear» disponible.
     const ctxF = await ctxFor(free);
     const pf = await ctxF.newPage();
     await pf.goto("/parejas");
     await pf.getByRole("heading", { name: "Mis parejas" }).waitFor();
     await pf.waitForTimeout(600);
     const mf = await pf.locator("main").innerText();
-    check(`${w}px «Mis parejas» con 1 de 1: singular «1 de 1 pareja en tu prueba» y aviso de plan`,
-      mf.includes("1 de 1 pareja en tu prueba") && mf.includes("Tu plan permite 1 pareja activa") && !mf.includes(PAREJAS_AVISO), mf.slice(0, 200).replace(/\n/g, " | "));
+    check(`${w}px «Mis parejas» prueba con 1 de 1: contador «· 1 de 1», sin avisos de plan y con «Chatear»`,
+      (await count(pf)) === "· 1 de 1" && NO_LIMIT_WARNING(mf) && (await pf.getByRole("link", { name: "Chatear" }).count()) === 1, mf.slice(0, 200).replace(/\n/g, " | "));
     await ctxF.close();
   }
   await b.close();

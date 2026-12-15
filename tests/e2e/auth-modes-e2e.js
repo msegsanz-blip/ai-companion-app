@@ -177,7 +177,7 @@ const recorded = (before, after, call) => after.slice(before.length).includes(ca
     const res = await ctx.request.get(BASE + "/");
     const html = await res.text();
     const [u] = await usersWith(email);
-    check("G. con sesión: «/» sirve la cabecera de usuario sin el correo ni el id de la cuenta en el HTML", html.includes(">Entrar</a>") && !html.includes(email) && !html.includes(u.id));
+    check("G. con sesión: «/» sirve la cabecera de usuario sin el correo ni el id de la cuenta en el HTML", /href="\/parejas"[^>]*>Mis parejas<\/a>/.test(html) && html.includes('aria-label="Tu cuenta"') && !html.includes(">Entrar</a>") && !html.includes(email) && !html.includes(u.id));
     await ctx.close();
   }
 

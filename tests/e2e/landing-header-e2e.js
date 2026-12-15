@@ -68,7 +68,11 @@ const VIEWPORTS = [
       const tick = () => {
         const h = document.querySelector("header");
         if (h) {
-          const t = [...h.querySelectorAll("a")].filter((a) => a.offsetParent !== null && !a.getAttribute("aria-label")).map((a) => a.textContent.trim()).join(" | ");
+          // Enlaces visibles (sin el logotipo) y, si está, el icono de perfil: todo lo que se pinta a la derecha.
+          const t = [...h.querySelectorAll("a, button[aria-label='Tu cuenta']")]
+            .filter((a) => a.offsetParent !== null && (a.tagName === "BUTTON" || !a.getAttribute("aria-label")))
+            .map((a) => (a.tagName === "BUTTON" ? "[perfil]" : a.textContent.trim()))
+            .join(" | ");
           if (t && window.__seen[window.__seen.length - 1] !== t) window.__seen.push(t);
         }
         if (performance.now() < 2500) requestAnimationFrame(tick);
@@ -88,11 +92,11 @@ const VIEWPORTS = [
       const anon = await paintedHeaders(dev, null, blockJs);
       check(`${tag}: sin sesión, solo se pinta «Iniciar sesión | Registrarse»`, anon.seen === "Iniciar sesión | Registrarse", anon.seen);
       const user = await paintedHeaders(dev, "sb-127-auth-token", blockJs);
-      check(`${tag}: con sesión, solo se pinta «Entrar | Crear mi pareja» desde el primer fotograma (sin parpadeo) y la dirección sigue siendo «/»`, user.seen === "Entrar | Crear mi pareja" && user.path === "/", `${user.seen} · ${user.path}`);
+      check(`${tag}: con sesión, solo se pinta «Mis parejas | [perfil]» desde el primer fotograma (sin parpadeo ni salto del icono) y la dirección sigue siendo «/»`, user.seen === "Mis parejas | [perfil]" && user.path === "/", `${user.seen} · ${user.path}`);
     }
   }
   const chunked = await paintedHeaders(devices["iPhone 13"], "sb-127-auth-token.0", false);
-  check("cookie de sesión troceada (.0): cabecera de usuario", chunked.seen === "Entrar | Crear mi pareja", chunked.seen);
+  check("cookie de sesión troceada (.0): cabecera de usuario", chunked.seen === "Mis parejas | [perfil]", chunked.seen);
   const verifierOnly = await paintedHeaders(devices["iPhone 13"], "sb-127-auth-token-code-verifier", false);
   check("solo el verificador PKCE (acceso a medias): cabecera de visitante", verifierOnly.seen === "Iniciar sesión | Registrarse", verifierOnly.seen);
   const variant = await (await fetch(BASE + "/inicio-con-sesion")).text();

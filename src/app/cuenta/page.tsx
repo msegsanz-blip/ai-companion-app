@@ -5,7 +5,7 @@ import Link from "next/link";
 import { VoiceCreditsToggle } from "@/components/kascai/voice-credits-toggle";
 import { KascaiLogo } from "@/components/kascai/brand";
 import { Icon } from "@/components/kascai/icons";
-import { AccountMenu } from "@/components/kascai/account-menu";
+import { UserHeaderActions } from "@/components/kascai/user-header-actions";
 import { btn } from "@/components/kascai/ui";
 
 const PHRASE = "ELIMINAR";
@@ -73,10 +73,7 @@ export default function AccountPage() {
       <header className="relative z-20 border-b border-line/70 bg-cream/85 backdrop-blur-xl">
         <div className="mx-auto flex h-16 max-w-3xl items-center justify-between px-5">
           <KascaiLogo />
-          <div className="flex items-center gap-2">
-            <Link href="/chat" className={`${btn.base} ${btn.ghost} ${btn.size.md}`}>Ir al chat</Link>
-            <AccountMenu />
-          </div>
+          <UserHeaderActions />
         </div>
       </header>
 

@@ -21,7 +21,7 @@ export async function LandingPage({ signedIn }: { signedIn: boolean }) {
   return (
     <div className="min-h-dvh bg-cream text-ink">
       <header className="sticky top-0 z-30 border-b border-line/70 bg-cream/85 backdrop-blur-xl">
-        {/* Cabecera mínima: logotipo y acceso/registro. Las secciones (cómo funciona, características, planes, FAQ)
+        {/* Cabecera mínima: logotipo y acceso/registro (con sesión: «Mis parejas» y perfil). Las secciones (cómo funciona, características, planes, FAQ)
             siguen en la página, accesibles con scroll y con sus anclas. */}
         <div className="mx-auto flex h-16 max-w-6xl items-center gap-1.5 px-5 min-[360px]:gap-3 sm:gap-6">
           <KascaiLogo />
@@ -46,8 +46,9 @@ export async function LandingPage({ signedIn }: { signedIn: boolean }) {
                 que se acuerda de ti.
               </p>
               <div className="mt-8 flex flex-wrap gap-3">
-                <ButtonLink href="/crear" variant="brand" size="lg">
-                  Crear mi pareja
+                {/* Con sesión, la llamada principal lleva a sus parejas (o a crear la primera), nunca a un aviso de límite. */}
+                <ButtonLink href={signedIn ? "/parejas" : "/crear"} variant="brand" size="lg">
+                  {signedIn ? "Ir a Mis parejas" : "Crear mi pareja"}
                 </ButtonLink>
                 <ButtonLink href="#como-funciona" variant="ghost" size="lg">
                   Ver cómo funciona
@@ -186,8 +187,8 @@ export async function LandingPage({ signedIn }: { signedIn: boolean }) {
           <div className="mx-auto max-w-6xl rounded-[2rem] bg-ink px-8 py-14 text-center text-paper md:py-20">
             <h2 className="font-display text-3xl font-bold tracking-tight text-balance md:text-5xl">¿Cómo sería tu pareja ideal?</h2>
             <p className="mx-auto mt-4 max-w-xl text-paper/75">Descríbela y conócela en menos de un minuto.</p>
-            <ButtonLink href="/crear" variant="brand" size="lg" className="mt-8">
-              Crear mi pareja
+            <ButtonLink href={signedIn ? "/parejas" : "/crear"} variant="brand" size="lg" className="mt-8">
+              {signedIn ? "Ir a Mis parejas" : "Crear mi pareja"}
             </ButtonLink>
           </div>
         </section>

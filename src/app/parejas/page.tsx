@@ -12,13 +12,15 @@ import { api, ApiError, errorText, rememberPartner, uiError, type UiError, type 
 import { MAX_APPEARANCE_LENGTH, moderateText } from "@/lib/safety/moderation";
 import { IdentityPicker } from "@/components/kascai/identity-picker";
 import { VoicePicker } from "@/components/kascai/voice-picker";
-import { partnersLine } from "@/lib/kascai/quotas";
 import { identityLabel, type PartnerIdentity, voiceById, voiceFitsIdentity, voiceSummary } from "@/lib/voice/catalog";
 
 type Data = Omit<PartnersResponse, "mode">;
 
 /**
  * «Mis parejas»: tarjetas con foto y nombre, estado (activa, conservada o pendiente de elegir), chatear, editar, eliminar y crear.
+ * Junto al título, un contador informativo «N de M» (parejas activas / parejas que permite el plan vigente, ambos del
+ * servidor; las eliminadas no cuentan). Alcanzar el máximo no muestra avisos ni bloquea nada aquí: solo desaparece
+ * «Crear pareja»; el aviso de límite aparece únicamente al intentar crear otra (/crear).
  * Las parejas que el plan no cubre se conservan con todos sus datos; nunca se eligen solas (0025).
  * Todo lo decide el servidor (límites del plan, máximo por cuenta, propiedad): la pantalla solo lo muestra.
  */
@@ -77,9 +79,6 @@ export default function PartnersPage() {
   const blockedCount = data.partners.length - activeCount;
   const creditsOnly = data.state === "credits_only";
   const allowance = Math.max(1, data.planLimit);
-  const summary =
-    partnersLine({ held: data.held ?? data.partners.length, allowance, active: activeCount, state: data.state ?? "plan" }) ??
-    `${activeCount} de ${allowance} parejas en tu plan`;
   const canChoose = blockedCount > 0 || data.selectionRequired === true;
 
   async function saveActive() {
@@ -107,41 +106,19 @@ export default function PartnersPage() {
       </header>
 
       <main className="mx-auto max-w-5xl px-5 pb-16 pt-10">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <h1 className="font-display text-3xl font-bold tracking-tight">Mis parejas</h1>
-            <p data-testid="partners-line" className="mt-2 text-ink-soft">
-              {summary}
-            </p>
-          </div>
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <h1 className="font-display text-3xl font-bold tracking-tight">
+            Mis parejas
+            <span data-testid="partners-count" className="ml-2 align-middle font-sans text-base font-normal tracking-normal text-ink-soft">
+              · {activeCount} de {data.planLimit}
+            </span>
+          </h1>
           {data.canCreate === "allowed" ? (
             <Link href="/crear" className={`${btn.base} ${btn.brand} ${btn.size.md}`}>
               <Icon name="plus" className="h-4 w-4" /> Crear pareja
             </Link>
           ) : null}
         </div>
-
-        {data.canCreate !== "allowed" && (
-          <p className="mt-5 rounded-2xl border border-line bg-paper px-4 py-3 text-sm text-ink-soft">
-            {creditsOnly ? (
-              <>
-                Sin suscripción puedes seguir con 1 pareja usando créditos. Para crear otra o hablar con varias, elige un plan.{" "}
-                <Link href="/planes" className="font-semibold text-brand-deep underline underline-offset-2">
-                  Ver planes
-                </Link>
-              </>
-            ) : data.canCreate === "account_limit" ? (
-              <>Has alcanzado el máximo de {data.accountMax} parejas de tu plan. Para crear otra, elimina una de las actuales.</>
-            ) : (
-              <>
-                Tu plan permite {data.planLimit === 1 ? "1 pareja activa" : `${data.planLimit} parejas activas`}. Con Basic puedes tener 2 y con Premium, 3.{" "}
-                <Link href="/planes" className="font-semibold text-brand-deep underline underline-offset-2">
-                  Ver planes
-                </Link>
-              </>
-            )}
-          </p>
-        )}
 
         {canChoose && !choosing && (
           <div data-testid="partners-choose" className="mt-5 rounded-2xl border border-gold/50 bg-gold/10 px-4 py-3 text-sm">
