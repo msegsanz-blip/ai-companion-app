@@ -15,6 +15,18 @@ import { publicOffer } from "@/lib/server/offer";
  * «/inicio-con-sesion» (con sesión), que el proxy sirve en lugar de «/» cuando ve la cookie de sesión de Supabase.
  * Así la cabecera correcta llega en el HTML prerenderizado, sin parpadeo y sin ejecutar nada por visita.
  */
+/** Ancho de las llamadas de la portada: todo el ancho útil en móvil y un máximo razonable en pantallas grandes. */
+const CTA_WIDTH = "w-full sm:max-w-80";
+
+/** Llamada principal (portada y tras la conversación de ejemplo): «Crear mi pareja gratis» o, con sesión, «Mis parejas». */
+function MainCta({ signedIn }: { signedIn: boolean }) {
+  return (
+    <ButtonLink href={signedIn ? "/parejas" : "/crear"} variant="brand" size="lg" className={CTA_WIDTH}>
+      {signedIn ? "Ir a Mis parejas" : "Crear mi pareja gratis"}
+    </ButtonLink>
+  );
+}
+
 export async function LandingPage({ signedIn }: { signedIn: boolean }) {
   // Planes, precios y créditos del catálogo de la base de datos (una sola fuente; en caché de servidor).
   const offer = await publicOffer();
@@ -45,18 +57,23 @@ export async function LandingPage({ signedIn }: { signedIn: boolean }) {
                 Descríbela en una frase, conoce su cara y empieza a hablar. Texto, fotos, vídeos y notas de voz con alguien
                 que se acuerda de ti.
               </p>
-              <div className="mt-8 flex flex-wrap gap-3">
+              <div className="mt-8 flex flex-col items-center gap-3">
                 {/* Con sesión, la llamada principal lleva a sus parejas (o a crear la primera), nunca a un aviso de límite. */}
-                <ButtonLink href={signedIn ? "/parejas" : "/crear"} variant="brand" size="lg">
-                  {signedIn ? "Ir a Mis parejas" : "Crear mi pareja"}
-                </ButtonLink>
-                <ButtonLink href="#como-funciona" variant="ghost" size="lg">
+                <MainCta signedIn={signedIn} />
+                <ButtonLink href="#como-funciona" variant="ghost" size="lg" className={CTA_WIDTH}>
                   Ver cómo funciona
                 </ButtonLink>
               </div>
-              <p className="mt-5 text-sm text-ink-soft">Gratis para empezar. Sin tarjeta.</p>
             </div>
-            <ChatPreview />
+            <div>
+              <ChatPreview />
+              {/* Segunda llamada, justo después de la conversación de ejemplo: solo para visitantes. */}
+              {!signedIn && (
+                <div className="mt-8 flex justify-center">
+                  <MainCta signedIn={false} />
+                </div>
+              )}
+            </div>
           </div>
         </section>
 
@@ -66,8 +83,8 @@ export async function LandingPage({ signedIn }: { signedIn: boolean }) {
             <SectionHeading eyebrow="Cómo funciona" title="En un minuto, sin formularios eternos" intro="Una sola pantalla para crearla. Todo lo demás pasa conversando." />
             <ol className="mt-14 grid gap-5 md:grid-cols-3">
               {STEPS.map((s, i) => (
-                <li key={s.title} className="rounded-[1.75rem] border border-line bg-cream p-7">
-                  <span className="flex h-10 w-10 items-center justify-center rounded-full bg-ink font-display text-sm font-bold text-paper">{i + 1}</span>
+                <li key={s.title} className="rounded-[1.75rem] border border-line bg-cream p-7 text-center">
+                  <span className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-ink font-display text-sm font-bold text-paper">{i + 1}</span>
                   <h3 className="mt-5 font-display text-xl font-bold tracking-tight">{s.title}</h3>
                   <p className="mt-2 leading-relaxed text-ink-soft">{s.body}</p>
                 </li>
@@ -86,8 +103,8 @@ export async function LandingPage({ signedIn }: { signedIn: boolean }) {
             />
             <ul className="mt-14 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
               {FEATURES.map((f) => (
-                <li key={f.title} className="rounded-[1.75rem] border border-line bg-paper p-7 shadow-soft">
-                  <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-brand-soft text-brand-deep">
+                <li key={f.title} className="rounded-[1.75rem] border border-line bg-paper p-7 text-center shadow-soft">
+                  <span className="mx-auto flex h-11 w-11 items-center justify-center rounded-2xl bg-brand-soft text-brand-deep">
                     <Icon name={f.icon} />
                   </span>
                   <h3 className="mt-5 font-display text-lg font-bold tracking-tight">{f.title}</h3>
@@ -188,21 +205,21 @@ export async function LandingPage({ signedIn }: { signedIn: boolean }) {
             <h2 className="font-display text-3xl font-bold tracking-tight text-balance md:text-5xl">¿Cómo sería tu pareja ideal?</h2>
             <p className="mx-auto mt-4 max-w-xl text-paper/75">Descríbela y conócela en menos de un minuto.</p>
             <ButtonLink href={signedIn ? "/parejas" : "/crear"} variant="brand" size="lg" className="mt-8">
-              {signedIn ? "Ir a Mis parejas" : "Crear mi pareja"}
+              {signedIn ? "Ir a Mis parejas" : "Crear mi pareja gratis"}
             </ButtonLink>
           </div>
         </section>
       </main>
 
       <footer className="border-t border-line/70 bg-paper">
-        <div className="mx-auto flex max-w-6xl flex-col gap-6 px-5 py-10 md:flex-row md:items-start md:justify-between">
+        <div className="mx-auto flex max-w-6xl flex-col items-center gap-6 px-5 py-10 text-center">
           <div className="max-w-sm">
             <KascaiLogo />
             <p className="mt-3 text-sm leading-relaxed text-ink-soft">
               Servicio exclusivo para mayores de 18 años. Los personajes son ficticios y están generados por inteligencia artificial.
             </p>
           </div>
-          <nav aria-label="Legal" className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-ink-soft">
+          <nav aria-label="Legal" className="flex flex-wrap justify-center gap-x-6 gap-y-2 text-sm text-ink-soft">
             <Link href="/legal/terminos" className="hover:text-ink">Términos</Link>
             <Link href="/legal/privacidad" className="hover:text-ink">Privacidad</Link>
             <Link href="/legal/cookies" className="hover:text-ink">Cookies</Link>
