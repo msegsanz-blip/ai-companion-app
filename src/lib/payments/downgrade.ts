@@ -56,11 +56,14 @@ export async function scheduledChange(sub: Stripe.Subscription): Promise<Schedul
   return { plan, at: new Date(next.start_date * 1000).toISOString(), scheduleId };
 }
 
-/** Anula una bajada programada: libera el schedule y la suscripción sigue igual (mismo plan, mismo precio). */
-export async function cancelScheduledDowngrade(subscriptionId: string): Promise<boolean> {
+/**
+ * Anula una bajada programada: libera el schedule y la suscripción sigue igual (mismo plan, mismo precio).
+ * Devuelve el schedule liberado (null si no había ninguno), para avisar una sola vez por cambio anulado.
+ */
+export async function cancelScheduledDowngrade(subscriptionId: string): Promise<string | null> {
   const sub = await stripe().subscriptions.retrieve(subscriptionId);
   const scheduleId = idOf(sub.schedule as string | { id: string } | null);
-  if (!scheduleId) return false;
+  if (!scheduleId) return null;
   await stripe().subscriptionSchedules.release(scheduleId);
-  return true;
+  return scheduleId;
 }

@@ -7,7 +7,7 @@
  * Excepciones: llamadas de servidor a servidor que se autentican de otra forma (firma de Stripe).
  */
 const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
-const SERVER_TO_SERVER = new Set(["/api/stripe/webhook"]);
+const SERVER_TO_SERVER = new Set(["/api/stripe/webhook", "/api/email/resend-webhook"]);
 
 export function needsOriginCheck(method: string, pathname: string) {
   return MUTATING.has(method.toUpperCase()) && pathname.startsWith("/api/") && !SERVER_TO_SERVER.has(pathname);

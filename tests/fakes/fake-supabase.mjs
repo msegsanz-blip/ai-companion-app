@@ -428,6 +428,73 @@ async function extended(req, res, url, p, raw, body, u, admin) {
     if (!admin) return json(res, 200, []);
     return json(res, 200, filterRows(S.retention ?? [], url));
   }
+  // ---- Correos transaccionales (0026): misma semántica que las funciones SQL (probadas aparte en tests/db).
+  const O = (S.outbox ??= []);
+  if (p === "/__outbox") return json(res, 200, O.filter((r) => !url.searchParams.get("user") || r.user_id === url.searchParams.get("user")));
+  if (p === "/__outbox-due") { for (const r of O) if (r.status === "pending") r.next_attempt_at = new Date(0).toISOString(); if (url.searchParams.has("expire")) for (const r of O) if (r.status === "processing") r.locked_until = new Date(0).toISOString(); return json(res, 200, O.length); }
+  // Cuenta ya existente (registrada y verificada hace `days` días) sin pasar por la app: p. ej. anterior a la activación de los correos.
+  if (p === "/__user") { const email = String(url.searchParams.get("email")).toLowerCase(); const usr = userFor(email, url.searchParams.get("provider") ?? "email"); usr.created_at = new Date(Date.now() - Number(url.searchParams.get("days") ?? 0) * 86400000).toISOString(); return json(res, 200, usr); }
+  if (p === "/__user-age") { const usr = S.users.get(String(url.searchParams.get("email"))); if (!usr) return json(res, 404, {}); usr.created_at = new Date(Date.now() - Number(url.searchParams.get("days")) * 86400000).toISOString(); return json(res, 200, usr); }
+  const erpc = p.match(/^\/rest\/v1\/rpc\/(email_enqueue|email_claim|email_complete|email_provider_event|billing_grant_purchase|account_deletion_begin|account_deletion_step|account_deletion_finish|account_deletion_pending)$/);
+  if (erpc) {
+    if (!admin) return json(res, 401, { message: "permission denied" });
+    const fn = erpc[1];
+    if (FAIL.has(`rpc:${fn}`)) return json(res, 500, { code: "XX000", message: "db down" });
+    const now = new Date().toISOString();
+    if (fn === "email_enqueue") {
+      if (!body.p_key) return json(res, 400, { code: "P0001", message: "invalid_key" });
+      if (!body.p_user && !body.p_recipient) return json(res, 400, { code: "P0001", message: "no_target" });
+      if (O.some((r) => r.dedupe_key === body.p_key)) return json(res, 200, "duplicate");
+      O.push({ id: crypto.randomUUID(), kind: body.p_kind, user_id: body.p_user ?? null, dedupe_key: body.p_key, payload: body.p_payload ?? {}, recipient: body.p_recipient ?? null,
+        status: "pending", attempts: 0, next_attempt_at: now, locked_until: null, provider_message_id: null, last_error: null, created_at: now, sent_at: null, delivered_at: null });
+      return json(res, 200, "queued");
+    }
+    if (fn === "email_claim") {
+      // Un solo proceso Node: la selección y la marca son atómicas (sin await entre ambas), como FOR UPDATE SKIP LOCKED.
+      const due = O.filter((r) => (r.status === "pending" && r.next_attempt_at <= now) || (r.status === "processing" && r.locked_until < now))
+        .sort((a, c) => (a.next_attempt_at < c.next_attempt_at ? -1 : 1)).slice(0, Math.max(1, Math.min(body.p_limit ?? 10, 50)));
+      for (const r of due) Object.assign(r, { status: "processing", attempts: r.attempts + 1, locked_until: new Date(Date.now() + Math.max(body.p_lease_seconds ?? 120, 10) * 1000).toISOString() });
+      return json(res, 200, due.map((r) => ({ ...r })));
+    }
+    if (fn === "email_complete") {
+      const r = O.find((x) => x.id === body.p_id && x.status === "processing");
+      if (!r) return json(res, 200, "not_processing");
+      const fin = ["accepted", "failed", "skipped"].includes(body.p_status);
+      Object.assign(r, { status: body.p_status === "retry" ? "pending" : body.p_status, provider_message_id: body.p_message_id ?? r.provider_message_id,
+        last_error: body.p_error ?? r.last_error, next_attempt_at: body.p_status === "retry" ? body.p_retry_at ?? now : r.next_attempt_at,
+        payload: body.p_payload ?? r.payload, recipient: fin ? null : r.recipient, locked_until: null, sent_at: body.p_status === "accepted" ? now : r.sent_at });
+      return json(res, 200, "updated");
+    }
+    if (fn === "email_provider_event") {
+      const rows = O.filter((x) => x.provider_message_id === body.p_message_id && ["accepted", "delivered", "bounced"].includes(x.status) && !(body.p_event === "delivered" && x.status === "bounced"));
+      for (const r of rows) Object.assign(r, body.p_event === "delivered" ? { status: "delivered", delivered_at: r.delivered_at ?? now } : { status: "bounced", last_error: body.p_event });
+      return json(res, 200, rows.length ? "updated" : "not_found");
+    }
+    if (fn === "billing_grant_purchase") {
+      const pack = CATALOG.credit_packs.find((k) => k.id === body.p_pack && k.active);
+      if (!pack || pack.price_cents !== body.p_amount_cents || pack.currency.toLowerCase() !== String(body.p_currency).toLowerCase()) return json(res, 200, "invalid_pack");
+      const G = (S.grants ??= new Set());
+      if (G.has(body.p_ref)) return json(res, 200, "duplicate");
+      G.add(body.p_ref);
+      bill(body.p_user).balance += pack.credits;
+      return json(res, 200, "granted");
+    }
+    const D = (S.deletions ??= []);
+    if (fn === "account_deletion_begin") {
+      let d = D.find((x) => x.user_id === body.p_user && x.status === "in_progress");
+      d ??= (D.push({ id: crypto.randomUUID(), user_id: body.p_user, step: "started", stripe_customers: [], attempts: 0, status: "in_progress" }), D.at(-1));
+      d.attempts++;
+      return json(res, 200, [{ ...d }]);
+    }
+    if (fn === "account_deletion_step") { const d = D.find((x) => x.id === body.p_id); if (d) { d.step = body.p_step; if (body.p_customers) d.stripe_customers = [...new Set([...d.stripe_customers, ...body.p_customers])]; } return json(res, 200, null); }
+    if (fn === "account_deletion_finish") {
+      const d = D.find((x) => x.id === body.p_id);
+      if (d) Object.assign(d, { status: "completed", step: "completed" });
+      return json(res, 200, "completed");
+    }
+    if (fn === "account_deletion_pending") return json(res, 200, D.filter((x) => x.status === "in_progress").map((x) => ({ ...x })));
+  }
+  if (p === "/rest/v1/account_deletions" && req.method === "GET") return json(res, 200, admin ? filterRows(S.deletions ?? [], url) : []);
   const frpc = p.match(/^\/rest\/v1\/rpc\/(billing_sync_subscription|billing_record_subscription_payment|billing_claim_event|billing_finish_event|partner_retention_request|partner_retention_confirm|partner_retention_cancel|partner_retention_apply|partner_restore|partner_purge_due|partner_purge|partner_delete)$/);
   if (frpc) {
     if (!admin) return json(res, 401, { message: "permission denied" });
@@ -447,7 +514,7 @@ async function extended(req, res, url, p, raw, body, u, admin) {
     if (fn === "billing_sync_subscription") {
       // Como 0008/0025: activa o en impago conserva el plan (impago: periodo de gracia); cancelada o caducada, ninguno.
       b.sub = { user_id: body.p_user, plan_id: body.p_plan, status: body.p_status, current_period_start: body.p_start, current_period_end: body.p_end,
-        cancel_at_period_end: body.p_cancel_at_period_end === true, provider: body.p_provider, provider_ref: body.p_ref };
+        cancel_at_period_end: body.p_cancel_at_period_end === true, provider: body.p_provider, provider_ref: body.p_ref, updated_at: new Date().toISOString() };
       b.plan = ["active", "past_due"].includes(body.p_status) ? body.p_plan : null;
       b.trialClosed = true;
       return json(res, 200, "synced");
@@ -745,6 +812,23 @@ http.createServer(async (req, res) => {
     const id = S.sessions.get(`r:${body.refresh_token}`);
     const u = [...S.users.values()].find((x) => x.id === id);
     return u ? json(res, 200, session(u)) : authError(res, 400, "refresh_token_not_found", "Invalid Refresh Token");
+  }
+
+  // ---- Auth (administración, solo con la clave de servicio): leer y borrar una cuenta.
+  const am = p.match(/^\/auth\/v1\/admin\/users\/([0-9a-f-]+)$/);
+  if (am) {
+    if ((req.headers.authorization ?? "") !== "Bearer fake-service") return authError(res, 401, "not_admin", "User not allowed");
+    const usr = [...S.users.values()].find((x) => x.id === am[1]);
+    if (!usr) return authError(res, 404, "user_not_found", "User not found");
+    if (req.method === "DELETE") {
+      S.users.delete(usr.email);
+      for (const [k, v] of S.sessions) if (v === usr.id) S.sessions.delete(k);
+      S.outbox = (S.outbox ?? []).filter((r) => r.user_id !== usr.id); // on delete cascade
+      S.customers = (S.customers ?? []).filter((r) => r.user_id !== usr.id);
+      (S.deletedUsers ??= []).push(usr.id);
+      return json(res, 200, {});
+    }
+    return json(res, 200, session(usr).user);
   }
 
   // ---- REST mínimo (RLS simulado: solo los datos del usuario del token; la clave de servicio lo ve todo)

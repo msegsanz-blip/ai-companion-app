@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import type { Session } from "@/lib/server/store";
 import { StoreError } from "@/lib/server/store";
 import { timeStatusFromRow, type TimeStatus } from "@/lib/kascai/quotas";
+import { noteTrialTime, sweepEmails } from "@/lib/email/server";
 
 /**
  * Cuotas por tiempo, horas adicionales y registro de consumo (migración 0025). Siempre con el usuario de la sesión
@@ -28,6 +29,8 @@ export async function chatTimeStatus(session: Session): Promise<TimeStatus> {
   const row = first(await rpc<Record<string, unknown>[]>(session, "chat_time_status"));
   const s = timeStatusFromRow(row);
   if (!s) throw new StoreError("No se pudo comprobar tu tiempo de conversación. Inténtalo de nuevo.", 503);
+  noteTrialTime(session.db, session.userId, s); // correo de fin de prueba (una vez; después de responder)
+  sweepEmails(); // reintentos de correos pendientes con la actividad del chat (como mucho uno por minuto; después de responder)
   return s;
 }
 

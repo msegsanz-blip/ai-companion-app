@@ -236,3 +236,25 @@ test("reanudación: completa un borrado interrumpido tras borrar la cuenta, con 
   assert.deepEqual(await resumePendingDeletions({ db: db2, stripe: () => fakeStripe(state), log: quiet }), [{ id: "del-1", status: "completed" }]);
   assert.equal(db2.files.media.size, 0);
 });
+
+test("correo de confirmación: se avisa una vez, DESPUÉS de borrar la cuenta, con la dirección leída antes", async () => {
+  const db = fakeDb();
+  const original = db.auth.admin.getUserById;
+  db.auth.admin.getUserById = async (id: string) => (db.authExists ? { data: { user: { id, email: "persona@example.com" } }, error: null } : original(id));
+  const notes: string[] = [];
+  const result = await deleteAccount({ db, stripe: null, log: quiet, notifyDeleted: async (id, email) => notes.push(`${id}:${email}:${db.authExists ? "antes" : "después"}`) }, USER);
+  assert.deepEqual(result, { status: "completed" });
+  assert.deepEqual(notes, ["del-1:persona@example.com:después"]);
+});
+
+test("correo de confirmación: si falla, la eliminación sigue; si falla Auth, no se avisa", async () => {
+  const db = fakeDb();
+  db.auth.admin.getUserById = async (id: string) => ({ data: { user: db.authExists ? { id, email: "p@example.com" } : null }, error: db.authExists ? null : { status: 404, message: "User not found" } });
+  const r1 = await deleteAccount({ db, stripe: null, log: quiet, notifyDeleted: async () => { throw new Error("cola caída"); } }, USER);
+  assert.deepEqual(r1, { status: "completed" });
+  const db2 = fakeDb({ failAuthDelete: true });
+  db2.auth.admin.getUserById = async (id: string) => ({ data: { user: { id, email: "p@example.com" } }, error: null });
+  let called = 0;
+  await assert.rejects(deleteAccount({ db: db2, stripe: null, log: quiet, notifyDeleted: async () => called++ }, USER));
+  assert.equal(called, 0);
+});

@@ -4,6 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { planFromLookupKey, PROVIDER, stripe, userForCustomer } from "@/lib/payments/stripe";
 import { scheduledChange, type ScheduledChange } from "@/lib/payments/downgrade";
 import { cancelRetention, openRetention, settleRetention } from "@/lib/server/retention";
+import { notifyEmail, notifySubscriptionChange, subscriptionBefore } from "@/lib/email/server";
 
 /**
  * Procesa un evento de Stripe ya verificado (firma) y reclamado (idempotencia). Nunca se confía en importes ni en
@@ -50,16 +51,26 @@ export async function syncSubscription(db: SupabaseClient, subscriptionId: strin
   if (!item || !plan) return { status: "ignored", detail: "unknown_price", userId };
   const status = mapSubscriptionStatus(sub.status);
   if (!status) return { status: "ignored", detail: `subscription_${sub.status}`, userId };
+  const next = {
+    plan_id: plan,
+    status,
+    current_period_start: new Date(item.current_period_start * 1000).toISOString(),
+    current_period_end: new Date(item.current_period_end * 1000).toISOString(),
+    cancel_at_period_end: sub.cancel_at_period_end || sub.cancel_at !== null,
+  };
+  // Correos (solo aviso; no cambia la sincronización): estado previo para detectar alta, mejora, bajada, cancelación…
+  const before = await subscriptionBefore(db, userId);
   const result = await rpc(db, "billing_sync_subscription", {
     p_user: userId,
     p_provider: PROVIDER,
     p_ref: sub.id,
     p_plan: plan,
     p_status: status,
-    p_start: new Date(item.current_period_start * 1000).toISOString(),
-    p_end: new Date(item.current_period_end * 1000).toISOString(),
-    p_cancel_at_period_end: sub.cancel_at_period_end || sub.cancel_at !== null,
+    p_start: next.current_period_start,
+    p_end: next.current_period_end,
+    p_cancel_at_period_end: next.cancel_at_period_end,
   });
+  if (result === "synced") await notifySubscriptionChange(db, userId, before, { ...next, provider_ref: sub.id }, sub.id);
   // Bajada con retirada de parejas (F4): solo cuando ya es efectiva; cancelación o impago nunca retiran nada.
   const retention = await settleRetention(db, userId, status);
   return {
@@ -81,6 +92,10 @@ export async function grantPack(db: SupabaseClient, s: Stripe.Checkout.Session):
   const result = await rpc(db, "billing_grant_purchase", {
     p_user: userId, p_provider: PROVIDER, p_ref: ref, p_pack: pack, p_amount_cents: s.amount_total, p_currency: s.currency,
   });
+  // Correo solo cuando los créditos ya están abonados (y una sola vez por pago).
+  if (result === "granted") {
+    await notifyEmail(db, "credits_purchased", userId, `credits:${ref}`, { pack, amountCents: s.amount_total, currency: s.currency });
+  }
   return { status: "processed", detail: `${result}:${pack}`, userId };
 }
 

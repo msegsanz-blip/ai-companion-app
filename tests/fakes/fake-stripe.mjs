@@ -4,7 +4,7 @@
 //
 // Controles de la prueba:
 //   POST /__sub      { customer, plan, status?, daysLeft? }      crea (o sustituye) la suscripción del cliente
-//   POST /__status   { sub, status?, cancel_at_period_end? }     impago (past_due), cancelación, etc.
+//   POST /__status   { sub, status?, cancel_at_period_end?, plan? }  impago (past_due), cancelación, mejora (como el portal: prorrateo a la próxima factura)
 //   POST /__advance  { sub }                                     fin del periodo: aplica la fase siguiente del schedule
 //   POST /__fail     { op, on }                                  fallo simulado (op: schedule_create | schedule_update | release)
 //   GET  /__state                                                suscripciones, schedules y llamadas recibidas
@@ -45,6 +45,8 @@ function subscription(id) {
   return {
     id: s.id, object: "subscription", livemode: false, customer: s.customer, status: s.status, created: s.created,
     cancel_at_period_end: s.cancel_at_period_end, cancel_at: null, schedule: s.schedule,
+    // Impago: factura abierta con el siguiente reintento automático (Smart Retries).
+    latest_invoice: s.status === "past_due" ? `in_fake_${s.id}` : null,
     items: { object: "list", data: [{ id: `si_${s.id}`, price: PRICES[s.plan], quantity: 1, current_period_start: s.start, current_period_end: s.end }] },
   };
 }
@@ -74,6 +76,12 @@ http.createServer(async (req, res) => {
     if (!s) return json(res, 404, {});
     if (body.status) s.status = body.status;
     if (typeof body.cancel_at_period_end === "boolean") s.cancel_at_period_end = body.cancel_at_period_end;
+    if (body.plan && body.plan !== s.plan) {
+      // create_prorations: la diferencia por los días restantes se añade a la próxima factura (no se cobra ahora).
+      const left = Math.max(0, s.end - now()) / Math.max(1, s.end - s.start);
+      s.proration = (s.proration ?? 0) + Math.round((PRICES[body.plan].unit_amount - PRICES[s.plan].unit_amount) * left);
+      s.plan = body.plan;
+    }
     return json(res, 200, subscription(s.id));
   }
   if (p === "/__advance") {
@@ -109,7 +117,38 @@ http.createServer(async (req, res) => {
     return json(res, 200, list([...S.subs.values()].filter((s) => s.customer === c).map((s) => subscription(s.id)), "/v1/subscriptions"));
   }
   let m = p.match(/^\/v1\/subscriptions\/([\w-]+)$/);
-  if (m && req.method === "GET") { const s = subscription(m[1]); return s ? json(res, 200, s) : stripeError(res, 404, "No such subscription"); }
+  if (m && req.method === "GET") {
+    const s = subscription(m[1]);
+    if (!s) return stripeError(res, 404, "No such subscription");
+    const expand = [...url.searchParams].filter(([k]) => k.startsWith("expand")).map(([, v]) => v);
+    if (expand.includes("latest_invoice") && s.latest_invoice) {
+      s.latest_invoice = { id: s.latest_invoice, object: "invoice", livemode: false, status: "open", amount_due: s.items.data[0].price.unit_amount, currency: "eur", next_payment_attempt: now() + 3 * DAY };
+    }
+    return json(res, 200, s);
+  }
+  if (p === "/v1/invoices/create_preview" && req.method === "POST") {
+    const st = S.subs.get(body.subscription);
+    if (!st) return stripeError(res, 404, "No such subscription");
+    const amount = PRICES[st.plan].unit_amount + (st.proration ?? 0);
+    return json(res, 200, { object: "invoice", livemode: false, amount_due: amount, currency: "eur", next_payment_attempt: st.end, period_end: st.end, subscription: st.id });
+  }
+
+  if (m && req.method === "DELETE") {
+    // Cancelación inmediata (eliminación de cuenta).
+    const st = S.subs.get(m[1]);
+    if (!st) return stripeError(res, 404, "No such subscription");
+    st.status = "canceled";
+    return json(res, 200, subscription(st.id));
+  }
+  // Clientes (eliminación de cuenta): búsqueda por metadata, lectura y borrado.
+  if (p === "/v1/customers/search" && req.method === "GET") return json(res, 200, { object: "search_result", data: [], has_more: false });
+  const cm = p.match(/^\/v1\/customers\/([\w-]+)$/);
+  if (cm) {
+    const deleted = (S.deletedCustomers ??= new Set());
+    if (req.method === "DELETE") { deleted.add(cm[1]); return json(res, 200, { id: cm[1], object: "customer", deleted: true }); }
+    return json(res, 200, deleted.has(cm[1]) ? { id: cm[1], object: "customer", deleted: true } : { id: cm[1], object: "customer", livemode: false });
+  }
+  if (p === "/v1/checkout/sessions" && req.method === "GET") return json(res, 200, list([], "/v1/checkout/sessions"));
 
   if (p === "/v1/subscription_schedules" && req.method === "POST") {
     if (S.fail.has("schedule_create")) return stripeError(res, 500, "simulated failure");

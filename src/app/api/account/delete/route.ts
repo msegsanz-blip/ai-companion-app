@@ -4,6 +4,7 @@ import { clearSupabaseSessionCookies } from "@/lib/auth/session-cookies";
 import { paymentsConfig, stripe } from "@/lib/payments/stripe";
 import { badRequest, errorResponse, readJson, sameOrigin } from "@/lib/server/http";
 import { getSession, isSupabaseConfigured } from "@/lib/server/store";
+import { notifyEmail } from "@/lib/email/server";
 
 /**
  * Eliminación definitiva de la cuenta de la sesión actual (ver src/lib/account/deletion.ts).
@@ -22,7 +23,15 @@ export async function POST(request: Request) {
   }
   try {
     const session = await getSession();
-    const result = await deleteAccount({ db: session.db, stripe: paymentsConfig().enabled ? stripe : null }, session.userId);
+    const result = await deleteAccount(
+      {
+        db: session.db,
+        stripe: paymentsConfig().enabled ? stripe : null,
+        // Confirmación por correo: la cuenta ya no existe, así que la dirección viaja en la cola y se borra al enviarse.
+        notifyDeleted: (deletionId, email) => notifyEmail(session.db, "account_deleted", null, `account_deleted:${deletionId}`, {}, { recipient: email }),
+      },
+      session.userId,
+    );
     // La cuenta ya no existe: se borran las cookies de sesión (signOut no es posible sin usuario).
     await clearSupabaseSessionCookies();
     return NextResponse.json(

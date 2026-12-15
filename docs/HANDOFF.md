@@ -1,6 +1,20 @@
 # Continuación
 
-**Última sesión:** 2026-12-14 (ver 5l) · Anterior: 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
+**Última sesión:** 2026-12-15 (ver 5m) · Anterior: 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
+
+## Sesión 5m (2026-12-15): correos transaccionales (commit y push a `claude/kascai-diseno`; NADA activado)
+- Detalle completo, variables y pasos de activación: `docs/CORREOS_TRANSACCIONALES.md`.
+- 13 correos (Resend, remitente `info@kascai.com`, respuesta `help@kascai.com`, logotipo oficial) con cola idempotente
+  `email_outbox` (migración **0026, sin aplicar**). Primer intento inmediato tras cada evento (`after()`), también la
+  bienvenida tras la primera verificación OTP o Google (`EMAIL_WELCOME_SINCE`, una sola por cuenta). Reintentos:
+  15 s en la misma invocación (`EMAIL_FOLLOWUP_MS`) y después el planificador **0027 (pg_cron + pg_net, sin aplicar)**,
+  que cada minuto llama a `GET /api/email/dispatch` (`CRON_SECRET` desde Vault) solo si hay correos vencidos.
+- Desactivado salvo `EMAIL_NOTIFICATIONS=on` (sin ella no se toca la cola: el código funciona sin 0026). OTP sin cambios.
+- Pruebas: unitarias, PostgreSQL (0026, 0027, concurrencia, reversiones), `email-e2e.js`, `email-cron-e2e.js`,
+  `email-off-e2e.js` (Supabase/Stripe/Resend simulados; pg_cron/pg_net/Vault imitados en `supabase-stub.sql`).
+- Pendiente (con autorización): aplicar 0026 y 0027, extensiones pg_cron/pg_net, secretos en Vault, dominio y API key de
+  Resend, variables de Preview (`EMAIL_NOTIFICATIONS`, `EMAIL_WELCOME_SINCE`, `EMAIL_ALLOWLIST`…), bypass de la Preview
+  protegida para el planificador y envíos reales de prueba.
 
 ## Sesión 5l (2026-12-14): /planes pública (solo local, sin push)
 - Las dos cuentas de prueba del usuario se eliminaron manualmente; no se conservan datos históricos.

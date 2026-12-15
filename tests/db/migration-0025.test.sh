@@ -89,7 +89,9 @@ psql -q -v ON_ERROR_STOP=1 -d $DB -f "$ROOT/supabase/migrations/0025_plans_quota
 sql "delete from public.partner_selection where user_id = '$D'" >/dev/null
 
 # Compatibilidad con el código desplegado: cada función que llama el servidor existe y responde con el formato anterior.
-RPCS=$(grep -rhoE '\brpc(Text)?\(\s*(session,\s*)?"[a-z_0-9]+"' "$ROOT/src" | grep -oE '"[a-z_0-9]+"' | tr -d '"' | sort -u)
+# Las funciones email_* son de 0026 (correos): el servidor solo las llama con EMAIL_NOTIFICATIONS=on y sus pruebas están
+# en email-outbox.test.sql; aquí se comprueba el código frente a 0025.
+RPCS=$(grep -rhoE '\brpc(Text)?\(\s*(session,\s*)?"[a-z_0-9]+"' "$ROOT/src" | grep -oE '"[a-z_0-9]+"' | tr -d '"' | grep -v '^email_' | sort -u)
 for f in $RPCS; do [ "$(sql "select count(*) from pg_proc where proname = '$f' and pronamespace = 'public'::regnamespace")" -ge 1 ] || fail "falta la función $f que llama el servidor"; done
 echo "PASS: compatibilidad: las $(echo "$RPCS" | wc -w) funciones que llama el código actual existen"
 [ "$(sql "select pg_get_function_result('public.partners_state(uuid)'::regprocedure)")" = "TABLE(plan_limit integer, account_max integer, held integer, active_count integer)" ] \

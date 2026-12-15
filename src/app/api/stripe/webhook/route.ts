@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { LIVEMODE, PROVIDER, paymentsConfig, stripe } from "@/lib/payments/stripe";
 import { handleEvent } from "@/lib/payments/webhook";
+import { dispatchSoon } from "@/lib/email/server";
 
 /**
  * Webhook de Stripe. Seguridad:
@@ -37,6 +38,7 @@ export async function POST(request: Request) {
     const outcome = await handleEvent(db, event);
     await db.rpc("billing_finish_event", { p_provider: PROVIDER, p_ref: event.id, p_status: outcome.status, p_detail: outcome.detail, p_user: outcome.userId ?? null });
     console.info(JSON.stringify({ event: "payments", op: "webhook", type: event.type, outcome: outcome.status, detail: outcome.detail }));
+    dispatchSoon(); // correos pendientes o en reintento (después de responder a Stripe)
     return NextResponse.json({ received: true, outcome: outcome.status, detail: outcome.detail });
   } catch (e) {
     const detail = e instanceof Error ? e.message.slice(0, 300) : "error";

@@ -31,6 +31,11 @@ export type DeletionDeps = {
   /** Cliente de Stripe TEST, o null si los pagos no están configurados. */
   stripe: (() => Stripe) | null;
   log?: (entry: Record<string, unknown>) => void;
+  /**
+   * Opcional: confirmación por correo. Se llama una vez borrada la cuenta, con la dirección leída justo antes (solo en
+   * memoria; no se guarda en account_deletions). Nunca afecta a la eliminación: sus errores se ignoran.
+   */
+  notifyDeleted?: (deletionId: string, email: string) => Promise<unknown>;
 };
 
 export type DeletionResult = { status: "completed" } | { status: "pending"; step: string };
@@ -134,6 +139,16 @@ async function authUserExists(db: SupabaseClient, userId: string) {
   return !!data.user;
 }
 
+/** Dirección de la cuenta para la confirmación (null si no se puede leer: la eliminación sigue igual). */
+async function authEmail(db: SupabaseClient, userId: string): Promise<string | null> {
+  try {
+    const { data } = await db.auth.admin.getUserById(userId);
+    return data.user?.email ?? null;
+  } catch {
+    return null;
+  }
+}
+
 async function deleteAuthUser(db: SupabaseClient, userId: string) {
   const { error } = await db.auth.admin.deleteUser(userId); // borrado definitivo (no «soft delete»): libera correo y Google
   if (error && !(error.status === 404 || /not.found/i.test(error.message))) throw new Error(`auth delete: ${error.message}`);
@@ -171,9 +186,11 @@ export async function deleteAccount(deps: DeletionDeps, userId: string): Promise
     // 3. Cuenta (y en cascada todos los datos de la base de datos)
     current = "auth";
     await step(deps.db, row.id, current);
+    const email = deps.notifyDeleted && !authDeleted ? await authEmail(deps.db, userId) : null;
     await deleteAuthUser(deps.db, userId);
     authDeleted = true;
     log({ step: current, attempt: row.attempts, outcome: "deleted" });
+    if (email && deps.notifyDeleted) await deps.notifyDeleted(row.id, email).catch(() => undefined);
 
     // 4. Archivos subidos entre medias y comprobación final
     current = "storage_final";

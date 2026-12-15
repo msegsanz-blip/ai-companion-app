@@ -4,6 +4,7 @@ import { badRequest, errorResponse, readJson, sameOrigin } from "@/lib/server/ht
 import { loadCatalog, paymentsConfig, PROVIDER } from "@/lib/payments/stripe";
 import { scheduleDowngrade } from "@/lib/payments/downgrade";
 import { cancelRetention, confirmRetention, requestRetention } from "@/lib/server/retention";
+import { notifyEmail } from "@/lib/email/server";
 
 /**
  * Bajada de plan al FINAL del periodo pagado (F4). El usuario conserva su plan actual hasta esa fecha.
@@ -64,6 +65,10 @@ export async function POST(request: Request) {
     }
     if (requestId) await confirmRetention(session.db, session.userId, requestId, scheduled.scheduleId);
     console.info(JSON.stringify({ event: "payments", op: "downgrade", outcome: "scheduled", plan: target.id, retention: !!requestId }));
+    // Aviso (una vez por schedule): solo cuántas parejas conserva, nunca cuáles.
+    await notifyEmail(session.db, "downgrade_scheduled", session.userId, `downgrade_scheduled:${scheduled.scheduleId}`, {
+      from: current.id, to: target.id, effectiveAt: scheduled.at, keep: requestId ? keepIds.length : null,
+    });
     return NextResponse.json({ scheduled: { plan: scheduled.plan, at: scheduled.at }, retention: requestId ? { keepIds } : null }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     return errorResponse(e);
