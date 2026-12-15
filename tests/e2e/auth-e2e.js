@@ -76,10 +76,10 @@ async function passAgeGate(p) {
   await p2.waitForURL(/\/crear/);
   check("al volver con sesión válida no se pide registro de nuevo", p2.url().endsWith("/crear"));
 
-  // 7. Con pareja → /chat
+  // 7. Con pareja → «Mis parejas» (nunca el último chat)
   await fetch(`${FAKE}/__partner?user=${user.id}`);
   const r = await p2.request.get(BASE + "/auth/continue", { maxRedirects: 0 });
-  check("con pareja: el servidor lleva a /chat", r.status() === 307 && r.headers().location.endsWith("/chat"), `${r.status()} ${r.headers().location}`);
+  check("con pareja: el servidor lleva a /parejas", r.status() === 307 && r.headers().location.endsWith("/parejas"), `${r.status()} ${r.headers().location}`);
 
   // 8. Cierre de sesión
   await p2.request.post(BASE + "/api/auth/logout");
@@ -103,8 +103,8 @@ async function passAgeGate(p) {
   await p2.click("text=Enviarme el código");
   await p2.waitForSelector("input[aria-label='Código de 6 dígitos']");
   await p2.fill("input[aria-label='Código de 6 dígitos']", (await fake("/__state")).codes["nuevo@test.local"]);
-  await p2.waitForURL(/\/chat/, { timeout: 15000 });
-  check("inicio de sesión de usuario registrado: entra en su chat (misma cuenta)", p2.url().endsWith("/chat") && (await fake("/__state")).users.filter((u) => u.email === "nuevo@test.local").length === 1);
+  await p2.waitForURL(/\/parejas/, { timeout: 15000 });
+  check("inicio de sesión de usuario registrado: entra en «Mis parejas» (misma cuenta)", p2.url().endsWith("/parejas") && (await fake("/__state")).users.filter((u) => u.email === "nuevo@test.local").length === 1);
   await p2.goto(BASE + "/");
   await p2.waitForSelector("header >> text=Mis parejas");
   check("con sesión: cabecera de usuario («Mis parejas» y perfil), sin «Iniciar sesión», «Registrarse», «Entrar» ni «Crear mi pareja»", (await p2.locator("header >> text=Iniciar sesión").count()) === 0 && (await p2.locator("header >> text=Registrarse").count()) === 0 && (await p2.locator("header a[href='/acceder']").count()) === 0 && (await p2.locator("header >> text=Crear mi pareja").count()) === 0 && (await p2.locator("header a[href='/parejas']").count()) === 1 && (await p2.locator("header button[aria-label='Tu cuenta']").count()) === 1);
@@ -128,11 +128,11 @@ async function passAgeGate(p) {
   await p3.waitForURL(/\/acceder/);
   await p3.check("input[type=checkbox]");
   await p3.click("text=Continuar con Google");
-  await p3.waitForURL(/\/(chat|crear)/, { timeout: 15000 });
+  await p3.waitForURL(/\/(parejas|crear)/, { timeout: 15000 });
   const st3 = await fake("/__state");
   const linked = st3.users.filter((u) => u.email === "nuevo@test.local");
-  check("Google: retorno correcto tras OAuth (PKCE verificado) y destino decidido en servidor", st3.calls.includes("POST /auth/v1/token?grant_type=pkce") && /\/(chat|crear)$/.test(p3.url()), p3.url());
-  check("mismo correo verificado con Google: misma cuenta (sin duplicado) y misma pareja", linked.length === 1 && linked[0].providers.join() === "email,google" && p3.url().endsWith("/chat"));
+  check("Google: retorno correcto tras OAuth (PKCE verificado) y destino decidido en servidor", st3.calls.includes("POST /auth/v1/token?grant_type=pkce") && /\/(parejas|crear)$/.test(p3.url()), p3.url());
+  check("mismo correo verificado con Google: misma cuenta (sin duplicado) y misma pareja", linked.length === 1 && linked[0].providers.join() === "email,google" && p3.url().endsWith("/parejas"));
 
   // 10. Código caducado
   const ctx4 = await b.newContext({ ...devices["Pixel 7"], extraHTTPHeaders: { Origin: new URL(BASE).origin } });

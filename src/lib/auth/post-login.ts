@@ -6,10 +6,11 @@ import { LEGAL_VERSION } from "./config";
  * Tareas tras un acceso correcto, con la sesión del propio usuario (RLS):
  * - registra la verificación de edad ya superada (la exige el proxy antes de /acceder);
  * - registra la aceptación de los textos legales con su versión (si la aceptó en este acceso);
- * - decide el destino: /crear si aún no tiene pareja, /chat si ya la tiene.
+ * - decide el destino: /crear si aún no tiene pareja, «Mis parejas» (/parejas) si ya la tiene. Nunca la última
+ *   conversación: el chat solo se abre al elegir una pareja o con un enlace directo a ella (/chat?p=<id>).
  * Nunca registra el correo, el código ni los tokens.
  */
-export async function afterLogin(supabase: SupabaseClient, userId: string, opts: { acceptedTerms: boolean }): Promise<"/crear" | "/chat"> {
+export async function afterLogin(supabase: SupabaseClient, userId: string, opts: { acceptedTerms: boolean }): Promise<"/crear" | "/parejas"> {
   await supabase.rpc("record_age_verification", { p_method: "self_declaration" });
   if (opts.acceptedTerms) {
     await supabase
@@ -20,7 +21,7 @@ export async function afterLogin(supabase: SupabaseClient, userId: string, opts:
       );
   }
   const { data } = await supabase.from("characters").select("id").eq("user_id", userId).limit(1);
-  return data && data.length > 0 ? "/chat" : "/crear";
+  return data && data.length > 0 ? "/parejas" : "/crear";
 }
 
 /** Cookie temporal que recuerda que el usuario aceptó los términos antes de ir a Google (10 minutos). */

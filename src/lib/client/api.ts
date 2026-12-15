@@ -118,6 +118,14 @@ export function rememberPartner(id: string) {
     /* sin almacenamiento local */
   }
 }
+/** Al cerrar sesión: el siguiente acceso no hereda la pareja abierta en esta sesión. */
+export function forgetPartner() {
+  try {
+    localStorage.removeItem(LAST_PARTNER_KEY);
+  } catch {
+    /* sin almacenamiento local */
+  }
+}
 export function lastPartner(): string | null {
   try {
     return localStorage.getItem(LAST_PARTNER_KEY);

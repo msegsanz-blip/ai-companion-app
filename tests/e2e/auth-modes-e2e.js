@@ -66,7 +66,7 @@ const recorded = (before, after, call) => after.slice(before.length).includes(ca
     await ctx.close();
   }
 
-  // B. «Registrarse» con un correo que ya tiene cuenta (y pareja): entra en la misma cuenta, sin duplicado → /chat
+  // B. «Registrarse» con un correo que ya tiene cuenta (y pareja): entra en la misma cuenta, sin duplicado → /parejas
   {
     const email = "login-sin-cuenta@test.local";
     const [existing] = await usersWith(email);
@@ -75,9 +75,9 @@ const recorded = (before, after, call) => after.slice(before.length).includes(ca
     const { ctx, p } = await fromHeader("Registrarse", { viewport: { width: 1280, height: 900 } });
     check("B. «Registrarse» pasa por la puerta de edad y llega a «Crea tu cuenta»", (await p.locator("h1").innerText()) === "Crea tu cuenta");
     await emailCode(p, email);
-    await p.waitForURL(/\/chat/, { timeout: 15000 });
+    await p.waitForURL(/\/parejas/, { timeout: 15000 });
     const same = await usersWith(email);
-    check("B. con cuenta: entra en la suya (misma cuenta, su pareja) sin duplicados", same.length === 1 && same[0].id === existing.id && p.url().endsWith("/chat"));
+    check("B. con cuenta: entra en la suya (misma cuenta) en «Mis parejas», sin duplicados", same.length === 1 && same[0].id === existing.id && p.url().endsWith("/parejas"));
     await ctx.close();
   }
 
@@ -92,7 +92,7 @@ const recorded = (before, after, call) => after.slice(before.length).includes(ca
     await p.check("input[type=checkbox]");
     const before = await calls();
     await p.click("text=Continuar con Google");
-    await p.waitForURL(/\/(crear|chat)$/, { timeout: 15000 });
+    await p.waitForURL(/\/(crear|parejas)$/, { timeout: 15000 });
     const after = await calls();
     const u = await usersWith(email);
     check("C. Google sin cuenta desde «Iniciar sesión»: se registra y continúa a /crear", u.length === 1 && u[0].providers.join() === "google" && p.url().endsWith("/crear"), p.url());
@@ -100,7 +100,7 @@ const recorded = (before, after, call) => after.slice(before.length).includes(ca
     await ctx.close();
   }
 
-  // D. Google desde «Registrarse» con cuenta existente: misma cuenta, sin duplicado → /chat
+  // D. Google desde «Registrarse» con cuenta existente: misma cuenta, sin duplicado → /parejas
   {
     const email = "google-nuevo@test.local";
     const [existing] = await usersWith(email);
@@ -109,9 +109,9 @@ const recorded = (before, after, call) => after.slice(before.length).includes(ca
     const { ctx, p } = await fromHeader("Registrarse");
     await p.check("input[type=checkbox]");
     await p.click("text=Continuar con Google");
-    await p.waitForURL(/\/(crear|chat)$/, { timeout: 15000 });
+    await p.waitForURL(/\/(crear|parejas)$/, { timeout: 15000 });
     const same = await usersWith(email);
-    check("D. Google con cuenta desde «Registrarse»: misma cuenta, sin duplicados, a su chat", same.length === 1 && same[0].id === existing.id && p.url().endsWith("/chat"), p.url());
+    check("D. Google con cuenta desde «Registrarse»: misma cuenta, sin duplicados, a «Mis parejas»", same.length === 1 && same[0].id === existing.id && p.url().endsWith("/parejas"), p.url());
     await ctx.close();
   }
 
@@ -173,7 +173,7 @@ const recorded = (before, after, call) => after.slice(before.length).includes(ca
     await passAgeGate(p);
     await p.waitForURL(/\/acceder\?modo=entrar/);
     await emailCode(p, email);
-    await p.waitForURL(/\/chat/, { timeout: 15000 });
+    await p.waitForURL(/\/parejas/, { timeout: 15000 });
     const res = await ctx.request.get(BASE + "/");
     const html = await res.text();
     const [u] = await usersWith(email);

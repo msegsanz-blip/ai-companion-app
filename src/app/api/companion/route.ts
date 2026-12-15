@@ -30,8 +30,9 @@ export async function GET(request: Request) {
     const [partners, time] = await Promise.all([listPartners(session), chatTimeStatus(session).catch(() => null)]);
     const params = new URL(request.url).searchParams;
     const wanted = params.get("partner");
-    const chosen = isUuid(wanted)
-      ? partners.partners.find((p) => p.id === wanted)
+    // Una pareja pedida (?partner=) que no es un identificador válido no se sustituye por la más reciente: 404.
+    const chosen = wanted
+      ? isUuid(wanted) ? partners.partners.find((p) => p.id === wanted) : undefined
       : partners.partners.find((p) => p.active);
     if (wanted && !chosen) return badRequest("Pareja no encontrada.", 404, { code: "partner_not_found", partners });
     const loaded = chosen?.active ? await loadCompanion(session, chosen.id) : null;

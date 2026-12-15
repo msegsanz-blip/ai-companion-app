@@ -223,7 +223,7 @@ async function account(label) {
     const page = await ctx.newPage();
     const errs = [];
     page.on("pageerror", (e) => errs.push(e.message));
-    await page.goto("/chat");
+    await page.goto(`/chat?p=${A.pid}`);
     await page.getByLabel("Mensaje para Sandy").waitFor();
     await page.waitForTimeout(1500);
     await fetch(`${VEN}/__reset`);

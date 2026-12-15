@@ -158,7 +158,7 @@ const payRefs = new Set();
 
     // 5. Eliminación desde la interfaz: Perfil → Configuración → Eliminar cuenta
     const page = await ctxA.newPage();
-    await page.goto("/chat");
+    await page.goto(`/chat?p=${PID}`);
     await page.getByRole("button", { name: "Tu cuenta" }).click();
     await page.getByRole("menuitem", { name: "Perfil y configuración" }).click();
     await page.waitForURL(/\/cuenta$/);

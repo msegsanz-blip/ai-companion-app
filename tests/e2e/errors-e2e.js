@@ -62,7 +62,7 @@ const raw = (path, opts = {}) => fetch(BASE + path, { redirect: "manual", ...opt
     p.on("pageerror", (e) => errs.push(e.message));
     const res = await p.goto(`${BASE}/esta-ruta-no-existe`);
     const t = await text(p);
-    check("404 (navegador): título, explicación y salida en español", res.status() === 404 && /Esta página no existe/.test(t) && /Volver al inicio/.test(t) && /Ir a mi chat/.test(t) && !/could not be found/i.test(t));
+    check("404 (navegador): título, explicación y salida en español", res.status() === 404 && /Esta página no existe/.test(t) && /Volver al inicio/.test(t) && /Ir a Mis parejas/.test(t) && !/Ir a mi chat/.test(t) && !/could not be found/i.test(t));
     check("404: lang=es y título de página en español", (await p.evaluate(() => document.documentElement.lang)) === "es" && /no encontrada/.test(await p.title()), await p.title());
     check("404: sin cookie de edad creada", !(await ctx.cookies()).some((c) => /age/.test(c.name)));
     await shot(p, "404-390");
@@ -75,9 +75,9 @@ const raw = (path, opts = {}) => fetch(BASE + path, { redirect: "manual", ...opt
     await p.waitForURL(`${BASE}/`);
     check("404: «Volver al inicio» lleva a la portada", new URL(p.url()).pathname === "/");
     await p.goto(`${BASE}/no-existe`);
-    await p.click("text=Ir a mi chat");
+    await p.click("text=Ir a Mis parejas");
     await p.waitForURL(/verificar-edad/);
-    check("404: «Ir a mi chat» sin verificar → puerta de edad (no abre el chat)", /verificar-edad/.test(p.url()));
+    check("404: «Ir a Mis parejas» sin verificar → puerta de edad (no abre ninguna pareja)", /verificar-edad/.test(p.url()));
     await ctx.close();
   }
 
@@ -121,7 +121,7 @@ const raw = (path, opts = {}) => fetch(BASE + path, { redirect: "manual", ...opt
   check("/parejas: «Reintentar» recupera la página cuando el servidor vuelve", (await p.locator("[data-testid=error-screen]").count()) === 0);
 
   await sb("/__fail?op=table:characters");
-  await p.goto(`${BASE}/chat`);
+  await p.goto(`${BASE}/chat?p=${lucia}`);
   await p.waitForSelector("[data-testid=error-screen]", { timeout: 20000 });
   t = await text(p);
   check("/chat 500: pantalla con salida y mensaje humano", /No se ha podido abrir la conversación/.test(t) && /Reintentar/.test(t) && /Volver al inicio/.test(t) && !INTERNAL.test(t), t.slice(0, 200));
@@ -130,7 +130,7 @@ const raw = (path, opts = {}) => fetch(BASE + path, { redirect: "manual", ...opt
   await p.click("text=Reintentar");
   await p.waitForSelector("textarea", { timeout: 20000 });
   check("/chat: «Reintentar» abre la conversación", (await p.locator("[data-testid=error-screen]").count()) === 0);
-  await p.goto(`${BASE}/chat`);
+  await p.goto(`${BASE}/chat?p=${lucia}`);
   await p.waitForSelector("[data-testid=error-screen], textarea", { timeout: 20000 });
 
   // Respuestas simuladas en el navegador para cada código de estado.
@@ -220,7 +220,7 @@ const raw = (path, opts = {}) => fetch(BASE + path, { redirect: "manual", ...opt
   await p.goto(`${BASE}/planes?pago=ok&session_id=cs_test_${"b".repeat(24)}`);
   await waitState(["confirmed", "unconfirmed"]);
   bn = await banner();
-  check("servidor confirma (simulado): «Pago confirmado» + «Seguir conversando»", bn.state === "confirmed" && /Pago confirmado/.test(bn.text) && /Seguir conversando/.test(bn.text));
+  check("servidor confirma (simulado): «Pago confirmado» + «Ir a Mis parejas»", bn.state === "confirmed" && /Pago confirmado/.test(bn.text) && /Ir a Mis parejas/.test(bn.text) && !/Seguir conversando/.test(bn.text));
   await shot(p, "planes-pago-confirmado-390");
   await p.unroute("**/api/billing/confirm");
 
@@ -290,7 +290,7 @@ const raw = (path, opts = {}) => fetch(BASE + path, { redirect: "manual", ...opt
   await p.goto(`${BASE}/planes`);
   await p.waitForSelector("[data-testid=planes-load-error]", { timeout: 20000 });
   t = await text(p);
-  check("/planes sin catálogo: bloque de error con Reintentar (no en blanco)", /No hemos podido cargar tus planes y créditos/.test(t) && /Reintentar/.test(t) && /Volver al chat/.test(t) && !INTERNAL.test(t), t.slice(0, 200));
+  check("/planes sin catálogo: bloque de error con Reintentar (no en blanco)", /No hemos podido cargar tus planes y créditos/.test(t) && /Reintentar/.test(t) && /Ir a Mis parejas/.test(t) && !/Volver al chat/.test(t) && !INTERNAL.test(t), t.slice(0, 200));
   check("/planes con error: cabecera visible", (await p.locator("header a[aria-label='Kascai, inicio']").count()) === 1);
   await shot(p, "planes-error-carga-390");
   await sb("/__fail?op=catalog&on=0");

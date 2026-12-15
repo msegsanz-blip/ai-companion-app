@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/kascai/icons";
+import { forgetPartner } from "@/lib/client/api";
 
 type Account = { email: string | null; providers: string[] };
 
@@ -67,6 +68,7 @@ export function AccountMenu({ onBeforeLogout }: { onBeforeLogout?: () => void })
     try {
       sessionStorage.clear();
     } catch {}
+    forgetPartner();
     // Navegación completa: descarta el estado en memoria y la caché del enrutador de esta sesión.
     window.location.replace("/acceder?sesion=cerrada");
   }

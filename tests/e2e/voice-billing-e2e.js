@@ -292,7 +292,7 @@ const wallet = async (uid) => { const b = await sb(`/__billing?user=${uid}`); re
   const ctx = await browser.newContext({ ...devices["iPhone 13"], baseURL: BASE, extraHTTPHeaders: { Origin: ORIGIN } });
   await ctx.addCookies((await U.api.storageState()).cookies);
   const page = await ctx.newPage();
-  await page.goto("/chat");
+  await page.goto(`/chat?p=${U.pid}`);
   await page.getByLabel("Mensaje para Lucy").fill("Mándame un audio [[reply_emoji]]");
   await page.getByRole("button", { name: "Enviar" }).click();
   const offer = page.getByTestId("voice-offer");

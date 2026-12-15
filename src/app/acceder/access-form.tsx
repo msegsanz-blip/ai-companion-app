@@ -84,7 +84,8 @@ export function AccessForm({
       setCode("");
       return setError(data.error ?? "No se ha podido comprobar el código.");
     }
-    window.location.replace(data.next === "/chat" ? "/chat" : "/crear");
+    // Solo los dos destinos posibles tras el acceso: nunca el último chat ni un destino recordado.
+    window.location.replace(data.next === "/parejas" ? "/parejas" : "/crear");
   }
 
   function google() {

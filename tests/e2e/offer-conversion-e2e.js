@@ -45,6 +45,7 @@ async function layout(page, scope) {
 }
 const features = (page, id) => page.locator(`[data-testid=${id}] li`).allInnerTexts();
 
+const chatPath = async (req, base = "") => `/chat?p=${(await (await req.get(base + "/api/partners")).json()).partners[0].id}`; // con cuenta, el chat se abre con su enlace directo
 (async () => {
   const b = await chromium.launch();
   const errs = [];
@@ -91,7 +92,7 @@ const features = (page, id) => page.locator(`[data-testid=${id}] li`).allInnerTe
 
   // 4. Chat: contador solo cuando queda poco (≤ 10 min o ≤ 20 %), con datos del servidor
   await sb(`/__time?user=${uid}&trial=1100`);
-  await p.goto(BASE + "/chat");
+  await p.goto(BASE + (await chatPath(p.request, BASE)));
   const box = p.locator("textarea[aria-label^='Mensaje para']");
   await box.waitFor();
   check("chat con 11 min 40 s por delante: sin contador", (await p.locator("[data-testid=time-counter]").count()) === 0);
@@ -150,7 +151,7 @@ const features = (page, id) => page.locator(`[data-testid=${id}] li`).allInnerTe
 
   // 5. Basic (activado en el simulador, como tras un pago confirmado): se sigue la misma conversación
   await sb(`/__plan?user=${uid}&id=basic`);
-  await p.goto(BASE + "/chat");
+  await p.goto(BASE + (await chatPath(p.request, BASE)));
   await box.waitFor();
   check("Basic: compositor activo, sin contador ni fin de prueba", (await p.locator("[data-testid=time-ended]").count()) === 0 && (await p.locator("[data-testid=time-counter]").count()) === 0);
   check("Basic: misma conversación (contexto conservado)", (await p.locator("main:visible p.whitespace-pre-wrap").count()) === kept);
@@ -197,7 +198,7 @@ const features = (page, id) => page.locator(`[data-testid=${id}] li`).allInnerTe
     const pAligned = w >= 768 ? new Set(P.cards.map((c) => c.top)).size === 1 && new Set(P.cards.map((c) => c.h)).size === 1 : true;
     check(`/planes ${w}x${h}: sin desbordamiento, tarjetas alineadas, «Popular» bien situada, CTA ≥44 px`, !P.overflow && pAligned && P.badgeOk && P.ctaMin >= 44 && P.ctaInside, JSON.stringify({ o: P.overflow, cards: P.cards, b: P.badgeOk, cta: P.ctaMin }));
     if (SHOTS) await pg.screenshot({ path: `${SHOTS}/planes-prueba-${w}.png`, fullPage: true });
-    await pg.goto(BASE + "/chat");
+    await pg.goto(BASE + (await chatPath(pg.request, BASE)));
     await pg.waitForSelector("[data-testid=time-counter]");
     const C = await pg.evaluate(() => {
       const el = document.querySelector("[data-testid=time-counter]");

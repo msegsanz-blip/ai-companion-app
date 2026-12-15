@@ -116,10 +116,13 @@ async function run(engineName, browserType, device) {
         back && (await page.getByText("Hola Pati, soy Pablo").count()) === 1 && (await page.getByText("Segundo mensaje para Susan").count()) === 0);
     }
 
-    // 5. Última pareja recordada al volver a entrar (sin ?p=).
+    // 5. Al volver a entrar sin ?p= se abre «Mis parejas» (nunca la última conversación); con ?p= se abre esa pareja.
     await page.goto("/chat");
+    const toList = await page.waitForURL(/\/parejas$/, { timeout: 15000 }).then(() => true, () => false);
+    check(`${T} al volver a entrar sin enlace directo se abre «Mis parejas», no el último chat`, toList);
+    await page.goto(`/chat?p=${pati}`);
     const remembered = await page.getByPlaceholder("Escribe a Pati…").waitFor({ timeout: 15000 }).then(() => true, () => false);
-    check(`${T} al volver a entrar se abre la última pareja usada (Pati)`, remembered);
+    check(`${T} el enlace directo a Pati abre su conversación`, remembered);
 
     // 6. Respuesta en curso: no aparece en el chat de otra pareja.
     await page.route("**/api/chat", async (route) => { await new Promise((r) => setTimeout(r, 2500)); await route.continue(); });
@@ -150,7 +153,7 @@ async function run(engineName, browserType, device) {
       method: "POST",
       body: JSON.stringify({ p_user: U.id, p_provider: "stripe", p_ref: `sub_e2e_sw_${U.id.slice(0, 8)}`, p_plan: "basic", p_status: "canceled", p_start: new Date(Date.now() - 86400e3).toISOString(), p_end: new Date(Date.now() + 29 * 86400e3).toISOString(), p_cancel_at_period_end: false }),
     });
-    await page.goto("/chat");
+    await page.goto(`/chat?p=${pati}`);
     await page.getByRole("button", { name: "Cambiar de pareja" }).tap();
     const blockedItem = page.getByRole("menu", { name: "Tus parejas" }).getByRole("menuitem", { name: /Bloqueada/ });
     await blockedItem.waitFor();

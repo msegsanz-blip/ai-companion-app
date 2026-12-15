@@ -6,7 +6,7 @@ import { afterLogin, TERMS_COOKIE } from "@/lib/auth/post-login";
 
 /**
  * Retorno de OAuth (Google; Apple cuando se active). Canjea el código PKCE por la sesión, registra edad y
- * términos, y lleva a /crear o /chat. Si falla, vuelve a /acceder con un aviso, sin detalles técnicos.
+ * términos, y lleva a /crear o a «Mis parejas». Si falla, vuelve a /acceder con un aviso, sin detalles técnicos.
  */
 export async function GET(request: Request) {
   const url = new URL(request.url);

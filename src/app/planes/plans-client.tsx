@@ -287,8 +287,8 @@ export default function PlansPage({ offer }: { offer: Offer | null }) {
               <button type="button" disabled={loading} onClick={() => void load()} className={`${btn.base} ${btn.primary} ${btn.size.md}`}>
                 {loading ? "Cargando…" : "Reintentar"}
               </button>
-              <Link href="/chat" className={`${btn.base} ${btn.ghost} ${btn.size.md}`}>
-                Volver al chat
+              <Link href="/parejas" className={`${btn.base} ${btn.ghost} ${btn.size.md}`}>
+                Ir a Mis parejas
               </Link>
             </div>
             <SupportCode code={loadError.code} className="mt-3" />
@@ -600,8 +600,8 @@ function PaymentBanner({ state, busy, onCheck }: { state: PaymentReturnState | "
           {state === "confirmed" ? "Tu compra ya está disponible." : PAYMENT_RETURN_TEXT[state]}
         </p>
         {state === "confirmed" && (
-          <Link href="/chat" className={`${btn.base} ${btn.brand} ${btn.size.md}`}>
-            Seguir conversando
+          <Link href="/parejas" className={`${btn.base} ${btn.brand} ${btn.size.md}`}>
+            Ir a Mis parejas
           </Link>
         )}
         {(state === "pending" || state === "unconfirmed") && onCheck && (

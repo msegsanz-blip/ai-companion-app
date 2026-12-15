@@ -12,6 +12,7 @@ const sha = (b) => crypto.createHash("sha256").update(b).digest("hex");
 let pass = 0, fail = 0;
 const check = (label, ok, detail = "") => { ok ? pass++ : fail++; console.log(`${ok ? "PASS" : "FAIL"} ${label}${detail ? `  [${detail}]` : ""}`); };
 
+const chatPath = async (req, base = "") => `/chat?p=${(await (await req.get(base + "/api/partners")).json()).partners[0].id}`; // con cuenta, el chat se abre con su enlace directo
 (async () => {
   const b = await chromium.launch();
   const ctx = await b.newContext({ ...devices["Pixel 7"], extraHTTPHeaders: { Origin: new URL(BASE).origin } });
@@ -33,7 +34,7 @@ const check = (label, ok, detail = "") => { ok ? pass++ : fail++; console.log(`$
   const user = (await sb("/__state")).users.find((u) => u.email === "fotos@test.local");
   const seeded = await fetch(`${SB}/__seed`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ user: user.id, portrait: fs.readFileSync(PORTRAIT).toString("base64") }) });
   if (!seeded.ok) throw new Error(`seed failed: ${seeded.status}`);
-  await p.goto(BASE + "/chat");
+  await p.goto(BASE + (await chatPath(p.request, BASE)));
   await p.waitForSelector("textarea[aria-label^='Mensaje para']");
   const idle = () => p.waitForFunction(() => { const h = document.querySelector("header"); return h?.dataset.state ? h.dataset.state === "idle" : /en línea/.test(h?.innerText ?? ""); }, null, { timeout: 30000, polling: 200 });
   const askPhoto = async () => { await p.click("text=Pedir foto"); await idle(); await p.waitForTimeout(300); };

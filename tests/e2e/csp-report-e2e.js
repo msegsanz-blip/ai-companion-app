@@ -42,7 +42,7 @@ const check = (label, ok, detail = "") => { ok ? pass++ : fail++; console.log(`$
       await p.waitForTimeout(1200);
       visited.push(`${path}:${r?.status()}`);
     }
-    await p.goto(BASE + "/chat", { waitUntil: "load" });
+    await p.goto(`${BASE}/chat?p=${cj.partnerId}`, { waitUntil: "load" });
     await p.waitForTimeout(1500);
     const imgs = await p.$$eval("img", (list) => list.map((i) => ({ src: i.currentSrc, ok: i.complete && i.naturalWidth > 0 })));
     const storageImgs = imgs.filter((i) => i.src.startsWith(SB) || i.src.includes("/api/media/"));

@@ -42,6 +42,8 @@ const browserTimeZone = () => {
 
 type Sent = { messages: ChatMessage[]; memory?: string[]; memoryCursor?: string; media?: { kind: "image" | "video"; request: string }; audio?: SpokenAudio; voice?: VoiceOffer; time?: unknown };
 const VOICE_OFFER_DISMISSED = "kascai.voiceOfferDismissed";
+/** Con cuentas (Supabase configurado), el chat solo se abre con una pareja indicada (/chat?p=<id>): nunca la última. */
+const ACCOUNTS = Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL);
 
 
 export default function ChatPage() {
@@ -110,7 +112,9 @@ export default function ChatPage() {
         try {
           res = await api<CompanionResponse>(`/api/companion?${wanted ? `partner=${encodeURIComponent(wanted)}&` : ""}tz=${encodeURIComponent(browserTimeZone())}`);
         } catch (e) {
-          // Pareja recordada que ya no existe (eliminada): se carga la que proponga el servidor.
+          // Con cuenta: enlace a una pareja que no existe o no es suya → «Mis parejas» (nunca otra conversación).
+          if (ACCOUNTS && wanted && e instanceof ApiError && e.code === "partner_not_found") return router.replace("/parejas");
+          // Modo local: pareja recordada que ya no existe (eliminada): se carga la que proponga el servidor.
           if (wanted && e instanceof ApiError && e.code === "partner_not_found") res = await api<CompanionResponse>("/api/companion");
           else throw e;
         }
@@ -163,10 +167,16 @@ export default function ChatPage() {
   // Cargar pareja, historial y memoria persistentes (Supabase o IndexedDB).
   useEffect(() => {
     const fromUrl = new URLSearchParams(window.location.search).get("p");
+    // Con cuenta: «/chat» sin pareja (acceso, sesión recuperada, app reabierta o un enlace antiguo) lleva a «Mis
+    // parejas»; no se recupera la última conversación. Recargar un chat abierto conserva ?p= y sigue en ese chat.
+    if (ACCOUNTS && !fromUrl) {
+      router.replace("/parejas");
+      return;
+    }
     // load solo actualiza el estado después de la respuesta del servidor (asíncrono), no durante el efecto.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    void load(fromUrl ?? lastPartner());
-  }, [load]);
+    void load(fromUrl ?? (ACCOUNTS ? null : lastPartner()));
+  }, [load, router]);
 
   /** Precios, saldo y cuota del plan (solo con cuenta). Se consulta al abrir, al volver a la pestaña y tras cada gasto. */
   const refreshBilling = useCallback(async () => {

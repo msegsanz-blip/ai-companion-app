@@ -25,8 +25,8 @@ export default function NotFound() {
           <Link href="/" className={`${btn.base} ${btn.primary} ${btn.size.md}`}>
             Volver al inicio
           </Link>
-          <Link href="/chat" className={`${btn.base} ${btn.ghost} ${btn.size.md}`}>
-            Ir a mi chat
+          <Link href="/parejas" className={`${btn.base} ${btn.ghost} ${btn.size.md}`}>
+            Ir a Mis parejas
           </Link>
         </div>
       </main>
