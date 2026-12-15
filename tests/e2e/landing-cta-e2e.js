@@ -54,6 +54,17 @@ const measure = (page) =>
       vw, sw: document.documentElement.scrollWidth, scale: visualViewport.scale,
       heroLinks, chatBox, afterChat: afterChat ? { tag: afterChat.tagName, text: afterChat.textContent.trim().slice(0, 40), href: afterChat.getAttribute("href"), ...box(afterChat) } : null,
       ctaCount: ctas.length, ctas: ctas.map((a) => a.textContent.trim()),
+      // Hero: etiqueta, título y descripción centrados sobre el mismo eje que los botones.
+      heroText: (() => {
+        const col = hero.querySelector("h1").parentElement;
+        const r = col.getBoundingClientRect(); const axis = r.left + r.width / 2;
+        const c = (el) => { const q = el.getBoundingClientRect(); return Math.round((q.left + q.width / 2 - axis) * 10) / 10; };
+        const pill = [...col.children].find((k) => /Solo \+18/.test(k.textContent));
+        const h1 = col.querySelector("h1"); const desc = [...col.querySelectorAll("p")].find((x) => /Descríbela en una frase/.test(x.textContent));
+        const btn = col.querySelector("a");
+        return { pill: c(pill), h1: c(h1), desc: c(desc), btn: c(btn), h1Align: getComputedStyle(h1).textAlign, descAlign: getComputedStyle(desc).textAlign, pink: getComputedStyle(h1.querySelector(".text-brand")).color !== getComputedStyle(h1).color };
+      })(),
+      commonFeatures: /Todos incluyen su memoria/.test(main.innerText),
       // Pie: logotipo, texto y enlaces legales centrados respecto a la página.
       footer: (() => {
         const f = document.querySelector("footer"); if (!f) return null;
@@ -110,6 +121,8 @@ const measure = (page) =>
     // Planes: sin cambios (alineación y estructura; el tamaño se compara con la referencia de esta anchura).
     planBaseline[label] = g.plans;
     check(`${label} tarjetas de planes: alineación a la izquierda sin cambios`, g.plans.length >= 1 && g.plans.every((p) => p.align === "left" || p.align === "start"), JSON.stringify(g.plans.map((p) => p.align)));
+    check(`${label} hero: etiqueta, título y descripción centrados en el eje de los botones (text-align: center, «a tu manera» en rosa)`, g.heroText && [g.heroText.pill, g.heroText.h1, g.heroText.desc, g.heroText.btn].every((d) => Math.abs(d) <= 1) && g.heroText.h1Align === "center" && g.heroText.descAlign === "center" && g.heroText.pink, JSON.stringify(g.heroText));
+    check(`${label} planes: sin el párrafo «Todos incluyen su memoria…»`, !g.commonFeatures);
     check(`${label} pie: logotipo, texto y enlaces legales centrados`, g.footer && Math.abs(g.footer.logo) <= 1.5 && Math.abs(g.footer.text) <= 1.5 && g.footer.textAlign === "center" && Math.abs(g.footer.nav) <= 1.5, JSON.stringify(g.footer));
     check(`${label} sin desplazamiento horizontal ni zoom`, g.sw <= g.vw && g.scale === 1, `${g.sw}/${g.vw} · ${g.scale}`);
     check(`${label} sin errores de JavaScript`, errs.length === 0, errs.join(" | "));
@@ -138,6 +151,8 @@ const measure = (page) =>
       check(`con sesión ${label}: la llamada principal es «Ir a Mis parejas» → /parejas`, g.heroLinks[0]?.text === "Ir a Mis parejas" && g.heroLinks[0].href === "/parejas", JSON.stringify(g.heroLinks[0]));
       check(`con sesión ${label}: sin «Crear mi pareja gratis» ni segundo CTA tras la conversación`, !texts.some((t) => /Crear mi pareja gratis/.test(t)) && g.afterChat?.tag !== "A", JSON.stringify(g.afterChat));
       check(`con sesión ${label}: llamada final «Ir a Mis parejas»`, texts.filter((t) => t === "Ir a Mis parejas").length === 2, texts.join(" | "));
+      check(`con sesión ${label}: hero centrado igual que sin sesión`, g.heroText && [g.heroText.pill, g.heroText.h1, g.heroText.desc, g.heroText.btn].every((d) => Math.abs(d) <= 1) && g.heroText.h1Align === "center" && g.heroText.descAlign === "center", JSON.stringify(g.heroText));
+      check(`con sesión ${label}: sin el párrafo «Todos incluyen su memoria…»`, !g.commonFeatures);
       check(`con sesión ${label}: sin desplazamiento horizontal`, g.sw <= g.vw);
       if (SHOTS) await page.screenshot({ path: `${SHOTS}/${PREFIX}-con-sesion-${label.replace(/\s/g, "-")}.png`, fullPage: true });
       await ctx.close();

@@ -7,7 +7,7 @@ import { ButtonLink, Pill, SectionHeading } from "@/components/kascai/ui";
 import { PLAN_TAGLINE, PlanCard } from "@/components/kascai/plan-card";
 import { SupportLink } from "@/components/kascai/support";
 import { FEATURES, STEPS, faq } from "@/lib/kascai/content";
-import { COMMON_FEATURES, POPULAR_PLAN_ID, creditPricesLine, euros, planFeatures, trialFeatures } from "@/lib/kascai/offer";
+import { POPULAR_PLAN_ID, creditPricesLine, euros, planFeatures, trialFeatures } from "@/lib/kascai/offer";
 import { publicOffer } from "@/lib/server/offer";
 
 /**
@@ -46,14 +46,14 @@ export async function LandingPage({ signedIn }: { signedIn: boolean }) {
         <section className="relative overflow-hidden">
           <div aria-hidden className="absolute inset-x-0 top-0 -z-0 h-[520px] bg-gradient-to-b from-cream-2/70 to-transparent" />
           <div className="relative mx-auto grid max-w-6xl items-center gap-14 px-5 pb-20 pt-12 md:grid-cols-[1.1fr_1fr] md:pb-28 md:pt-20">
-            <div className="animate-rise">
+            <div className="animate-rise text-center">
               <Pill>
                 <span className="h-1.5 w-1.5 rounded-full bg-brand" /> Solo +18 · Personajes ficticios con IA
               </Pill>
               <h1 className="mt-6 font-display text-[2.6rem] font-extrabold leading-[1.03] tracking-[-0.03em] text-balance md:text-[4rem]">
                 Tu pareja virtual, <span className="text-brand">a tu manera</span>.
               </h1>
-              <p className="mt-5 max-w-[46ch] text-[18px] leading-relaxed text-ink-soft text-pretty">
+              <p className="mx-auto mt-5 max-w-[46ch] text-[18px] leading-relaxed text-ink-soft text-pretty">
                 Descríbela en una frase, conoce su cara y empieza a hablar. Texto, fotos, vídeos y notas de voz con alguien
                 que se acuerda de ti.
               </p>
@@ -123,7 +123,6 @@ export async function LandingPage({ signedIn }: { signedIn: boolean }) {
               title="Empieza gratis y sube cuando quieras"
               intro="Sin tarjeta para empezar. Suscríbete cuando quieras y cancela desde «Planes» cuando lo necesites."
             />
-            <p className="mx-auto mt-4 max-w-2xl text-center text-[15px] text-ink-soft">{COMMON_FEATURES}</p>
             <div className="mt-12 grid items-stretch gap-6 lg:grid-cols-3">
               <PlanCard
                 testId="plan-trial"

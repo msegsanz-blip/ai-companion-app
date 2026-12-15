@@ -60,7 +60,7 @@ const chatPath = async (req, base = "") => `/chat?p=${(await (await req.get(base
   check("landing: tarjetas de prueba, Basic y Premium", (await lp.locator("[data-testid=plan-trial]").count()) === 1 && (await lp.locator("[data-testid=plan-basic]").count()) === 1 && (await lp.locator("[data-testid=plan-premium]").count()) === 1);
   check("landing: «Popular» una sola vez y en Basic", (await lp.locator("#planes >> text=Popular").count()) === 1 && (await lp.locator("[data-testid=plan-basic] >> text=Popular").count()) === 1);
   check("landing: precios del catálogo (9,99 € y 19,99 €)", /9,99\s€/.test(await lp.locator("[data-testid=plan-basic]").innerText()) && /19,99\s€/.test(await lp.locator("[data-testid=plan-premium]").innerText()));
-  check("landing: la memoria es común a todos los planes", /Todos incluyen su memoria/.test(landingText));
+  check("landing: sin el párrafo «Todos incluyen su memoria…» antes de las tarjetas de planes (retirado del diseño)", !/Todos incluyen su memoria/.test(landingText));
   check("landing: créditos explicados (horas, fotos, notas y vídeos; con confirmación)", /añadir horas de conversación/.test(await lp.locator("[data-testid=credits-box]").innerText()) && /confirmación/.test(await lp.locator("[data-testid=credits-box]").innerText()));
   check("landing: «Elegir Basic» lleva a /planes", (await lp.locator("[data-testid=plan-basic] a").getAttribute("href")) === "/planes");
   check("landing: la edad se declara (no «verificar»)", !/exigimos verificar la edad/.test(landingText));
