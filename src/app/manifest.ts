@@ -16,6 +16,14 @@ export default function manifest(): MetadataRoute.Manifest {
     display: "browser",
     background_color: "#f8f4ee",
     theme_color: "#f8f4ee",
-    icons: [{ src: "/favicon.ico", sizes: "any", type: "image/x-icon" }],
+    // Isotipo de Kascai (scripts/generate-app-icons.mjs, desde assets/brand/Kascai_isotipo.webp). «any»: transparente;
+    // «maskable»: fondo blanco con el isotipo dentro de la zona segura, para los lanzadores de Android que recortan
+    // el icono con su forma. iOS usa src/app/apple-icon.png (apple-touch-icon, 180 × 180, fondo blanco).
+    icons: [
+      { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
+      { src: "/icons/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
+      { src: "/icons/maskable-192.png", sizes: "192x192", type: "image/png", purpose: "maskable" },
+      { src: "/icons/maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+    ],
   };
 }
