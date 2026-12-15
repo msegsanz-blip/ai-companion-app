@@ -300,6 +300,13 @@ export default function PartnersPage() {
   );
 }
 
+/**
+ * Campos de texto a 16 px (text-base), aunque el formulario vaya en letra pequeña (text-sm): iOS Safari amplía la página
+ * al enfocar un campo de menos de 16 px y no la devuelve al quitarlo, así que tras eliminar una pareja la página quedaba
+ * ampliada, con desplazamiento lateral y había que pellizcar para recuperarla.
+ */
+const FIELD = "h-11 w-full rounded-xl border border-line bg-cream px-3 text-base outline-none focus:border-brand";
+
 function EditPartner({ partner, onDone }: { partner: PartnerSummary; onDone: (d: Data) => void }) {
   const [name, setName] = useState(partner.name);
   const [appearance, setAppearance] = useState(partner.appearance);
@@ -337,7 +344,7 @@ function EditPartner({ partner, onDone }: { partner: PartnerSummary; onDone: (d:
     <div className="mt-4 space-y-3 border-t border-line/70 pt-4 text-sm">
       <label className="block">
         <span className="mb-1 block font-semibold">Nombre</span>
-        <input value={name} maxLength={40} onChange={(e) => setName(e.target.value)} className="h-11 w-full rounded-xl border border-line bg-cream px-3 outline-none focus:border-brand" />
+        <input value={name} maxLength={40} onChange={(e) => setName(e.target.value)} className={FIELD} />
       </label>
       <label className="block">
         <span className="mb-1 block font-semibold">Descripción física</span>
@@ -346,7 +353,7 @@ function EditPartner({ partner, onDone }: { partner: PartnerSummary; onDone: (d:
           maxLength={MAX_APPEARANCE_LENGTH}
           rows={4}
           onChange={(e) => setAppearance(e.target.value)}
-          className="w-full resize-none rounded-xl border border-line bg-cream px-3 py-2 outline-none focus:border-brand"
+          className="w-full resize-none rounded-xl border border-line bg-cream px-3 py-2 text-base outline-none focus:border-brand"
         />
         <span className="mt-1 block text-xs text-ink-soft">El retrato no cambia: se usa como referencia de su cara en fotos y vídeos.</span>
       </label>
@@ -393,7 +400,10 @@ function DeletePartner({ partner, onDone }: { partner: PartnerSummary; onDone: (
     setBusy(true);
     setError(null);
     try {
-      onDone(await api<Data>(`/api/partners/${partner.id}`, { method: "DELETE", body: { confirm: typed.trim() } }));
+      const d = await api<Data>(`/api/partners/${partner.id}`, { method: "DELETE", body: { confirm: typed.trim() } });
+      // El formulario desaparece con la pareja: se suelta antes el foco para cerrar el teclado del móvil.
+      (document.activeElement as HTMLElement | null)?.blur();
+      onDone(d);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "No se pudo eliminar la pareja.");
       setBusy(false);
@@ -408,7 +418,7 @@ function DeletePartner({ partner, onDone }: { partner: PartnerSummary; onDone: (
       </p>
       <label className="block">
         <span className="mb-1 block font-semibold">Para confirmar, escribe «{partner.name}»</span>
-        <input value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" className="h-11 w-full rounded-xl border border-line bg-cream px-3 outline-none focus:border-brand" />
+        <input value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" className={FIELD} />
       </label>
       {error && (
         <p role="alert" className="text-brand-deep">

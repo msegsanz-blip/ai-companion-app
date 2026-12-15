@@ -172,7 +172,7 @@ export default function AccountPage() {
                   autoComplete="off"
                   autoCapitalize="characters"
                   spellCheck={false}
-                  className="mt-2 block h-11 w-full max-w-xs rounded-xl border border-line bg-paper px-3 text-ink focus:border-brand focus:outline-none"
+                  className="mt-2 block h-11 w-full max-w-xs rounded-xl border border-line bg-paper px-3 text-base text-ink focus:border-brand focus:outline-none"
                   aria-describedby="borrar"
                 />
               </label>
