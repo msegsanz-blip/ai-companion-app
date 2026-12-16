@@ -91,3 +91,32 @@ export function welcomeEligible(user: { email_confirmed_at?: string | null; conf
   const verified = new Date(t).getTime();
   return Number.isFinite(verified) && verified >= since.getTime();
 }
+
+/** Estado actual de la suscripción del usuario, tal como está en Supabase al enviar. */
+export type CurrentSub = { plan_id: string; status: string; cancel_at_period_end: boolean; provider_ref: string | null } | null;
+
+/**
+ * ¿Ha quedado obsoleto un aviso de suscripción antes de enviarse? (función pura para pruebas). Se revisa en cada
+ * intento de envío. Solo compara con la MISMA suscripción (provider_ref): si el estado actual ya contradice lo que el
+ * correo anuncia (p. ej. una cancelación anulada segundos después, o una sincronización con datos antiguos que escribió
+ * un cambio que Stripe ya había deshecho), devuelve el motivo para descartarlo en lugar de enviar un aviso falso.
+ * Devuelve null si el correo sigue siendo cierto o si no se puede saber (otra suscripción o sin fila).
+ */
+export function staleSubscriptionEmail(kind: EmailKind, key: string, seed: Seed, current: CurrentSub): string | null {
+  const subRef = typeof seed.subRef === "string" && seed.subRef ? seed.subRef : key.split(":")[1] ?? null;
+  if (!current || !subRef || current.provider_ref !== subRef) return null;
+  const isLive = live(current.status as SubRow["status"]);
+  switch (kind) {
+    case "subscription_canceled":
+      return isLive && !current.cancel_at_period_end ? "stale:not_canceling" : null;
+    case "subscription_reactivated":
+      return !isLive || current.cancel_at_period_end ? "stale:not_active" : null;
+    case "plan_upgraded":
+    case "downgrade_effective":
+      return typeof seed.plan === "string" && current.plan_id !== seed.plan ? "stale:plan_changed" : null;
+    case "subscription_ended":
+      return isLive ? "stale:still_active" : null;
+    default:
+      return null;
+  }
+}

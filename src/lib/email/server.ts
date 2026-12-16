@@ -8,7 +8,7 @@ import { emailConfig } from "./config";
 import type { AnyEmailData, EmailKind } from "./kinds";
 import { followUp, processBatch, type BatchResult, type OutboxRow, type OutboxStore, type Resolution } from "./outbox";
 import { sendWithResend } from "./resend";
-import { welcomeEligible, subscriptionEmails, type Seed, type SubRow } from "./transitions";
+import { staleSubscriptionEmail, welcomeEligible, subscriptionEmails, type Seed, type SubRow } from "./transitions";
 
 /**
  * Correos transaccionales en el servidor: encolar (idempotente), despachar justo después de responder (`after()`) y
@@ -131,9 +131,9 @@ export function resolverFor(db: SupabaseClient) {
   };
   const subRow = async (userId: string | null) => {
     if (!userId) return null;
-    const { data, error } = await db.from("subscriptions").select("plan_id,status,current_period_end").eq("user_id", userId).maybeSingle();
+    const { data, error } = await db.from("subscriptions").select("plan_id,status,current_period_end,cancel_at_period_end,provider_ref").eq("user_id", userId).maybeSingle();
     if (error) throw new Error(`subscriptions: ${error.message}`);
-    return data as { plan_id: string; status: string; current_period_end: string } | null;
+    return data as { plan_id: string; status: string; current_period_end: string; cancel_at_period_end: boolean; provider_ref: string | null } | null;
   };
   const deleting = async (userId: string | null) => {
     if (!userId) return false;
@@ -150,6 +150,10 @@ export function resolverFor(db: SupabaseClient) {
     }
     if (row.kind === "payment_failed" && (await subRow(row.user_id))?.status !== "past_due") return "recovered_or_ended";
     if (row.kind === "subscription_ended" && (await deleting(row.user_id))) return "account_deletion";
+    if (["subscription_canceled", "subscription_reactivated", "plan_upgraded", "downgrade_effective", "subscription_ended"].includes(row.kind)) {
+      const stale = staleSubscriptionEmail(row.kind, row.dedupe_key, row.payload?.seed ?? {}, await subRow(row.user_id));
+      if (stale) return stale;
+    }
     return null;
   };
 
