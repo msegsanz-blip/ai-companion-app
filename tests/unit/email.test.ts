@@ -483,3 +483,28 @@ test("despacho: la vigencia se comprueba en cada intento, también con instantá
   assert.equal(g.done[0].status, "retry");
   assert.equal(g.sent.length, 0);
 });
+
+test("aviso de suscripción obsoleto: se descarta solo si el estado actual de la MISMA suscripción lo contradice", async () => {
+  const { staleSubscriptionEmail } = await import("../../src/lib/email/transitions.ts");
+  const cur = (o: Partial<{ plan_id: string; status: string; cancel_at_period_end: boolean; provider_ref: string | null }>) =>
+    ({ plan_id: "basic", status: "active", cancel_at_period_end: false, provider_ref: "sub_1", ...o });
+  // Cancelación: válida mientras siga programada; obsoleta si ya se reanudó.
+  assert.equal(staleSubscriptionEmail("subscription_canceled", "subscription_canceled:sub_1:t", { plan: "basic" }, cur({ cancel_at_period_end: true })), null);
+  assert.equal(staleSubscriptionEmail("subscription_canceled", "subscription_canceled:sub_1:t", { plan: "basic" }, cur({})), "stale:not_canceling");
+  assert.equal(staleSubscriptionEmail("subscription_canceled", "subscription_canceled:sub_1:t", { plan: "basic" }, cur({ status: "canceled" })), null, "ya terminó: la cancelación sigue siendo cierta");
+  // Reactivación: obsoleta si vuelve a estar cancelándose o ya no está viva.
+  assert.equal(staleSubscriptionEmail("subscription_reactivated", "subscription_reactivated:sub_1:t", {}, cur({})), null);
+  assert.equal(staleSubscriptionEmail("subscription_reactivated", "subscription_reactivated:sub_1:t", {}, cur({ cancel_at_period_end: true })), "stale:not_active");
+  assert.equal(staleSubscriptionEmail("subscription_reactivated", "subscription_reactivated:sub_1:t", {}, cur({ status: "canceled" })), "stale:not_active");
+  // Cambios de plan: obsoletos si el plan actual ya no es el anunciado.
+  assert.equal(staleSubscriptionEmail("plan_upgraded", "plan_upgraded:sub_1:premium:t", { plan: "premium", subRef: "sub_1" }, cur({ plan_id: "premium" })), null);
+  assert.equal(staleSubscriptionEmail("plan_upgraded", "plan_upgraded:sub_1:premium:t", { plan: "premium", subRef: "sub_1" }, cur({})), "stale:plan_changed");
+  assert.equal(staleSubscriptionEmail("downgrade_effective", "downgrade_effective:sub_1:t", { plan: "basic" }, cur({ plan_id: "premium" })), "stale:plan_changed");
+  // Fin: obsoleto si la misma suscripción sigue viva; una suscripción NUEVA no lo invalida.
+  assert.equal(staleSubscriptionEmail("subscription_ended", "subscription_ended:sub_1", { plan: "basic", subRef: "sub_1" }, cur({ status: "canceled" })), null);
+  assert.equal(staleSubscriptionEmail("subscription_ended", "subscription_ended:sub_1", { plan: "basic", subRef: "sub_1" }, cur({ status: "past_due" })), "stale:still_active");
+  assert.equal(staleSubscriptionEmail("subscription_ended", "subscription_ended:sub_1", { plan: "basic", subRef: "sub_1" }, cur({ provider_ref: "sub_2" })), null);
+  // Sin fila u otros tipos: nunca se descarta.
+  assert.equal(staleSubscriptionEmail("subscription_canceled", "subscription_canceled:sub_1:t", {}, null), null);
+  assert.equal(staleSubscriptionEmail("plan_activated", "plan_activated:sub_1", { plan: "basic" }, cur({ plan_id: "premium" })), null);
+});

@@ -92,8 +92,12 @@ export async function grantPack(db: SupabaseClient, s: Stripe.Checkout.Session):
   const result = await rpc(db, "billing_grant_purchase", {
     p_user: userId, p_provider: PROVIDER, p_ref: ref, p_pack: pack, p_amount_cents: s.amount_total, p_currency: s.currency,
   });
-  // Correo solo cuando los créditos ya están abonados (y una sola vez por pago).
-  if (result === "granted") {
+  // Correo solo cuando los créditos ya están abonados (y una sola vez por pago: clave credits:<pago>). También con
+  // «duplicate» si el pago es reciente: el webhook y la confirmación al volver a /planes procesan el mismo pago, así que
+  // si la primera vía no pudo encolar el correo, la segunda lo recupera (la clave evita un segundo envío). Nunca para
+  // pagos antiguos (p. ej. volver a abrir una URL de confirmación de hace días).
+  const recent = typeof s.created === "number" && Date.now() / 1000 - s.created < 24 * 3600;
+  if (result === "granted" || (result === "duplicate" && recent)) {
     await notifyEmail(db, "credits_purchased", userId, `credits:${ref}`, { pack, amountCents: s.amount_total, currency: s.currency });
   }
   return { status: "processed", detail: `${result}:${pack}`, userId };

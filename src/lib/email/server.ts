@@ -8,7 +8,7 @@ import { emailConfig } from "./config";
 import type { AnyEmailData, EmailKind } from "./kinds";
 import { followUp, processBatch, type BatchResult, type OutboxRow, type OutboxStore, type Resolution } from "./outbox";
 import { sendWithResend } from "./resend";
-import { welcomeEligible, subscriptionEmails, type Seed, type SubRow } from "./transitions";
+import { staleSubscriptionEmail, welcomeEligible, subscriptionEmails, type Seed, type SubRow } from "./transitions";
 
 /**
  * Correos transaccionales en el servidor: encolar (idempotente), despachar justo después de responder (`after()`) y
@@ -34,24 +34,35 @@ export async function notifyEmail(
   opts: { recipient?: string | null; dispatch?: boolean } = {},
 ): Promise<"queued" | "duplicate" | "disabled" | "error"> {
   if (!emailsEnabled()) return "disabled";
-  try {
-    const { data, error } = await db.rpc("email_enqueue", {
-      p_kind: kind,
-      p_user: userId,
-      p_key: key,
-      p_payload: { seed: { at: new Date().toISOString(), ...seed } },
-      p_recipient: opts.recipient ?? null,
-    });
-    if (error) throw new Error(`${error.code ?? ""} ${error.message}`);
-    const r = data as "queued" | "duplicate";
-    log({ event: "email", op: "enqueue", kind, outcome: r });
-    if (r === "queued" && opts.dispatch !== false) dispatchSoon();
-    return r;
-  } catch (e) {
-    log({ event: "email", op: "enqueue", kind, outcome: "error", error: errText(e) });
-    return "error";
+  const payload = { seed: { at: new Date().toISOString(), ...seed } };
+  // Un fallo puntual de la base de datos no debe perder el correo: hasta 3 intentos (encolar es idempotente por clave).
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const { data, error } = await db.rpc("email_enqueue", {
+        p_kind: kind,
+        p_user: userId,
+        p_key: key,
+        p_payload: payload,
+        p_recipient: opts.recipient ?? null,
+      });
+      if (error) throw new Error(`${error.code ?? ""} ${error.message}`);
+      const r = data as "queued" | "duplicate";
+      log({ event: "email", op: "enqueue", kind, outcome: r, ...(attempt > 1 ? { attempt } : {}) });
+      if (r === "queued" && opts.dispatch !== false) dispatchSoon();
+      return r;
+    } catch (e) {
+      if (attempt < ENQUEUE_ATTEMPTS) {
+        await new Promise((res) => setTimeout(res, ENQUEUE_BACKOFF_MS[attempt - 1]));
+        continue;
+      }
+      log({ event: "email", op: "enqueue", kind, outcome: "error", attempts: attempt, error: errText(e) });
+      return "error";
+    }
   }
 }
+
+const ENQUEUE_ATTEMPTS = 3;
+const ENQUEUE_BACKOFF_MS = [300, 1200];
 
 /**
  * Procesa la cola después de responder (primer intento inmediato). Solo si Resend devolvió un error temporal, sigue viva
@@ -120,9 +131,9 @@ export function resolverFor(db: SupabaseClient) {
   };
   const subRow = async (userId: string | null) => {
     if (!userId) return null;
-    const { data, error } = await db.from("subscriptions").select("plan_id,status,current_period_end").eq("user_id", userId).maybeSingle();
+    const { data, error } = await db.from("subscriptions").select("plan_id,status,current_period_end,cancel_at_period_end,provider_ref").eq("user_id", userId).maybeSingle();
     if (error) throw new Error(`subscriptions: ${error.message}`);
-    return data as { plan_id: string; status: string; current_period_end: string } | null;
+    return data as { plan_id: string; status: string; current_period_end: string; cancel_at_period_end: boolean; provider_ref: string | null } | null;
   };
   const deleting = async (userId: string | null) => {
     if (!userId) return false;
@@ -139,6 +150,10 @@ export function resolverFor(db: SupabaseClient) {
     }
     if (row.kind === "payment_failed" && (await subRow(row.user_id))?.status !== "past_due") return "recovered_or_ended";
     if (row.kind === "subscription_ended" && (await deleting(row.user_id))) return "account_deletion";
+    if (["subscription_canceled", "subscription_reactivated", "plan_upgraded", "downgrade_effective", "subscription_ended"].includes(row.kind)) {
+      const stale = staleSubscriptionEmail(row.kind, row.dedupe_key, row.payload?.seed ?? {}, await subRow(row.user_id));
+      if (stale) return stale;
+    }
     return null;
   };
 
