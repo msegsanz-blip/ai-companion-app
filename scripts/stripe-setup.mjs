@@ -29,7 +29,8 @@ const WEBHOOK_EVENTS = [
   "checkout.session.completed", "checkout.session.async_payment_succeeded", "checkout.session.async_payment_failed",
   "checkout.session.expired", "payment_intent.payment_failed", "customer.subscription.created", "customer.subscription.updated",
   "customer.subscription.deleted", "customer.subscription.paused", "customer.subscription.resumed", "invoice.paid",
-  "invoice.payment_failed", "charge.refunded", "charge.dispute.created",
+  "invoice.payment_failed", "charge.refunded", "charge.dispute.created", "subscription_schedule.released",
+  "subscription_schedule.canceled",
 ];
 
 function form(obj, prefix = "", out = new URLSearchParams()) {
