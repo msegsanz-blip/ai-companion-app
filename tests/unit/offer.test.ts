@@ -54,14 +54,14 @@ test("prestaciones de los planes salen de sus columnas (0025: horas, notas, víd
     "Hasta 2 parejas activas",
     "20 horas de conversación al mes",
     "30 fotos al mes",
-    "10 notas de voz suyas al mes",
+    "10 notas de voz al mes",
     "1 vídeo de 5 s al mes",
   ]);
   assert.deepEqual(planFeatures(OFFER.plans[1]), [
     "Hasta 3 parejas activas",
     "50 horas de conversación al mes",
     "60 fotos al mes",
-    "30 notas de voz suyas al mes",
+    "30 notas de voz al mes",
     "5 vídeos de 5 s al mes",
   ]);
   for (const f of [...planFeatures(OFFER.plans[0]), ...planFeatures(OFFER.plans[1])]) {

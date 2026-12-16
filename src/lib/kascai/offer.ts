@@ -62,7 +62,7 @@ export function planFeatures(p: OfferPlan): string[] {
   const f = [partnersText(p.max_partners ?? 1)];
   if (p.monthly_chat_seconds) f.push(`${durationText(p.monthly_chat_seconds)} de conversación al mes`);
   f.push(`${p.monthly_photos} fotos al mes`);
-  f.push(p.monthly_audio > 0 ? `${p.monthly_audio} notas de voz suyas al mes` : "Sus notas de voz, con créditos");
+  f.push(p.monthly_audio > 0 ? `${p.monthly_audio} notas de voz al mes` : "Notas de voz, con créditos");
   f.push(p.monthly_videos > 0 ? `${plural(p.monthly_videos, "vídeo", "vídeos")} de 5 s al mes` : "Vídeos, con créditos");
   return f;
 }
