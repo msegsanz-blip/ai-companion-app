@@ -23,7 +23,7 @@ export async function GET(request: Request) {
     const r = await dispatchEmails(10);
     if ("disabled" in r) return NextResponse.json({ disabled: true }, { headers: { "Cache-Control": "no-store" } });
     for (const k of Object.keys(totals) as (keyof typeof totals)[]) totals[k] += r[k];
-    if (r.claimed < 10) break;
+    if (r.claimed < 10 || r.deferred) break; // lote alargado: el resto, en el siguiente despacho
   }
   return NextResponse.json(totals, { headers: { "Cache-Control": "no-store" } });
 }

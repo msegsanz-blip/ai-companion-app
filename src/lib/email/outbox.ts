@@ -5,6 +5,10 @@
  * - estados: pending → processing → accepted (aceptado por Resend) → delivered | bounced; o failed / skipped;
  * - los datos de la plantilla se resuelven en el primer intento y se guardan (instantánea): los reintentos envían lo
  *   mismo, y Resend descarta el duplicado por `Idempotency-Key` = clave del correo;
+ * - un lote que se alarga no empieza envíos cuya reserva pueda vencer a mitad (LEASE_MARGIN_SECONDS);
+ * - si Resend aceptó pero la respuesta se perdió (tiempo agotado, red, fallo al guardar), el reintento repite la misma
+ *   petición con la misma Idempotency-Key: Resend devuelve el id original sin enviar otro correo. Todos los reintentos
+ *   caben en su ventana de 24 h (suma de esperas ≈ 7,4 h), así que nunca se envía dos veces por esta vía;
  * - errores transitorios: reintento con espera creciente (15 s, 45 s, 5 min, 15 min, 1 h, 6 h) hasta MAX_ATTEMPTS; el
  *   primero lo hace la misma invocación que envió (followUp) y los demás el planificador (0027, cada minuto);
  *   errores permanentes: «failed» sin bucles;
@@ -19,6 +23,8 @@ import type { Seed } from "./transitions.ts";
 
 export const MAX_ATTEMPTS = 7;
 export const LEASE_SECONDS = 120;
+/** Margen para terminar un envío ya empezado (tiempo máximo de Resend 10 s + guardar el resultado) dentro de la reserva. */
+export const LEASE_MARGIN_SECONDS = 45;
 const BACKOFF_SECONDS = [15, 45, 300, 900, 3600, 21600];
 
 export type OutboxRow = {
@@ -65,6 +71,8 @@ export type BatchResult = {
   retry: number;
   failed: number;
   skipped: number;
+  /** Reservados pero no empezados porque el lote se alargó (los recoge el siguiente despacho al vencer la reserva). */
+  deferred?: number;
   /** Hora (ms) del reintento más próximo programado en este lote, si hubo errores transitorios. */
   nextRetryAt?: number | null;
 };
@@ -174,7 +182,16 @@ export async function processBatch(deps: DispatchDeps, limit = 10): Promise<Batc
     return out;
   }
   out.claimed = rows.length;
+  const clock = () => (deps.now?.() ?? new Date()).getTime();
+  const started = clock();
   for (const row of rows) {
+    // Los registros de este lote se reservaron a la vez: si el lote se alarga (Resend lento), no se empieza un envío
+    // cuya reserva pueda vencer a mitad, porque otro despacho podría reservarlo y enviarlo a la vez. Se dejan; su
+    // reserva vence y los recoge el siguiente despacho (sin intento gastado).
+    if (clock() - started > (LEASE_SECONDS - LEASE_MARGIN_SECONDS) * 1000) {
+      out.deferred = (out.deferred ?? 0) + 1;
+      continue;
+    }
     try {
       out[await processRow(deps, row)]++;
     } catch (e) {
