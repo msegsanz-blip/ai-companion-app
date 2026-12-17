@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { KascaiLogo } from "@/components/kascai/brand";
 import { LandingHeaderActions } from "@/components/kascai/landing-header-actions";
-import { ChatPreview } from "@/components/kascai/chat-preview";
+import { DemoVideo } from "@/components/kascai/demo-video";
 import { Icon } from "@/components/kascai/icons";
 import { ButtonLink, Pill, SectionHeading } from "@/components/kascai/ui";
 import { PLAN_TAGLINE, PlanCard } from "@/components/kascai/plan-card";
@@ -66,7 +66,7 @@ export async function LandingPage({ signedIn }: { signedIn: boolean }) {
               </div>
             </div>
             <div>
-              <ChatPreview />
+              <DemoVideo />
               {/* Segunda llamada, justo después de la conversación de ejemplo: solo para visitantes. */}
               {!signedIn && (
                 <div className="mt-8 flex justify-center">
