@@ -41,12 +41,12 @@ export const FEATURES: Feature[] = [
   {
     icon: "voice",
     title: "Notas de voz en ambos sentidos",
-    body: "Mándale audios como a cualquiera. Puede responderte con su propia voz: incluidas en Premium o con créditos.",
+    body: "Mándale audios como a cualquiera. Puede responderte con su propia voz: incluidas en Basic y Premium, o con créditos.",
   },
   {
     icon: "video",
     title: "Vídeos cortos",
-    body: "Dale vida a una de sus fotos: un clip de 5 segundos en el que se mueve. Incluidos en Premium o con créditos.",
+    body: "Dale vida a una de sus fotos: un clip de 5 segundos en el que se mueve. Incluidos en Basic y Premium, o con créditos.",
   },
   {
     icon: "heart",
