@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { COMPANY } from "../../src/lib/legal/company.ts";
 import { PURCHASE_CONSENT, PURCHASE_DOCUMENT } from "../../src/lib/legal/consent.ts";
-import { documentText, legalDocument, pendingItems } from "../../src/lib/legal/documents.ts";
+import { documentText, legalDocument } from "../../src/lib/legal/documents.ts";
 import { LEGAL_DOC_KEYS, LEGAL_TITLES } from "../../src/lib/legal/types.ts";
 import type { Offer } from "../../src/lib/kascai/offer.ts";
 
@@ -48,16 +48,21 @@ test("ninguna referencia a Rolkyn ni a datos antiguos de Rolkyn", () => {
   }
 });
 
-test("datos corporativos: los confirmados por el titular; el resto queda pendiente, nunca inventado", () => {
+test("datos corporativos: solo los confirmados; sin datos registrales ni campos pendientes en las páginas públicas", () => {
   assert.equal(COMPANY.legalName, "GAMINGDO, S.L.");
   assert.equal(COMPANY.nif, "B16937187");
   assert.equal(COMPANY.postalCode, "08960");
-  assert.equal(COMPANY.registryDetails, null);
-  const aviso = legalDocument("aviso-legal", null);
-  assert.deepEqual(pendingItems(aviso), ["tomo, folio, hoja e inscripción"]);
-  const t = documentText(aviso);
-  assert.ok(t.includes("B16937187") && t.includes("Calle Rosa Leveroni 10, Planta Baja, 08960 Sant Just Desvern") && t.includes("Registro Mercantil de Barcelona"));
+  const t = documentText(legalDocument("aviso-legal", null));
+  assert.ok(t.includes("B16937187") && t.includes("Calle Rosa Leveroni 10, Planta Baja, 08960 Sant Just Desvern"));
+  assert.ok(!/Registro Mercantil|Datos registrales|tomo|folio|hoja registral|inscripción/i.test(t), "sin datos de inscripción registral");
   assert.ok(!t.includes("608960"), "sin la errata de Rolkyn");
+  for (const key of LEGAL_DOC_KEYS) {
+    for (const offer of [REAL, null]) {
+      const d = documentText(legalDocument(key, offer));
+      assert.ok(!/\[\[|por confirmar|\bnull\b|\bundefined\b/i.test(d) && !/\bTODO\b|XXX/.test(d), `${key}: texto provisional o campo vacío`);
+      assert.ok(!/\bpendiente[s]?:/i.test(d), `${key}: referencia a datos pendientes`);
+    }
+  }
 });
 
 test("contratación refleja el catálogo real (precios, prestaciones, prueba, créditos y tarifas)", () => {

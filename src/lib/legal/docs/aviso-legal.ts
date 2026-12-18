@@ -1,4 +1,4 @@
-import { COMPANY, companyAddress, companyNif, companyRegistry } from "../company.ts";
+import { COMPANY, companyAddress } from "../company.ts";
 import type { LegalDoc } from "../types.ts";
 
 /** Aviso legal (art. 10 de la Ley 34/2002, LSSI-CE). */
@@ -17,9 +17,8 @@ export function avisoLegal(): LegalDoc {
               head: ["Dato", "Valor"],
               rows: [
                 ["Denominación social", COMPANY.legalName],
-                ["NIF", companyNif()],
+                ["NIF", COMPANY.nif],
                 ["Domicilio social", companyAddress()],
-                ["Datos registrales", companyRegistry()],
                 ["Correo electrónico", `[${COMPANY.email}](mailto:${COMPANY.email})`],
               ],
             },

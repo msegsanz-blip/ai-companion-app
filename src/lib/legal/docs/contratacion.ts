@@ -1,4 +1,4 @@
-import { COMPANY, companyAddress, companyNif } from "../company.ts";
+import { COMPANY, companyAddress } from "../company.ts";
 import type { LegalBlock, LegalDoc } from "../types.ts";
 import { creditsText, durationText, euros, planFeatures, trialFeatures, type Offer } from "../../kascai/offer.ts";
 
@@ -57,7 +57,7 @@ export function contratacion(offer: Offer | null): LegalDoc {
         id: "ambito",
         title: "1. Vendedor y ámbito",
         blocks: [
-          `Estas condiciones regulan la contratación de las suscripciones y la compra de créditos de ${COMPANY.brand}, que vende ${COMPANY.legalName} (NIF ${companyNif()}), con domicilio en ${companyAddress()}. Contacto: ${mail}.`,
+          `Estas condiciones regulan la contratación de las suscripciones y la compra de créditos de ${COMPANY.brand}, que vende ${COMPANY.legalName} (NIF ${COMPANY.nif}), con domicilio en ${companyAddress()}. Contacto: ${mail}.`,
           "Completan los [Términos de uso](/legal/terminos). El contrato se celebra en español. Solo pueden contratar personas mayores de 18 años y el servicio es para uso personal, como consumidor.",
         ],
       },

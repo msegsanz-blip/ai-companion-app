@@ -1,6 +1,6 @@
 /**
  * Estructura de los documentos legales. El texto admite un marcado mínimo en línea:
- *   **negrita** · [texto](/ruta o mailto:) · [[pendiente: dato]] (dato no verificado; se resalta).
+ *   **negrita** · [texto](/ruta o mailto:).
  */
 export type LegalBlock =
   | string

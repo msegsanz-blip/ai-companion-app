@@ -1,4 +1,4 @@
-import { COMPANY, companyAddress, companyNif, pending } from "../company.ts";
+import { COMPANY, companyAddress } from "../company.ts";
 import type { LegalDoc } from "../types.ts";
 
 const mail = `[${COMPANY.email}](mailto:${COMPANY.email})`;
@@ -19,10 +19,9 @@ export function privacidad(): LegalDoc {
               head: ["Dato", "Valor"],
               rows: [
                 ["Responsable", COMPANY.legalName],
-                ["NIF", companyNif()],
+                ["NIF", COMPANY.nif],
                 ["Domicilio", companyAddress()],
                 ["Contacto de privacidad", mail],
-                ["Delegado de protección de datos", COMPANY.dpoEmail ? `[${COMPANY.dpoEmail}](mailto:${COMPANY.dpoEmail})` : pending("indicar si se designa y su contacto")],
               ],
             },
           },
@@ -110,7 +109,7 @@ export function privacidad(): LegalDoc {
               ],
             },
           },
-          "**Sobre Venice AI.** Según la documentación pública de Venice (consultada en diciembre de 2026), Venice no almacena el contenido de las peticiones en sus servidores y distingue dos tipos de modelos: los «privados», que procesa sin conservar el contenido, y los «anonimizados», que procesan terceros proveedores que ven el contenido pero no quién lo envía. En Kascai, la transcripción de tu voz y la moderación usan modelos «privados»; la generación de fotos, vídeos y la voz de tu pareja usan modelos «anonimizados». El nivel del modelo de conversación: " + pending("confirmar el nivel de privacidad del modelo de conversación configurado") + ". Venice no recibe tu nombre ni tu correo, aunque el contenido que tú escribas puede incluir datos personales. Estas garantías dependen del proveedor: Kascai no puede verificarlas técnicamente.",
+          "**Sobre Venice AI.** Según la documentación pública de Venice (consultada en diciembre de 2026), Venice no almacena el contenido de las peticiones en sus servidores y distingue dos tipos de modelos: los «privados», que procesa sin conservar el contenido, y los «anonimizados», que procesan terceros proveedores que ven el contenido pero no quién lo envía. En Kascai, la transcripción de tu voz y la moderación usan modelos «privados»; la generación de fotos, vídeos y la voz de tu pareja usan modelos «anonimizados». Venice no recibe tu nombre ni tu correo, aunque el contenido que tú escribas puede incluir datos personales. Estas garantías dependen del proveedor: Kascai no puede verificarlas técnicamente.",
           "Stripe y Google pueden tratar algunos datos como responsables independientes, conforme a sus propias políticas de privacidad.",
           "También podemos comunicar datos a autoridades y tribunales cuando exista una obligación legal; por ejemplo, ante indicios de contenido de abuso sexual infantil.",
         ],
@@ -119,8 +118,7 @@ export function privacidad(): LegalDoc {
         id: "transferencias",
         title: "7. Transferencias internacionales",
         blocks: [
-          "Algunos proveedores (Venice AI, Resend, Vercel y, en parte, Stripe) tratan datos en Estados Unidos. Estas transferencias se basan en las garantías previstas en el RGPD: la adhesión del proveedor al Marco de Privacidad de Datos UE-EE. UU. o las cláusulas contractuales tipo aprobadas por la Comisión Europea. " +
-            pending("confirmar la garantía aplicable a cada proveedor"),
+          "Algunos proveedores (Venice AI, Resend, Vercel y, en parte, Stripe) tratan datos en Estados Unidos. Estas transferencias se amparan en las garantías previstas en el RGPD: el Marco de Privacidad de Datos UE-EE. UU., cuando el proveedor está adherido, o las cláusulas contractuales tipo aprobadas por la Comisión Europea.",
           `Puedes pedirnos más información sobre estas garantías en ${mail}.`,
         ],
       },
@@ -135,7 +133,7 @@ export function privacidad(): LegalDoc {
               "**Al bajar de plan:** las parejas que decides no conservar dejan de estar disponibles cuando se aplica el cambio y quedan pendientes de borrado definitivo, que se realiza tras un margen técnico de seguridad de al menos 7 días.",
               "**Al eliminar tu cuenta:** se cancela tu suscripción, se borra tu cliente en Stripe y se eliminan todos tus archivos y datos de Kascai. El proceso comprueba al final que no queda nada vinculado a tu cuenta.",
               "**Lo que se conserva tras eliminar la cuenta:** el registro de los pagos, sin vínculo con tu cuenta, durante los plazos que exigen las normas fiscales y mercantiles (con carácter general, hasta 6 años); los registros de moderación, sin usuario ni extracto del texto; y un registro seudonimizado de que la eliminación se completó. Stripe conserva sus propios registros de pago según sus obligaciones legales.",
-              "**Copias de seguridad:** nuestro proveedor de base de datos mantiene copias de seguridad que se sobrescriben periódicamente. " + pending("plazo de rotación de las copias de seguridad"),
+              "**Copias de seguridad:** nuestro proveedor de base de datos mantiene copias de seguridad que se sobrescriben periódicamente; los datos eliminados desaparecen de ellas cuando se renuevan.",
             ],
           },
         ],

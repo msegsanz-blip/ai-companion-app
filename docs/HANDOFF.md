@@ -7,8 +7,11 @@
 - Seis documentos en `/legal/*`: aviso legal, términos, contratación (catálogo leído de la base de datos), privacidad,
   cookies y normas de contenido. Fuente: textos de rolkyn.com (solo privacidad, términos y cookies), adaptados al
   funcionamiento real. Detalle, comparación, carencias y puntos pendientes: `docs/TEXTOS_LEGALES_KASCAI.md`.
-- Datos del titular en `src/lib/legal/company.ts`. NIF B16937187 y código postal 08960, confirmados por el titular. **Solo faltan los datos de
-  inscripción registral** (tomo, folio, hoja), marcados como pendientes en las páginas.
+- Datos del titular en `src/lib/legal/company.ts`: GAMINGDO, S.L., NIF B16937187, CP 08960 (confirmados por el titular).
+  Por decisión del titular, los datos de inscripción registral **no se publican** por ahora. Las páginas públicas no
+  muestran campos vacíos, textos provisionales ni pendientes (lo prueban `legal.test.ts` y `legal-e2e.js`). Lo que
+  falta (registro, DPO, garantía por proveedor, rotación de copias, nivel del modelo de chat) queda como revisión
+  interna no bloqueante en `docs/LEGAL_CHECKLIST.md`.
 - `/planes`: casilla obligatoria de contratación y desistimiento antes de pagar. El servidor la exige (400 sin ella) y la
   registra (`contract` o `credits` en `legal_acceptances`, y `legal_version` y `consent_at` en los metadatos de Stripe).
   `LEGAL_VERSION = 2026-12-18-borrador`.

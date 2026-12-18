@@ -14,8 +14,9 @@
 | Política de cookies | `/legal/cookies` | `src/lib/legal/docs/cookies.ts` |
 | Normas de contenido | `/legal/contenido` | `src/lib/legal/docs/contenido.ts` |
 
-- Datos del titular: un solo lugar, `src/lib/legal/company.ts`. Un valor `null` se muestra como «Pendiente: …»
-  resaltado; nunca se completa por deducción.
+- Datos del titular: un solo lugar, `src/lib/legal/company.ts`. Solo contiene datos confirmados. Las páginas públicas
+  no muestran campos vacíos, textos provisionales ni referencias a datos pendientes: lo que falta se sigue aquí y en
+  `docs/LEGAL_CHECKLIST.md` como revisión interna.
 - Versión registrada al aceptar: `LEGAL_VERSION = "2026-12-18-borrador"` (`src/lib/auth/config.ts`).
 - Página: `src/app/legal/[doc]/page.tsx`, con índice y anclas, y tablas que en móvil se muestran como fichas.
 
@@ -35,9 +36,9 @@ Rolkyn publica **solo tres** documentos legales: `rolkyn.com/privacidad` (10-09-
 | Domicilio | Calle Rosa Leveroni 10, Planta Baja, Sant Just Desvern (Barcelona), España | Los tres textos |
 | Código postal | 08960 (Rolkyn publicaba la errata «608960») | Confirmado por el titular (18-12-2026) |
 | NIF | B16937187 (dígito de control válido) | Confirmado por el titular (18-12-2026); Rolkyn no lo publica |
-| Registro | Registro Mercantil de Barcelona. **Tomo, folio, hoja e inscripción: pendientes** | Privacidad y cookies de Rolkyn |
+| Registro | **No se publica por ahora** (decisión del titular, 18-12-2026). Rolkyn indica «Registro Mercantil de Barcelona»; tomo, folio, hoja e inscripción quedan en revisión interna | Privacidad y cookies de Rolkyn |
 | Correo | `help@kascai.com`, el buzón que ya usan los correos de Kascai como dirección de respuesta (`src/lib/email/config.ts`). No se usa `contacto@rolkyn.com` | Repositorio de Kascai |
-| Delegado de protección de datos | **Pendiente** | — |
+| Delegado de protección de datos | No se menciona en los textos públicos; queda en revisión interna si se designa | — |
 
 ## 3. Cambios principales respecto a Rolkyn
 
@@ -92,7 +93,8 @@ porque no hay marketing, y no hay banner de cookies porque solo hay cookies téc
 
 **Legales**
 
-1. Faltan los datos de inscripción registral (tomo, folio, hoja): el aviso legal (art. 10 LSSI-CE) no está completo.
+1. Los datos de inscripción registral no se publican por ahora (decisión del titular). El art. 10 LSSI-CE pide los datos
+   de inscripción en el Registro Mercantil: conviene añadirlos tras la revisión interna. No bloquea el desarrollo.
 2. **Datos de categoría especial (art. 9 RGPD).** La privacidad se basa en el consentimiento explícito, pero el registro
    lo recoge dentro de la casilla general de términos y privacidad. Un profesional debe decidir si hace falta una casilla
    separada y explícita. No se ha cambiado porque implica modificar el registro, que es parte del sistema de
@@ -121,12 +123,12 @@ porque no hay marketing, y no hay banner de cookies porque solo hay cookies téc
 6. La memoria no se puede consultar ni editar (D2).
 7. `profiles.is_banned` existe, pero no se aplica: la suspensión de cuentas sería manual.
 8. Venice no lista en su catálogo público el modelo de conversación `gemma-4-uncensored`, así que no he podido confirmar
-   su nivel de privacidad. Queda marcado como pendiente en la privacidad.
+   su nivel de privacidad. La política no afirma nada sobre él; queda en revisión interna.
 
 ## 6. Puntos que requieren tu confirmación o revisión profesional
 
 - [x] NIF y código postal (confirmados el 18-12-2026).
-- [ ] Tomo, folio, hoja e inscripción de GAMINGDO, S.L.
+- [ ] Tomo, folio, hoja e inscripción de GAMINGDO, S.L. (revisión interna; no se publican por ahora y no bloquea el desarrollo).
 - [ ] Que `help@kascai.com` es el buzón de soporte y de privacidad.
 - [ ] Si se designa un DPO.
 - [ ] Garantías de transferencia por proveedor.
@@ -144,7 +146,7 @@ porque no hay marketing, y no hay banner de cookies porque solo hay cookies téc
   - el catálogo real coincide con contratación;
   - no hay referencias a Rolkyn;
   - no hay NIF inventado;
-  - hay datos pendientes marcados;
+  - no hay datos registrales, campos vacíos, textos provisionales ni referencias a pendientes en ningún documento;
   - el inventario de cookies coincide con el código;
   - los enlaces y las anclas existen;
   - los consentimientos son válidos según la migración 0007.

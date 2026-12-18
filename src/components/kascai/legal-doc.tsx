@@ -2,9 +2,9 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import type { LegalBlock, LegalDoc } from "@/lib/legal/types";
 
-const TOKEN = /\[\[pendiente: ([^\]]+)\]\]|\*\*([^*]+)\*\*|\[([^\]]+)\]\(([^)\s]+)\)/g;
+const TOKEN = /\*\*([^*]+)\*\*|\[([^\]]+)\]\(([^)\s]+)\)/g;
 
-/** Texto con el marcado mínimo de los documentos legales: **negrita**, [enlace](destino) y [[pendiente: dato]]. */
+/** Texto con el marcado mínimo de los documentos legales: **negrita** y [enlace](destino). */
 export function LegalInline({ text }: { text: string }) {
   const out: ReactNode[] = [];
   let last = 0;
@@ -13,18 +13,12 @@ export function LegalInline({ text }: { text: string }) {
     const key = m.index;
     if (m[1]) {
       out.push(
-        <mark key={key} data-pending className="rounded bg-amber-100 px-1 text-amber-900">
-          Pendiente: {m[1]}
-        </mark>,
-      );
-    } else if (m[2]) {
-      out.push(
         <strong key={key} className="font-semibold text-ink">
-          {m[2]}
+          {m[1]}
         </strong>,
       );
     } else {
-      const [label, href] = [m[3], m[4]];
+      const [label, href] = [m[2], m[3]];
       const cls = "font-medium text-brand-deep underline underline-offset-2";
       out.push(
         href.startsWith("/") ? (

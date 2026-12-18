@@ -32,8 +32,3 @@ const blockText = (b: LegalBlock): string[] =>
 export function documentText(doc: LegalDoc): string {
   return [doc.title, doc.summary, ...doc.sections.flatMap((s) => [s.title, ...s.blocks.flatMap(blockText)])].join("\n");
 }
-
-/** Datos marcados como pendientes de verificar en un documento. */
-export function pendingItems(doc: LegalDoc): string[] {
-  return [...new Set([...documentText(doc).matchAll(/\[\[pendiente: ([^\]]+)\]\]/g)].map((m) => m[1]))];
-}

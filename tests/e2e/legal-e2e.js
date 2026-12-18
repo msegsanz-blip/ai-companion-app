@@ -41,9 +41,11 @@ async function account() {
           toc: [...document.querySelectorAll('nav[aria-label="Índice"] a')].map((a) => a.getAttribute("href")),
           tablesVisible: [...document.querySelectorAll("table")].filter((t) => t.offsetParent).length,
           cardsVisible: [...document.querySelectorAll("dl")].filter((d) => d.offsetParent).length,
+          marks: document.querySelectorAll("main mark").length,
           fontPx: parseFloat(getComputedStyle(document.querySelector("main section p, main section li") ?? document.body).fontSize),
         }));
         check(`${w} ${key}: responde 200, título correcto, sin «en preparación» ni Rolkyn`, res.status() === 200 && r.h1 === title && !/en preparación|rolkyn/i.test(r.text), `${res.status()} ${r.h1}`);
+        check(`${w} ${key}: sin campos vacíos, textos provisionales ni datos pendientes`, r.marks === 0 && !/pendiente:|pendientes de confirmación|por confirmar|\bundefined\b|\bnull\b|Registro Mercantil/i.test(r.text));
         check(`${w} ${key}: sin desbordamiento horizontal y letra legible (≥ 15 px)`, !r.overflow && r.fontPx >= 15, `${r.fontPx}px`);
         check(`${w} ${key}: el índice enlaza con todos los apartados`, r.toc.length === r.sections.length && r.toc.every((h, i) => h === `#${r.sections[i]}`));
         if (w === "escritorio") check(`${w} ${key}: tablas como tabla (no fichas)`, r.cardsVisible === 0);
@@ -53,7 +55,7 @@ async function account() {
       await ctx.close();
     }
 
-    // 2) Contenido: catálogo real en contratación, datos del titular, pendientes marcados.
+    // 2) Contenido: catálogo real en contratación y datos confirmados del titular.
     {
       const ctx = await b.newContext({ baseURL: BASE });
       const page = await ctx.newPage();
@@ -63,10 +65,10 @@ async function account() {
       check("contratación: desistimiento de 14 días y formulario modelo", t.includes("14 días naturales") && t.includes("desisto de mi contrato"));
       await page.goto("/legal/aviso-legal");
       const a = await page.locator("main").innerText();
-      check("aviso legal: titular, domicilio y registro verificados", a.includes("GAMINGDO, S.L.") && a.includes("Calle Rosa Leveroni 10, Planta Baja") && a.includes("Registro Mercantil de Barcelona"));
-      check("aviso legal: NIF y código postal confirmados; solo los datos registrales quedan pendientes", a.includes("B16937187") && a.includes("08960 Sant Just Desvern") && (await page.locator("mark[data-pending]:visible").count()) === 1 && (await page.getByTestId("legal-pending").count()) === 1);
+      check("aviso legal: titular y domicilio verificados, sin datos de inscripción registral", a.includes("GAMINGDO, S.L.") && a.includes("Calle Rosa Leveroni 10, Planta Baja") && !/Registro Mercantil|Datos registrales|tomo|folio/i.test(a));
+      check("aviso legal: NIF y código postal confirmados", a.includes("B16937187") && a.includes("08960 Sant Just Desvern"));
       await page.goto("/legal/cookies");
-      check("cookies: sin datos pendientes ni aviso de pendientes", (await page.getByTestId("legal-pending").count()) === 0);
+      check("cookies: sin marcas ni avisos de datos pendientes", (await page.locator("mark").count()) === 0 && !/pendiente/i.test(await page.locator("main").innerText()));
       await ctx.close();
     }
 

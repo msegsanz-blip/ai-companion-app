@@ -5,7 +5,7 @@ import { KascaiLogo } from "@/components/kascai/brand";
 import { LegalDocument } from "@/components/kascai/legal-doc";
 import { ButtonLink } from "@/components/kascai/ui";
 import { companyLine } from "@/lib/legal/company";
-import { legalDocument, pendingItems } from "@/lib/legal/documents";
+import { legalDocument } from "@/lib/legal/documents";
 import { LEGAL_DOC_KEYS, LEGAL_TITLES, LEGAL_UPDATED, type LegalDocKey } from "@/lib/legal/types";
 import { publicOffer } from "@/lib/server/offer";
 
@@ -22,13 +22,12 @@ export async function generateMetadata({ params }: PageProps<"/legal/[doc]">): P
 
 /**
  * Documentos legales de Kascai (src/lib/legal). Las condiciones de contratación muestran el catálogo vigente, leído de
- * la misma fuente que la página de planes. Los datos no verificados aparecen como «Pendiente», nunca inventados.
+ * la misma fuente que la página de planes. Solo se publican datos confirmados.
  */
 export default async function LegalPage({ params }: PageProps<"/legal/[doc]">) {
   const { doc } = await params;
   if (!isDoc(doc)) notFound();
   const content = legalDocument(doc, doc === "contratacion" ? await publicOffer() : null);
-  const pending = pendingItems(content);
   return (
     <div className="min-h-dvh bg-cream">
       <header className="mx-auto flex h-16 max-w-3xl items-center px-5">
@@ -54,11 +53,6 @@ export default async function LegalPage({ params }: PageProps<"/legal/[doc]">) {
         </nav>
         <h1 className="font-display text-3xl font-bold tracking-tight sm:text-4xl">{content.title}</h1>
         <p className="mt-2 text-sm text-ink-soft">Última actualización: {LEGAL_UPDATED}</p>
-        {pending.length > 0 && (
-          <p data-testid="legal-pending" className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-            Algunos datos de este documento están pendientes de confirmación y aparecen marcados.
-          </p>
-        )}
         <LegalDocument doc={content} />
         <div className="mt-12 border-t border-line pt-6 text-sm text-ink-soft">
           <p>{companyLine()}</p>
