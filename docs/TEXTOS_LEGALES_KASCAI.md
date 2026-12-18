@@ -33,8 +33,8 @@ Rolkyn publica **solo tres** documentos legales: `rolkyn.com/privacidad` (10-09-
 | --- | --- | --- |
 | Denominación | GAMINGDO, S.L. | Los tres textos de Rolkyn |
 | Domicilio | Calle Rosa Leveroni 10, Planta Baja, Sant Just Desvern (Barcelona), España | Los tres textos |
-| Código postal | **Pendiente.** Rolkyn publica «608960», que tiene seis cifras y es erróneo | — |
-| NIF | **Pendiente.** No aparece en ningún texto de Rolkyn | — |
+| Código postal | 08960 (Rolkyn publicaba la errata «608960») | Confirmado por el titular (18-12-2026) |
+| NIF | B16937187 (dígito de control válido) | Confirmado por el titular (18-12-2026); Rolkyn no lo publica |
 | Registro | Registro Mercantil de Barcelona. **Tomo, folio, hoja e inscripción: pendientes** | Privacidad y cookies de Rolkyn |
 | Correo | `help@kascai.com`, el buzón que ya usan los correos de Kascai como dirección de respuesta (`src/lib/email/config.ts`). No se usa `contacto@rolkyn.com` | Repositorio de Kascai |
 | Delegado de protección de datos | **Pendiente** | — |
@@ -92,7 +92,7 @@ porque no hay marketing, y no hay banner de cookies porque solo hay cookies téc
 
 **Legales**
 
-1. Faltan el NIF, el código postal correcto y los datos registrales: el aviso legal (art. 10 LSSI-CE) no está completo.
+1. Faltan los datos de inscripción registral (tomo, folio, hoja): el aviso legal (art. 10 LSSI-CE) no está completo.
 2. **Datos de categoría especial (art. 9 RGPD).** La privacidad se basa en el consentimiento explícito, pero el registro
    lo recoge dentro de la casilla general de términos y privacidad. Un profesional debe decidir si hace falta una casilla
    separada y explícita. No se ha cambiado porque implica modificar el registro, que es parte del sistema de
@@ -125,7 +125,8 @@ porque no hay marketing, y no hay banner de cookies porque solo hay cookies téc
 
 ## 6. Puntos que requieren tu confirmación o revisión profesional
 
-- [ ] NIF, código postal, tomo, folio, hoja e inscripción de GAMINGDO, S.L.
+- [x] NIF y código postal (confirmados el 18-12-2026).
+- [ ] Tomo, folio, hoja e inscripción de GAMINGDO, S.L.
 - [ ] Que `help@kascai.com` es el buzón de soporte y de privacidad.
 - [ ] Si se designa un DPO.
 - [ ] Garantías de transferencia por proveedor.

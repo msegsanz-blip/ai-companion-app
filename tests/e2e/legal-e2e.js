@@ -64,7 +64,7 @@ async function account() {
       await page.goto("/legal/aviso-legal");
       const a = await page.locator("main").innerText();
       check("aviso legal: titular, domicilio y registro verificados", a.includes("GAMINGDO, S.L.") && a.includes("Calle Rosa Leveroni 10, Planta Baja") && a.includes("Registro Mercantil de Barcelona"));
-      check("aviso legal: NIF, código postal y datos registrales marcados como pendientes (no inventados)", (await page.locator("mark[data-pending]:visible").count()) === 3 && (await page.getByTestId("legal-pending").count()) === 1);
+      check("aviso legal: NIF y código postal confirmados; solo los datos registrales quedan pendientes", a.includes("B16937187") && a.includes("08960 Sant Just Desvern") && (await page.locator("mark[data-pending]:visible").count()) === 1 && (await page.getByTestId("legal-pending").count()) === 1);
       await page.goto("/legal/cookies");
       check("cookies: sin datos pendientes ni aviso de pendientes", (await page.getByTestId("legal-pending").count()) === 0);
       await ctx.close();

@@ -48,16 +48,16 @@ test("ninguna referencia a Rolkyn ni a datos antiguos de Rolkyn", () => {
   }
 });
 
-test("datos corporativos: solo los verificados; el resto queda pendiente, nunca inventado", () => {
+test("datos corporativos: los confirmados por el titular; el resto queda pendiente, nunca inventado", () => {
   assert.equal(COMPANY.legalName, "GAMINGDO, S.L.");
-  assert.equal(COMPANY.nif, null);
-  assert.equal(COMPANY.postalCode, null);
+  assert.equal(COMPANY.nif, "B16937187");
+  assert.equal(COMPANY.postalCode, "08960");
   assert.equal(COMPANY.registryDetails, null);
   const aviso = legalDocument("aviso-legal", null);
-  assert.deepEqual(pendingItems(aviso), ["NIF", "código postal", "tomo, folio, hoja e inscripción"]);
+  assert.deepEqual(pendingItems(aviso), ["tomo, folio, hoja e inscripción"]);
   const t = documentText(aviso);
-  assert.ok(t.includes("Calle Rosa Leveroni 10, Planta Baja") && t.includes("Sant Just Desvern") && t.includes("Registro Mercantil de Barcelona"));
-  assert.ok(!/\b[A-Z]\d{8}\b|\b\d{8}[A-Z]\b/.test(t), "no hay ningún NIF escrito");
+  assert.ok(t.includes("B16937187") && t.includes("Calle Rosa Leveroni 10, Planta Baja, 08960 Sant Just Desvern") && t.includes("Registro Mercantil de Barcelona"));
+  assert.ok(!t.includes("608960"), "sin la errata de Rolkyn");
 });
 
 test("contratación refleja el catálogo real (precios, prestaciones, prueba, créditos y tarifas)", () => {

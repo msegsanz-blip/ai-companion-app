@@ -4,7 +4,7 @@ Ningún texto está validado. No se declara cumplimiento normativo.
 
 | Documento / requisito | Estado | Pendiente |
 | --- | --- | --- |
-| Aviso legal (LSSI-CE art. 10) | Borrador (2026-12-18) | NIF, código postal y datos registrales de GAMINGDO, S.L. (ver docs/TEXTOS_LEGALES_KASCAI.md) |
+| Aviso legal (LSSI-CE art. 10) | Borrador (2026-12-18) | Tomo, folio, hoja e inscripción de GAMINGDO, S.L. (NIF y código postal ya confirmados) (ver docs/TEXTOS_LEGALES_KASCAI.md) |
 | Política de privacidad (RGPD/LOPDGDD) | Borrador (2026-12-18) | DPO, garantías de transferencia, rotación de copias, consentimiento art. 9 separado |
 | Evaluación de impacto (EIPD) | Probablemente necesaria | Conversaciones íntimas, posible información sensible, perfiles a gran escala |
 | Política de cookies | Borrador (2026-12-18) | Solo técnicas (inventario verificado por prueba unitaria) |
