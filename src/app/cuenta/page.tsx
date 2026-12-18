@@ -7,6 +7,7 @@ import { KascaiLogo } from "@/components/kascai/brand";
 import { Icon } from "@/components/kascai/icons";
 import { UserHeaderActions } from "@/components/kascai/user-header-actions";
 import { btn } from "@/components/kascai/ui";
+import { LEGAL_DOC_KEYS, LEGAL_TITLES } from "@/lib/legal/types";
 
 const PHRASE = "ELIMINAR";
 const providerLabel = (p: string) => (p === "google" ? "Google" : p === "apple" ? "Apple" : p === "email" ? "correo electrónico" : p);
@@ -105,6 +106,20 @@ export default function AccountPage() {
             </div>
           </section>
         )}
+
+        <section aria-labelledby="legal" data-testid="account-legal" className="mt-6 rounded-[1.75rem] border border-line bg-paper p-6 shadow-soft">
+          <h2 id="legal" className="text-lg font-semibold">Información legal</h2>
+          <p className="mt-1 text-sm text-ink-soft">Los textos que aceptaste y cómo tratamos tus datos.</p>
+          <ul className="mt-3 grid gap-x-6 sm:grid-cols-2">
+            {LEGAL_DOC_KEYS.map((key) => (
+              <li key={key}>
+                <Link href={`/legal/${key}`} className="inline-flex min-h-11 items-center text-sm font-medium text-brand-deep underline underline-offset-2">
+                  {LEGAL_TITLES[key]}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
 
         <section aria-labelledby="borrar" className="mt-6 rounded-[1.75rem] border border-brand/30 bg-paper p-6 shadow-soft">
           <h2 id="borrar" className="flex items-center gap-2 text-lg font-semibold text-brand-deep">

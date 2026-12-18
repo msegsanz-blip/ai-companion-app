@@ -759,6 +759,7 @@ http.createServer(async (req, res) => {
   S.calls.push(`${req.method} ${p}${url.search.includes("grant_type") ? url.search : ""}`);
 
   // ---- controles de la prueba
+  if (p === "/__acceptances") return json(res, 200, (S.acceptances ?? []).filter((a) => !url.searchParams.get("user") || a.user_id === url.searchParams.get("user")));
   if (p === "/__state") return json(res, 200, { captureFailures: S.captureFailures ?? 0, claims: S.claims ?? 0, provenanceRpc: S.provenanceRpc ?? 0, users: [...S.users.values()], partners: [...S.partners], calls: S.calls, codes: Object.fromEntries([...S.codes].map(([k, v]) => [k, v.code])) });
   if (p === "/__partner") {
     const user = url.searchParams.get("user");
@@ -840,6 +841,7 @@ http.createServer(async (req, res) => {
   if (p === "/rest/v1/legal_acceptances" && req.method === "POST") {
     const rows = Array.isArray(body) ? body : [body];
     const okRows = u && rows.every((r) => r.user_id === u.id);
+    if (okRows) for (const r of rows) if (!(S.acceptances ??= []).some((a) => a.user_id === r.user_id && a.document === r.document && a.version === r.version)) S.acceptances.push(r);
     return okRows ? json(res, 201, []) : json(res, 403, { message: "new row violates row-level security policy" });
   }
   if (p === "/rest/v1/characters" && req.method === "GET") return json(res, 200, u && S.partners.has(u.id) ? [{ id: "c-" + u.id }] : []);

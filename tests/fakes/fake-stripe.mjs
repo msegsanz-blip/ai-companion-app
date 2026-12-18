@@ -18,6 +18,10 @@ const PRICES = {
   basic: { id: "price_fake_basic", object: "price", livemode: false, active: true, currency: "eur", unit_amount: 999, lookup_key: "kascai_plan_basic_monthly", recurring: { interval: "month", interval_count: 1 } },
   premium: { id: "price_fake_premium", object: "price", livemode: false, active: true, currency: "eur", unit_amount: 1999, lookup_key: "kascai_plan_premium_monthly", recurring: { interval: "month", interval_count: 1 } },
 };
+// Packs de créditos (pago único): mismo catálogo que fake-supabase.
+for (const [id, amount] of [["pack_10", 1000], ["pack_20", 2000], ["pack_50", 5000]]) {
+  PRICES[id] = { id: `price_fake_${id}`, object: "price", livemode: false, active: true, currency: "eur", unit_amount: amount, lookup_key: `kascai_${id}`, recurring: null };
+}
 const priceById = (id) => Object.values(PRICES).find((p) => p.id === id);
 const S = { subs: new Map(), schedules: new Map(), idem: new Map(), fail: new Set(), calls: [] };
 
@@ -63,7 +67,7 @@ http.createServer(async (req, res) => {
   if (!p.startsWith("/__")) S.calls.push(`${req.method} ${p}`);
 
   // ---- controles
-  if (p === "/__state") return json(res, 200, { subs: [...S.subs.values()], schedules: [...S.schedules.values()], calls: S.calls });
+  if (p === "/__state") return json(res, 200, { subs: [...S.subs.values()], schedules: [...S.schedules.values()], calls: S.calls, checkouts: S.checkouts ?? [] });
   if (p === "/__fail") { body.on === false ? S.fail.delete(body.op) : S.fail.add(body.op); return json(res, 200, [...S.fail]); }
   if (p === "/__sub") {
     const id = body.id ?? `sub_fake_${crypto.randomUUID().slice(0, 8)}`;
@@ -147,6 +151,12 @@ http.createServer(async (req, res) => {
     const deleted = (S.deletedCustomers ??= new Set());
     if (req.method === "DELETE") { deleted.add(cm[1]); return json(res, 200, { id: cm[1], object: "customer", deleted: true }); }
     return json(res, 200, deleted.has(cm[1]) ? { id: cm[1], object: "customer", deleted: true } : { id: cm[1], object: "customer", livemode: false });
+  }
+  // Sesión de Checkout: se guarda lo que envía la app (modo, cliente y metadatos) para poder comprobarlo.
+  if (p === "/v1/checkout/sessions" && req.method === "POST") {
+    const id = `cs_test_fake_${(S.checkouts ??= []).length + 1}`;
+    S.checkouts.push({ id, mode: body.mode, customer: body.customer, metadata: body.metadata ?? {} });
+    return json(res, 200, { id, object: "checkout.session", livemode: false, mode: body.mode, url: `https://checkout.stripe.com/c/pay/${id}` });
   }
   if (p === "/v1/checkout/sessions" && req.method === "GET") return json(res, 200, list([], "/v1/checkout/sessions"));
 

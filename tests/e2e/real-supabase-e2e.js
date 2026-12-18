@@ -78,7 +78,7 @@ const accessToken = async (api) => {
     const prof = await (await admin(`/rest/v1/profiles?id=eq.${meA.id}&select=email,auth_providers,age_verified_at`)).json();
     check("perfil creado con correo, proveedor y edad verificada ligada a la cuenta", prof[0]?.email === A.email && prof[0]?.auth_providers.includes("email") && !!prof[0]?.age_verified_at);
     const legal = await (await admin(`/rest/v1/legal_acceptances?user_id=eq.${meA.id}&select=document,version`)).json();
-    check("términos, privacidad y política de adultos aceptados con versión", legal.length === 3 && legal.every((l) => l.version === "2026-12-borrador"));
+    check("términos, privacidad y política de adultos aceptados con versión", legal.length === 3 && legal.every((l) => l.version === "2026-12-18-borrador"));
     const reused = await A.api.post("/api/auth/verify", { data: { email: A.email, code: codeA, acceptTerms: true } });
     check("el mismo código no se puede reutilizar", reused.status() === 400);
 

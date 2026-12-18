@@ -119,9 +119,9 @@ const customers = [];
     check("sin créditos ni plan: desbloquear no es posible (402)", noCredits.status() === 402 && (await noCredits.json()).code === "insufficient_credits");
 
     // 2. Compra de créditos con Stripe Checkout (TEST)
-    const bad = await A.api.post("/api/billing/checkout", { data: { type: "pack", id: "pack_1" } });
+    const bad = await A.api.post("/api/billing/checkout", { data: { type: "pack", id: "pack_1", accept: true } });
     check("pack inexistente o con importe inventado: rechazado por el servidor", bad.status() === 400);
-    const co = await A.api.post("/api/billing/checkout", { data: { type: "pack", id: "pack_10", amount: 1, credits: 9999 } });
+    const co = await A.api.post("/api/billing/checkout", { data: { type: "pack", id: "pack_10", amount: 1, credits: 9999, accept: true } });
     const coj = await co.json();
     const csId = sessionIdFrom(coj.url);
     const cs = csId ? (await stripe("GET", `checkout/sessions/${csId}`)).body : {};
@@ -131,7 +131,7 @@ const customers = [];
       co.status() === 200 && /^https:\/\/checkout\.stripe\.com\//.test(coj.url) && cs.livemode === false && cs.mode === "payment" && cs.amount_total === 1000 && cs.currency === "eur" &&
       cs.customer === customerA?.customer_ref && cs.metadata?.pack_id === "pack_10" && cs.metadata?.user_id === A.id && customerA?.livemode === false,
       `${co.status()} ${cs.amount_total} ${cs.currency}`);
-    const co2 = await A.api.post("/api/billing/checkout", { data: { type: "pack", id: "pack_20" } });
+    const co2 = await A.api.post("/api/billing/checkout", { data: { type: "pack", id: "pack_20", accept: true } });
     const customersA = (await (await admin(`/rest/v1/payment_customers?user_id=eq.${A.id}&select=customer_ref`)).json());
     check("un solo cliente de Stripe por usuario (sin duplicados)", co2.status() === 200 && customersA.length === 1);
 
@@ -208,7 +208,7 @@ const customers = [];
     check("foto pagada con créditos: visible y descuenta 1 crédito (49 → 48)", paidPhoto.status() === 200 && pp && !pp.locked && s3.wallet.balance === 48 && s3.wallet.reserved === 0, `${paidPhoto.status()} saldo=${s3.wallet.balance}`);
 
     // 4. Suscripción Basic (Checkout TEST + suscripción real con tarjeta de prueba + eventos reales)
-    const cb = await A.api.post("/api/billing/checkout", { data: { type: "plan", id: "basic" } });
+    const cb = await A.api.post("/api/billing/checkout", { data: { type: "plan", id: "basic", accept: true } });
     const cbs = (await stripe("GET", `checkout/sessions/${sessionIdFrom((await cb.json()).url)}`)).body;
     check("Checkout de Basic: suscripción de 9,99 €/mes para el cliente del usuario", cbs.mode === "subscription" && cbs.amount_total === 999 && cbs.customer === customerA.customer_ref && cbs.metadata?.plan_id === "basic");
     const pm = (await stripe("POST", "payment_methods/pm_card_visa/attach", { customer: customerA.customer_ref })).body;
@@ -245,7 +245,7 @@ const customers = [];
     const planPhoto = await A.api.post("/api/chat/photo", { data: { partnerId: PID, request: "una foto en el sofá", fromChat: false, idempotencyKey: crypto.randomUUID() } });
     const s6 = await summary(A.api);
     check("con Basic, nueva foto visible sin pedir créditos", planPhoto.status() === 200 && !(await planPhoto.json()).messages.at(-1).locked && s6.wallet.balance === 48 && s6.activePlan.usage.find((u) => u.kind === "photo")?.used === 2);
-    const again = await A.api.post("/api/billing/checkout", { data: { type: "plan", id: "premium" } });
+    const again = await A.api.post("/api/billing/checkout", { data: { type: "plan", id: "premium", accept: true } });
     const againj = await again.json();
     check("con plan vigente, «suscribirse» abre el portal (sin doble suscripción)", again.status() === 200 && againj.portal === true && /^https:\/\/billing\.stripe\.com\//.test(againj.url));
     const portal = await A.api.post("/api/billing/portal");
@@ -303,7 +303,7 @@ const customers = [];
 
     // 9. Persistencia tras cerrar sesión y volver a entrar
     await A.api.post("/api/auth/logout");
-    check("tras cerrar sesión: sin acceso a la cuenta (401)", (await A.api.get("/api/billing/summary")).status() === 401 && (await A.api.post("/api/billing/checkout", { data: { type: "pack", id: "pack_10" } })).status() === 401);
+    check("tras cerrar sesión: sin acceso a la cuenta (401)", (await A.api.get("/api/billing/summary")).status() === 401 && (await A.api.post("/api/billing/checkout", { data: { type: "pack", id: "pack_10", accept: true } })).status() === 401);
     await A.api.post("/api/auth/verify", { data: { email: A.email, code: (await otpFor(A.email)).code, acceptTerms: false } });
     const s10 = await summary(A.api);
     check("al volver a entrar: mismo saldo (48), historial y estado de la suscripción", s10.wallet.balance === 48 && s10.subscription?.status === "canceled" && s10.ledger.some((l) => l.entry_type === "purchase"));
@@ -326,7 +326,7 @@ const customers = [];
     // 10b. Suscripción SIN webhook (Preview protegida): /api/billing/sync consulta a Stripe (eventos reales no entregados)
     const C = await account("c");
     users.push(C.id);
-    await C.api.post("/api/billing/checkout", { data: { type: "plan", id: "basic" } });
+    await C.api.post("/api/billing/checkout", { data: { type: "plan", id: "basic", accept: true } });
     const customerC = (await (await admin(`/rest/v1/payment_customers?user_id=eq.${C.id}&select=customer_ref`)).json())[0]?.customer_ref;
     if (customerC) customers.push(customerC);
     check("sin suscripción en Stripe: sincronizar no cambia nada", (await (await C.api.post("/api/billing/sync")).json()).outcome === "ignored" && (await summary(C.api)).activePlan === null);
@@ -363,6 +363,7 @@ const customers = [];
       check("/planes muestra el saldo real y el plan", (await page.getByTestId("balance").textContent()).includes("48 créditos") && (await page.getByTestId("current-plan").textContent()).includes("Prueba gratuita"));
       check("/planes ofrece Basic, Premium y los packs (10 €, 20 €, 50 €)", (await page.getByRole("button", { name: "Suscribirme a Basic" }).count()) === 1 && (await page.getByRole("button", { name: "Suscribirme a Premium" }).count()) === 1 && (await page.getByRole("button", { name: /Comprar 50 créditos por 10,00/ }).count()) === 1);
       if (process.env.E2E_SCREENSHOTS) await page.waitForTimeout(500).then(() => page.screenshot({ path: `${process.env.E2E_SCREENSHOTS}/planes.png`, fullPage: true }));
+      await page.getByTestId("consent-pack").locator("input").check();
       await page.getByRole("button", { name: /Comprar 50 créditos por 10,00/ }).click();
       for (let i = 0; i < 30 && !checkoutUrl; i++) await sleep(300);
       check("el botón del pack abre Stripe Checkout (TEST)", /^https:\/\/checkout\.stripe\.com\/[a-z]+\/pay\/cs_test_/.test(checkoutUrl ?? ""), (checkoutUrl ?? "").slice(0, 40));

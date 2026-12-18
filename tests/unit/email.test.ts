@@ -73,7 +73,7 @@ test("plantillas: HTML completo (logotipo oficial centrado, colores, modo claro,
     assert.ok(r.html.includes("max-width:600px") && r.html.includes("<!--[if mso]>"), `${k}: ancho máximo y Outlook`);
     assert.ok(r.html.includes("#ad3a55") && r.html.includes("#fbf6ee"), `${k}: colores de marca`);
     assert.equal((r.html.match(/<img /g) ?? []).length, 1, `${k}: sin imágenes decorativas`);
-    assert.ok(r.text.startsWith("KASCAI\n") && r.text.includes("Política de privacidad: https://kascai.com/legal/privacidad"), `${k}: texto plano`);
+    assert.ok(r.text.startsWith("KASCAI\n") && r.text.includes("Privacidad: https://kascai.com/legal/privacidad") && r.text.includes("Contratación: https://kascai.com/legal/contratacion") && r.text.includes("Aviso legal: https://kascai.com/legal/aviso-legal") && r.text.includes("GAMINGDO, S.L."), `${k}: texto plano`);
     assert.doesNotMatch(r.html + r.text, /undefined|NaN|null|\[object/, `${k}: sin valores vacíos`);
     assert.doesNotMatch(r.text, /<[a-z]/i, `${k}: texto sin HTML`);
   }
@@ -94,7 +94,7 @@ test("plantillas: enlaces solo al dominio configurado y a las páginas correctas
   assert.ok(render("trial_ended").html.includes(">Ver planes</a>"));
   assert.ok(render("plan_activated").html.includes(">Mi cuenta</a>"));
   assert.ok(render("payment_failed").html.includes(">Actualizar método de pago</a>"));
-  assert.equal(links(render("account_deleted").html).filter((l) => !l.endsWith("/legal/privacidad") && l !== "https://kascai.com").length, 0, "eliminación sin botones");
+  assert.equal(links(render("account_deleted").html).filter((l) => !l.includes("/legal/") && l !== "https://kascai.com").length, 0, "eliminación sin botones");
 });
 
 test("plantillas: datos reales en el texto (precios, fechas en hora de España, créditos, prorrateo)", () => {

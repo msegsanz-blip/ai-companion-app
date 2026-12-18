@@ -2,6 +2,19 @@
 
 **Última sesión:** 2026-12-15 (ver 5n) · Anterior: 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
 
+## Sesión 5o (2026-12-18): textos legales de Kascai (rama `claude/kascai-diseno`, Preview)
+
+- Seis documentos en `/legal/*`: aviso legal, términos, contratación (catálogo leído de la base de datos), privacidad,
+  cookies y normas de contenido. Fuente: textos de rolkyn.com (solo privacidad, términos y cookies), adaptados al
+  funcionamiento real. Detalle, comparación, carencias y puntos pendientes: `docs/TEXTOS_LEGALES_KASCAI.md`.
+- Datos del titular en `src/lib/legal/company.ts`. **NIF, código postal y datos registrales: pendientes** (marcados en
+  las páginas, nunca inventados).
+- `/planes`: casilla obligatoria de contratación y desistimiento antes de pagar. El servidor la exige (400 sin ella) y la
+  registra (`contract` o `credits` en `legal_acceptances`, y `legal_version` y `consent_at` en los metadatos de Stripe).
+  `LEGAL_VERSION = 2026-12-18-borrador`.
+- Enlaces legales en el pie de la portada (más el aviso legal), en `/cuenta` y en el pie de todos los correos.
+- Pendiente técnico: programar `/api/partners/purge-retired`, que hoy no tiene ninguna tarea programada.
+
 ## Sesión 5n (2026-12-15): preparación de la activación de correos en Preview (solo local, sin push; NADA activado)
 
 - Guía paso a paso: `docs/ACTIVACION_CORREOS_PREVIEW.md` (pasos 🔐 pendientes de autorización).

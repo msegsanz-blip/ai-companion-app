@@ -4,13 +4,13 @@ Ningún texto está validado. No se declara cumplimiento normativo.
 
 | Documento / requisito | Estado | Pendiente |
 | --- | --- | --- |
-| Aviso legal (LSSI-CE art. 10) | Pendiente | Datos empresariales (B-6) |
-| Política de privacidad (RGPD/LOPDGDD) | Pendiente | Responsable, DPO, encargados (Venice, Supabase, Vercel, pasarela), plazos |
+| Aviso legal (LSSI-CE art. 10) | Borrador (2026-12-18) | NIF, código postal y datos registrales de GAMINGDO, S.L. (ver docs/TEXTOS_LEGALES_KASCAI.md) |
+| Política de privacidad (RGPD/LOPDGDD) | Borrador (2026-12-18) | DPO, garantías de transferencia, rotación de copias, consentimiento art. 9 separado |
 | Evaluación de impacto (EIPD) | Probablemente necesaria | Conversaciones íntimas, posible información sensible, perfiles a gran escala |
-| Política de cookies | Pendiente | Inventario de cookies (hoy: edad, sesión) |
-| Términos de uso y uso aceptable | Pendiente | |
-| Condiciones de contratación, suscripción, créditos, cancelación, reembolsos, desistimiento | Pendiente | Contenido digital: pérdida del desistimiento con consentimiento expreso |
+| Política de cookies | Borrador (2026-12-18) | Solo técnicas (inventario verificado por prueba unitaria) |
+| Términos de uso y normas de contenido | Borrador (2026-12-18) | Revisión jurídica |
+| Condiciones de contratación, suscripción, créditos, cancelación, reembolsos, desistimiento | Borrador (2026-12-18) + casilla obligatoria en /planes y servidor | Criterio de desistimiento de créditos; procedimiento manual de reembolso |
 | Política de acceso exclusivo para adultos | Pendiente | Proveedor de verificación (B-7) |
 | Información de contenido generado por IA (AI Act art. 50) | Parcial | Avisos en la app; falta texto formal |
-| Registro de la versión aceptada | Implementado en base de datos (`legal_acceptances`) | Integración en el registro (AUTH-8) |
+| Registro de la versión aceptada | Implementado: registro (terms, privacy, adult_policy) y compra (contract, credits) + metadatos en Stripe | — |
 | Condiciones comerciales de proveedores (Venice, pasarela) | Pendiente | Confirmación escrita del uso comercial |

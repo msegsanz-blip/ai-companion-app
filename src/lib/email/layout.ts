@@ -3,6 +3,7 @@
  * claro, colores de marca, logotipo oficial completo centrado y versión de texto plano equivalente.
  * Sin imágenes decorativas: la única imagen es el logotipo (PNG público, HTTPS), con texto alternativo.
  */
+import { companyLine } from "../legal/company.ts";
 
 export const BRAND = {
   cream: "#fbf6ee",
@@ -100,13 +101,22 @@ function blockText(b: Block): string {
   }
 }
 
-function footerLines(c: EmailContent, ctx: LayoutCtx): { text: string; privacy: string } {
+/** Enlaces legales del pie de todos los correos (las mismas páginas que el pie de la web). */
+const FOOTER_LINKS = [
+  ["Privacidad", "/legal/privacidad"],
+  ["Términos", "/legal/terminos"],
+  ["Contratación", "/legal/contratacion"],
+  ["Aviso legal", "/legal/aviso-legal"],
+] as const;
+
+function footerLines(c: EmailContent, ctx: LayoutCtx): { text: string; privacy: string; links: { label: string; href: string }[]; company: string } {
   const privacy = `${ctx.baseUrl}/legal/privacidad`;
+  const links = FOOTER_LINKS.map(([label, path]) => ({ label, href: `${ctx.baseUrl}${path}` }));
   const text =
     c.footer === "deleted"
       ? `Te enviamos este último correo para confirmar la eliminación que solicitaste. Si tienes alguna duda, escríbenos a ${ctx.replyTo}.`
       : `Recibes este correo porque tienes una cuenta en Kascai y es un aviso sobre ella, no publicidad. Si tienes alguna duda, responde a este correo o escríbenos a ${ctx.replyTo}.`;
-  return { text, privacy };
+  return { text, privacy, links, company: companyLine() };
 }
 
 export function renderHtml(c: EmailContent, ctx: LayoutCtx): string {
@@ -152,7 +162,8 @@ ${body}
 </td></tr>
 <tr><td align="center" style="padding:24px 16px 8px 16px;font-family:${FONT};font-size:12px;line-height:18px;color:${BRAND.inkSoft};">
 ${esc(f.text)}<br>
-<a href="${esc(f.privacy)}" target="_blank" style="color:${BRAND.inkSoft};text-decoration:underline;">Política de privacidad</a>
+${f.links.map((l) => `<a href="${esc(l.href)}" target="_blank" style="color:${BRAND.inkSoft};text-decoration:underline;">${esc(l.label)}</a>`).join(" &middot; ")}<br>
+${esc(f.company)}
 </td></tr>
 </table>
 <!--[if mso]></td></tr></table><![endif]-->
@@ -174,7 +185,8 @@ export function renderText(c: EmailContent, ctx: LayoutCtx): string {
     "",
     "--",
     f.text,
-    `Política de privacidad: ${f.privacy}`,
+    ...f.links.map((l) => `${l.label}: ${l.href}`),
+    f.company,
     "",
   ].join("\n");
 }

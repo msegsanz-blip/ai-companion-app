@@ -113,7 +113,7 @@ const payRefs = new Set();
       before.map((r) => `${r.source}=${r.n}`).join(" "));
 
     // 3. Stripe TEST: cliente + Checkout abierto + suscripción Basic activa (webhooks reales firmados)
-    const co = await A.post("/api/billing/checkout", { data: { type: "pack", id: "pack_10" } });
+    const co = await A.post("/api/billing/checkout", { data: { type: "pack", id: "pack_10", accept: true } });
     const csId = /cs_test_[A-Za-z0-9]+/.exec((await co.json()).url ?? "")?.[0];
     const cus = (await (await admin(`/rest/v1/payment_customers?user_id=eq.${idA}&select=customer_ref`)).json())[0]?.customer_ref;
     if (cus) customers.add(cus);

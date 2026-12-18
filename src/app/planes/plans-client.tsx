@@ -17,6 +17,7 @@ import { useConfirmSheet } from "@/components/kascai/sheet";
 import { VoiceCreditsToggle } from "@/components/kascai/voice-credits-toggle";
 import { DowngradeSheet } from "@/components/kascai/downgrade-sheet";
 import type { PartnersResponse } from "@/lib/client/api";
+import { PURCHASE_CONSENT } from "@/lib/legal/consent";
 
 type Plan = OfferPlan;
 type Pack = OfferPack;
@@ -77,6 +78,9 @@ export default function PlansPage({ offer }: { offer: Offer | null }) {
   /** Bajada programada al final del periodo pagado (F4): la informa el servidor tras consultar Stripe. */
   const [scheduled, setScheduled] = useState<{ plan: string; at: string } | null>(null);
   const [downgrade, setDowngrade] = useState<{ target: Plan; partners: PartnersResponse["partners"] } | null>(null);
+  /** Aceptación de las condiciones de contratación antes de ir a Stripe (obligatoria; también la exige el servidor). */
+  const [acceptPlan, setAcceptPlan] = useState(false);
+  const [acceptPack, setAcceptPack] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -452,6 +456,7 @@ export default function PlansPage({ offer }: { offer: Offer | null }) {
               <h2 id="planes-h" className="font-display text-2xl font-bold">Suscripciones</h2>
               <p className="mt-1 text-sm text-ink-soft">{COMMON_FEATURES}</p>
               {data.plans.length === 0 && <EmptyCatalog what="Ahora mismo no hay suscripciones disponibles." onRetry={() => void load()} />}
+              {!subActive && data.plans.length > 0 && <PurchaseConsent testId="consent-plan" text={PURCHASE_CONSENT.plan} checked={acceptPlan} onChange={setAcceptPlan} />}
               <div className="mt-6 grid items-stretch gap-6 md:grid-cols-3">
                 {data.trialRules && (
                   <PlanCard
@@ -490,9 +495,9 @@ export default function PlansPage({ offer }: { offer: Offer | null }) {
                         <button
                           type="button"
                           data-action={isDowngrade ? "downgrade" : undefined}
-                          disabled={!!busy || !data.paymentsEnabled || isCurrent || blocked}
+                          disabled={!!busy || !data.paymentsEnabled || isCurrent || blocked || (!subActive && !acceptPlan)}
                           onClick={() =>
-                            void (isDowngrade ? openDowngrade(p) : go(subActive ? "/api/billing/portal" : "/api/billing/checkout", subActive ? null : { type: "plan", id: p.id }, p.id))
+                            void (isDowngrade ? openDowngrade(p) : go(subActive ? "/api/billing/portal" : "/api/billing/checkout", subActive ? null : { type: "plan", id: p.id, accept: true }, p.id))
                           }
                           className={`${btn.base} ${isCurrent ? btn.ghost : p.id === POPULAR_PLAN_ID ? btn.brand : btn.primary} ${btn.size.md} w-full`}
                         >
@@ -504,13 +509,15 @@ export default function PlansPage({ offer }: { offer: Offer | null }) {
                 })}
               </div>
               <p className="mt-3 text-xs text-ink-soft">Puedes cancelar cuando quieras: el plan sigue activo hasta el final del periodo pagado y no se elimina ninguna pareja. Si subes de plan, se prorratea la diferencia; si bajas, el cambio se aplica al final del periodo pagado.</p>
-              <p className="mt-1 text-xs text-ink-soft">
-                Al contratar aceptas las{" "}
-                <Link href="/legal/contratacion" className="underline underline-offset-2">
-                  condiciones de contratación
-                </Link>
-                .
-              </p>
+              {subActive && (
+                <p className="mt-1 text-xs text-ink-soft">
+                  Los cambios de plan se rigen por las{" "}
+                  <Link href="/legal/contratacion#cambios" className="underline underline-offset-2">
+                    condiciones de contratación
+                  </Link>
+                  .
+                </p>
+              )}
             </section>
 
             {/* Créditos */}
@@ -518,13 +525,14 @@ export default function PlansPage({ offer }: { offer: Offer | null }) {
               <h2 id="creditos-h" className="font-display text-2xl font-bold">Comprar créditos</h2>
               <p className="mt-1 text-sm text-ink-soft">Compra única, sin suscripción. Sirven para añadir horas de conversación, fotos, notas de voz y vídeos.</p>
               {data.packs.length === 0 && <EmptyCatalog what="Ahora mismo no hay paquetes de créditos disponibles." onRetry={() => void load()} />}
+              {data.packs.length > 0 && <PurchaseConsent testId="consent-pack" text={PURCHASE_CONSENT.pack} checked={acceptPack} onChange={setAcceptPack} />}
               <div className="mt-4 grid gap-3 sm:grid-cols-3">
                 {data.packs.map((p) => (
                   <button
                     key={p.id}
                     type="button"
-                    disabled={!!busy || !data.paymentsEnabled}
-                    onClick={() => void go("/api/billing/checkout", { type: "pack", id: p.id }, p.id)}
+                    disabled={!!busy || !data.paymentsEnabled || !acceptPack}
+                    onClick={() => void go("/api/billing/checkout", { type: "pack", id: p.id, accept: true }, p.id)}
                     className="rounded-[1.5rem] border border-line bg-paper p-5 text-left shadow-soft transition hover:border-brand disabled:opacity-60"
                     aria-label={`Comprar ${credits(p.credits)} por ${euros(p.price_cents, p.currency)}`}
                   >
@@ -590,6 +598,21 @@ export default function PlansPage({ offer }: { offer: Offer | null }) {
 }
 
 /** Resultado del pago al volver de Stripe (UX-022): confirmado solo con la verificación del servidor. */
+/** Casilla de aceptación previa a la compra: obligatoria, sin marcar por defecto, con enlace a las condiciones. */
+function PurchaseConsent({ testId, text, checked, onChange }: { testId: string; text: string; checked: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <label data-testid={testId} className="mt-4 flex cursor-pointer items-start gap-3 rounded-2xl border border-line bg-paper p-4 text-sm leading-relaxed">
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="mt-0.5 size-5 shrink-0 accent-brand" />
+      <span className="text-ink">
+        {text}{" "}
+        <Link href="/legal/contratacion" target="_blank" className="font-medium text-brand-deep underline underline-offset-2">
+          Leer las condiciones
+        </Link>
+      </span>
+    </label>
+  );
+}
+
 function PaymentBanner({ state, busy, onCheck }: { state: PaymentReturnState | "checking"; busy: boolean; onCheck?: () => void }) {
   const tone = state === "confirmed" ? "border-emerald-600/30 bg-emerald-50" : state === "unconfirmed" ? "border-brand/30 bg-brand-soft" : "border-line bg-cream-2";
   return (
@@ -696,7 +719,7 @@ function VisitorPlans({ offer }: { offer: Offer | null }) {
                 periodo pagado y no se elimina ninguna pareja. Si bajas de plan, el cambio se aplica al final del periodo pagado.
               </p>
               <p className="mt-1 text-xs text-ink-soft">
-                Al contratar aceptas las{" "}
+                Antes de pagar te pediremos que aceptes las{" "}
                 <Link href="/legal/contratacion" className="underline underline-offset-2">
                   condiciones de contratación
                 </Link>

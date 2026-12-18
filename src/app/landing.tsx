@@ -224,6 +224,7 @@ export async function LandingPage({ signedIn }: { signedIn: boolean }) {
             <Link href="/legal/cookies" className="hover:text-ink">Cookies</Link>
             <Link href="/legal/contenido" className="hover:text-ink">Normas de contenido</Link>
             <Link href="/legal/contratacion" className="hover:text-ink">Contratación</Link>
+            <Link href="/legal/aviso-legal" className="hover:text-ink">Aviso legal</Link>
           </nav>
         </div>
         <p className="border-t border-line/70 py-5 text-center text-xs text-ink-soft">

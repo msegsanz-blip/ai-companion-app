@@ -17,7 +17,7 @@ export const authProviders = () => ({
 export const otpResendSeconds = () => Number(process.env.AUTH_OTP_RESEND_SECONDS) || 60;
 
 /** Versión de los textos legales que acepta el usuario al registrarse (borradores pendientes de validación). */
-export const LEGAL_VERSION = "2026-12-borrador";
+export const LEGAL_VERSION = "2026-12-18-borrador";
 
 /** Rutas de la app que exigen sesión cuando hay cuentas. */
 export const isAccountRequiredPath = (pathname: string) =>
