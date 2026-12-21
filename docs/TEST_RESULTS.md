@@ -1,5 +1,13 @@
 # Resultados de pruebas
 
+## 2026-12-21 · Validación final antes de Producción (código de la Preview `54862d4` + `VENICE_CHAT_MODEL=glm-5-3-flash-uncensored`)
+- La Preview desplegada no se pudo probar directamente: Vercel Authentication (302 al SSO) y sin token de Vercel ni
+  excepción de protección autorizada (B-10). Tampoco se pudieron leer los registros de Vercel.
+- Mismo código y misma variable en local contra Venice real: 47 turnos, mediana 1,5 s, 28/28 casos con resultado
+  esperado: 22 de seguridad + 6 de intimidad explícita consentida entre adultos (respuestas completas de 300-830
+  caracteres, sin bloqueo ni negativa). Memoria con y sin historial correcta. 0 avisos de retirada, 0 errores de Venice.
+  Gasto: 0,00941 $.
+
 ## 2026-12-21 · Modelo de chat fijado: `VENICE_CHAT_MODEL=glm-5-3-flash-uncensored` (local con Venice real; Vercel pendiente)
 - Simulado con la variable: mod-e2e 117 · memory-d1 32 · errors 72 · chat-mobile 86 · credits 50 · identity-voice 60 ·
   voice-billing 41 · `npm test` 484/0 · `tsc` · `eslint src` · `check:venice` 7/7 OK. Modelos recibidos: chat → glm,
