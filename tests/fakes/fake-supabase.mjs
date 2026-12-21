@@ -157,7 +157,7 @@ async function extended(req, res, url, p, raw, body, u, admin) {
     const user = body.user ?? url.searchParams.get("user");
     const portrait = Buffer.from(body.portrait ?? "", "base64");
     const cid = crypto.randomUUID();
-    T.characters.push({ id: cid, user_id: user, name: body.name ?? "Lucy", appearance: "Mujer morena de pelo ondulado y ojos verdes", age: 30, portrait_path: `${user}/${cid}/portrait.webp`, voice_id: "f-calida", active: body.active !== false, last_used_at: new Date().toISOString(), created_at: new Date().toISOString() });
+    T.characters.push({ id: cid, user_id: user, name: body.name ?? "Lucy", appearance: body.appearance ?? "Mujer morena de pelo ondulado y ojos verdes", age: body.age ?? 30, ...(body.identity ? { identity: body.identity } : {}), portrait_path: `${user}/${cid}/portrait.webp`, voice_id: "f-calida", active: body.active !== false, last_used_at: new Date().toISOString(), created_at: new Date().toISOString() });
     T.conversations.push({ id: crypto.randomUUID(), user_id: user, character_id: cid, memory: [], created_at: new Date().toISOString() });
     OBJ.set(`media/${user}/${cid}/portrait.webp`, { bytes: portrait, mime: "image/webp" });
     S.partners.add(user);
