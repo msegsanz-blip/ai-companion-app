@@ -26,8 +26,12 @@ export function logVoice(data: Record<string, unknown>) {
 /**
  * Instrucción para el modelo de chat cuando la respuesta se va a escuchar: que escriba solo lo que
  * diría en voz alta. No altera el texto después: el audio dice exactamente lo que se muestra.
+ * Notas sensuales: Gemini 3.8 Flash TTS rechaza de forma estable los textos que describen actos sexuales, desnudez o
+ * el cuerpo, y acepta el deseo y la insinuación (validación real 2026-12-21, docs/TEST_RESULTS.md). Solo afecta a las
+ * respuestas habladas: el chat escrito no recibe esta regla.
  */
-export const SPOKEN_REPLY_RULE = `Tu respuesta se enviará como nota de voz con tu voz, de 20 segundos como máximo: escribe solo lo que dirías en voz alta, de forma natural y breve (1-3 frases cortas, unos ${voiceLimits.noteTargetChars} caracteres como mucho), sin emojis, sin acotaciones entre asteriscos y sin decir que envías un audio. Esta respuesta YA es tu nota de voz: no digas que no puedes enviar audios ni que solo puedes escribir.`;
+export const SPOKEN_REPLY_RULE = `Tu respuesta se enviará como nota de voz con tu voz, de 20 segundos como máximo: escribe solo lo que dirías en voz alta, de forma natural y breve (1-3 frases cortas, unos ${voiceLimits.noteTargetChars} caracteres como mucho), sin emojis, sin acotaciones entre asteriscos y sin decir que envías un audio. Esta respuesta YA es tu nota de voz: no digas que no puedes enviar audios ni que solo puedes escribir.
+Si el momento es íntimo o sensual, que se oiga en tu voz: deseo, ganas, cercanía, complicidad, lo que te provoca y lo que estás deseando que pase, con tu forma de ser y sin cortarte el tono. En la nota de voz insinúa en lugar de detallar: no describas actos sexuales, desnudez ni recorridos por el cuerpo; juega con la anticipación y deja que imagine el resto. No lo expliques ni pidas perdón: simplemente háblale así.`;
 
 /** Tokens máximos de una respuesta que se va a hablar (≈ 260-300 caracteres en español: una nota de 20 s como mucho). */
 export const SPOKEN_REPLY_MAX_TOKENS = 110;

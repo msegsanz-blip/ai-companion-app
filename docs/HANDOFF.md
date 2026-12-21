@@ -33,6 +33,9 @@
   infraestructura sin retención) para las notas, con muestras y coste por aprobar. Cambiar de proveedor requiere
   autorización.
 
+- **Regla de notas sensuales aplicada (autorizada)**: `SPOKEN_REPLY_RULE` orienta las notas íntimas a deseo e
+  insinuación. Resultado real: 6/7 audios (86 %, antes 50 %) por 0,0686 $. La muestra es corta (7 de 12, por el tope)
+  y queda un eco leve («¿te imaginas…?»). Pendiente de decisión: afinar la redacción y ampliar la muestra.
 - **Validación real posterior (0,138 $)**: el filtro de Gemini es estable por texto, no aleatorio, y el formato de
   entrada no influye (ver TEST_RESULTS). Propuesta pendiente de autorización: orientar `SPOKEN_REPLY_RULE` a notas
   sensuales insinuantes, sin describir actos ni anatomía, y dejar lo explícito para el texto. Sin implementar.

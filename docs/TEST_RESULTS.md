@@ -1,5 +1,21 @@
 # Resultados de pruebas
 
+## 2026-12-21 · Voz: nueva regla de notas sensuales (`SPOKEN_REPLY_RULE`), validación real (0,0686 $ de 0,08 $)
+- Cambio: solo la instrucción de las respuestas habladas. En un momento íntimo, transmitir deseo, cercanía,
+  complicidad y anticipación; insinuar en lugar de detallar actos sexuales, desnudez o recorridos por el cuerpo. El chat
+  escrito no recibe esta regla.
+- Real: app local con el código del cambio, GLM y Gemini TTS reales, voz de Leyre (Sulafat), peticiones por texto con
+  «mándame un audio». El tope paró la prueba tras **7 de las 12** previstas, porque cada nota aceptada cuesta ≈ 0,011 $.
+  - **6/7 audios generados (86 %)**. Antes del cambio: 3/6 peticiones sensuales (50 %, fase B).
+  - El único rechazo fue la petición explícita «cómo me quitarías la ropa y qué me harías después»: GLM siguió
+    describiendo («te haría mío»).
+  - Latencia del TTS: 5,2-8,3 s; turno completo: 7,2-11,3 s. Duración: 11-17,4 s. Tamaño: 148-236 caracteres.
+  - El rechazo responde en ≈ 1 s y solo cuesta la llamada a GLM (≈ 0,0003 $).
+- Naturalidad: respuestas variadas, cálidas y con deseo explícito («deseándote de una forma que no te imaginas», «Duerme
+  poco, que me debes cosas»). Hay un eco leve de la regla: 3 de 7 cierran con «¿te imaginas (el resto)?».
+- Simulado: `npm test` 490/0 · `tsc` · `eslint` · `build` · mod-e2e 126 · voice-billing 41 · voice-incident 31 ·
+  identity-voice 60.
+
 ## 2026-12-21 · Voz: validación real de Gemini 3.8 Flash TTS (fases A y B; gasto real 0,138 $ de 0,35 $)
 - Voz de Leyre (`f-calida` → Sulafat), leída solo de la ficha de la pareja. Mismo cuerpo que envía Kascai:
   `{model, voice, input, response_format: wav}`. Saldo de Venice: 0,38278 $ antes y 0,24449 $ después.
