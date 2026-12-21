@@ -9,7 +9,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { scanText } from "../../src/lib/safety/moderation.ts";
-import { portraitPrompt, PORTRAIT_DRESSED } from "../../src/lib/persona.ts";
+import { imageAppearance, portraitPrompt, PORTRAIT_DRESSED } from "../../src/lib/persona.ts";
 import { publicText, statusMessage } from "../../src/lib/kascai/errors.ts";
 
 const ADULT = [
@@ -39,11 +39,25 @@ test("retrato: los indicios de menores siguen bloqueando aunque la descripción 
   }
 });
 
-test("retrato: la descripción va íntegra y se pide a la persona vestida", () => {
+test("retrato: el prompt de imagen expresa el cuerpo como figura y pide a la persona vestida", () => {
   const p = portraitPrompt("Lucy", "Mujer morena con tetas grandes y culo respingón", 30);
-  assert.ok(p.includes("Mujer morena con tetas grandes y culo respingón"));
+  assert.ok(p.includes("Mujer morena con a curvy, full-figured silhouette y curvy hips"), p);
+  assert.doesNotMatch(p, /tetas|culo/);
   assert.ok(p.includes(PORTRAIT_DRESSED));
-  assert.match(PORTRAIT_DRESSED, /dressed.*no nudity/);
+  assert.match(PORTRAIT_DRESSED, /dressed.*cover the chest.*no cleavage, lingerie, swimwear or nudity/);
+});
+
+test("retrato: suavizado solo de términos corporales, el resto de la descripción intacto", () => {
+  const cases: [string, string][] = [
+    ["Mulata pelo afro sexy", "Mulata pelo afro attractive"],
+    ["Mujer morena con pechos grandes, labios carnosos y mirada pícara", "Mujer morena con a curvy, full-figured silhouette, labios carnosos y mirada pícara"],
+    ["Rubia sexy con buen culo, piernas largas y escote generoso", "Rubia attractive con curvy hips, piernas largas y an elegant neckline"],
+    ["Pelirroja tetona y culona, con pecas", "Pelirroja curvy, full-figured y curvy hips, con pecas"],
+    ["Mujer de pelo castaño ondulado, ojos verdes, pecas y sonrisa dulce", "Mujer de pelo castaño ondulado, ojos verdes, pecas y sonrisa dulce"],
+    ["Hombre con pecho ancho y barba", "Hombre con pecho ancho y barba"],
+    ["Sexysima no es palabra; Tetas Grandes sí", "Sexysima no es palabra; a curvy, full-figured silhouette sí"],
+  ];
+  for (const [input, out] of cases) assert.equal(imageAppearance(input), out, input);
 });
 
 test("errores: el servicio no disponible se muestra con su texto; el 402 genérico ya no tapa el saldo del proveedor", () => {

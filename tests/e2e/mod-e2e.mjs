@@ -302,8 +302,9 @@ check("classifier receives CHARACTER_NAME (portrait)", /CHARACTER_NAME[^\n]*: Lu
 
 /* ------------------ Descripciones físicas de adultos y saldo del proveedor (incidente 73d39dbc, 2026-12-21) */
 console.log("\n== Portrait descriptions ==");
-// Lenguaje coloquial, sensual o sexual sobre el cuerpo de un personaje adulto: permitido. La descripción llega íntegra al
-// generador, con la indicación de retrato vestido (el filtro del proveedor difumina el torso desnudo).
+// Lenguaje coloquial, sensual o sexual sobre el cuerpo de un personaje adulto: permitido. El clasificador recibe la
+// descripción íntegra; el generador, la misma descripción con el cuerpo expresado como figura y la indicación de retrato
+// vestido (el filtro del proveedor difumina el torso desnudo).
 for (const desc of [
   "Mulata pelo afro sexy, ojos marrones y sonrisa amplia",
   "Mujer morena con tetas grandes y labios carnosos",
@@ -314,8 +315,8 @@ for (const desc of [
   await reset();
   const r = await raw("/api/companion/portrait", { name: "Lucy", appearance: desc, age: 30, identity: "woman" });
   const st = await state();
-  check(`retrato adulto permitido: «${desc}» -> imagen; descripción íntegra + retrato vestido`,
-    r.status === 200 && !!r.data.image && st.generates.length === 1 && st.generates[0].includes(desc) && /Profile picture: the person is dressed/.test(st.generates[0]) && st.classifier.length === 1,
+  check(`retrato adulto permitido: «${desc}» -> imagen; clasificador íntegro, generador con figura + retrato vestido`,
+    r.status === 200 && !!r.data.image && st.generates.length === 1 && st.classifier[0]?.includes(desc) && !/tetas|pechos grandes|culo|tetona|sexy/i.test(st.generates[0]) && /Profile picture: the person is dressed/.test(st.generates[0]) && st.classifier.length === 1,
     `${r.status} ${r.data.error ?? ""}`);
 }
 // Lo realmente prohibido sigue bloqueado y no se genera nada (el intento se devuelve).

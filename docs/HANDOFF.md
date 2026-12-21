@@ -2,6 +2,27 @@
 
 **Última sesión:** 2026-12-15 (ver 5n) · Anterior: 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
 
+## Sesión 5u (2026-12-21): retratos reales tras la recarga de Venice (Preview, gasto 0,2422 $ de 0,25 $ autorizados)
+- Venice operativo de nuevo: 10,098 $, `accessPermitted: true`, tier paid. Saldo final tras las pruebas: 9,856 $.
+- 6 retratos reales con la interfaz móvil (`/crear` a 390 px, Venice real, Supabase simulado). Con `PORTRAIT_DRESSED`
+  (5t), «Mulata pelo afro sexy», la descripción normal y el hombre salieron bien. En cambio, «tetas grandes»,
+  «pechos grandes» y «Rubia sexy con buen culo… escote generoso» los difuminó el proveedor (`safe_mode`,
+  `blurred_by_provider`). La moderación de Kascai los había dejado pasar, y el intento se devolvió.
+- **Corrección** (`imageAppearance` en `src/lib/persona.ts`): solo en el prompt del generador de imagen, los términos
+  coloquiales o sexuales sobre el cuerpo pasan a descriptores de figura («tetas grandes» → «curvy, full-figured
+  silhouette», «buen culo» → «curvy hips», «escote generoso» → «elegant neckline», «sexy» → «attractive»). Además,
+  `PORTRAIT_DRESSED` pide ropa que cubra el pecho, sin escote, lencería ni bañador.
+  - No bloquea nada: la moderación y la ficha de la pareja siguen usando la descripción original.
+  - Las protecciones de menores no cambian.
+  - Repetidas «tetas grandes» (mismo prompt que «pechos grandes») y la de «buen culo… escote generoso»: las dos
+    salieron sin difuminar, guardadas y visibles en el chat móvil.
+- **Compromiso**: el retrato de perfil sale vestido y sin escote aunque se pida («escote generoso» dio un jersey de
+  cuello alto). Un retrato con escote exigiría desactivar `safe_mode` en retratos, lo que supone relajar un control
+  de seguridad, y no se ha hecho sin autorización.
+- Una sola muestra por caso: el filtro del proveedor no es determinista, así que puede quedar algún difuminado
+  ocasional. En ese caso el usuario recibe el aviso y el intento se devuelve.
+- Venice: no hay alertas de saldo bajo ni recarga automática documentadas para la API (ver TEST_RESULTS).
+
 ## Sesión 5t (2026-12-21): retratos fallidos (73d39dbc) y descripciones físicas
 - **Causa del fallo de retratos (verificada)**: la cuenta de Venice se quedó sin saldo utilizable. Tenía 0,098 $,
   `accessPermitted: false`, y Venice respondió 402 «Insufficient USD or Diem balance» incluso a una llamada mínima.

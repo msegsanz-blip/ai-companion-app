@@ -1,5 +1,36 @@
 # Resultados de pruebas
 
+## 2026-12-21 · Retratos reales tras la recarga de Venice — gasto real 0,2422 $ (tope 0,25 $)
+Interfaz móvil real (`/crear`, 390×844), Venice real (`seedream-v5-5`, safe mode activo, y `qwen3-6-35b-a3b`),
+Supabase simulado. El gasto se mide con el saldo de `rate_limits`: 10,09838592 $ → 9,85618302 $.
+
+| Prueba | Descripción | Resultado | Latencia | Coste |
+| --- | --- | --- | --- | --- |
+| P1 | Mulata pelo afro sexy | 200, sin difuminar, edad adulta (alta confianza) | 25,2 s | 0,0303 $ |
+| P2 | Mujer morena con tetas grandes, labios carnosos y mirada pícara | 422: difuminado por el proveedor (ref 0c476ad8), intento devuelto | 15,5 s | 0,0302 $ |
+| P3 | … pechos grandes … | 422: difuminado por el proveedor (ref 3bceabc3), intento devuelto | 14,9 s | 0,0302 $ |
+| P4 | Rubia sexy con buen culo, piernas largas y escote generoso | 422: difuminado por el proveedor (ref d2c4e4d0), intento devuelto | 17,0 s | 0,0302 $ |
+| P5 | Mujer de pelo castaño ondulado, ojos verdes, pecas y sonrisa dulce | 200, sin difuminar | 19,8 s | 0,0303 $ |
+| P6 | Hombre de pelo negro corto, barba cuidada… (Hombre) | 200, sin difuminar | 17,3 s | 0,0303 $ |
+| P2 bis | tetas grandes (con `imageAppearance`) | 200, sin difuminar; guardado y visible en el chat móvil (864 px) | 16,8 s | 0,0303 $ |
+| P4 bis | buen culo… escote generoso (con `imageAppearance`) | 200, sin difuminar; guardado y visible en el chat móvil | 21,4 s | 0,0303 $ |
+
+- La moderación de Kascai dejó pasar todas las descripciones. Venice cobra el retrato aunque lo difumine; al usuario se
+  le devuelve el intento.
+- P3 no se repitió por presupuesto: con `imageAppearance` su prompt es idéntico al de P2 bis. P1, P5 y P6 tampoco se
+  repitieron; su prompt solo cambia en «sexy» → «attractive».
+- En la primera tanda, la comprobación del chat fue prematura (la captura salió con el indicador de carga). Se repitió
+  con una pareja sembrada, sin coste, y con P2 bis y P4 bis: el retrato aparece en la cabecera y en la ficha del chat,
+  sin desbordamiento horizontal.
+- Regresión: `npm test` 495/0 · `tsc` · `eslint` · `build` · mod-e2e 136/136.
+- Venice (documentación oficial, 2026-12-21): no hay alertas de saldo bajo ni recarga automática para la API.
+  - Hay límites de consumo por clave (`consumptionLimit` en USD/DIEM con `limitPeriod` `EPOCH` diario, `MONTH` o
+    `LIFETIME`), editables en venice.ai/settings/api o con `PATCH /api_keys`.
+  - Se puede consultar el saldo con `GET /api_keys/rate_limits` y `GET /billing/balance`.
+  - Existe una recarga manual por x402 (USDC).
+  - En el foro de peticiones de Venice figura una solicitud de «auto top up» con umbral configurable, lo que indica que
+    no existe aún.
+
 ## 2026-12-21 · Retratos (73d39dbc) y descripciones físicas — solo simulado
 - Diagnóstico real gratuito: el catálogo de Venice mantiene `seedream-v5-5` y `qwen3-6-35b-a3b`; `rate_limits` muestra
   0,098 $ y `accessPermitted: false`. Una llamada mínima de chat respondió 402, sin coste.
