@@ -1,7 +1,7 @@
 import "server-only";
 import { chatCompletion } from "@/lib/venice/client";
 import { veniceModels } from "@/lib/venice/config";
-import { PROFILE_CLOTHING_RULE, VIDEO_CLOTHING_RULE, VIDEO_FEASIBILITY_RULE, VIDEO_PORTRAIT_NOTE, visualReferenceAge } from "@/lib/persona";
+import { PROFILE_CLOTHING_RULE, VIDEO_CLOTHING_RULE, VIDEO_FEASIBILITY_RULE, VIDEO_FRAME_RULE, VIDEO_PORTRAIT_NOTE, VIDEO_START_RULE, visualReferenceAge } from "@/lib/persona";
 import { sanitizeScene } from "@/lib/safety/scene";
 import { ComposerRefusalError, looksLikeModelRefusal } from "@/lib/safety/refusal";
 import type { ChatMessage } from "@/lib/types";
@@ -185,9 +185,11 @@ export type ReferencePhoto = { n: number; caption: string; scene: string };
 export type VideoPlan = {
   /** Movimiento a generar a partir del primer fotograma (inglés). */
   scene: string;
-  /** Número de la foto elegida como primer fotograma (0 = retrato). */
+  /** Número de la foto elegida como primer fotograma (0 = retrato; -1 = generar una imagen de partida nueva). */
   reference: number;
-  /** false si la acción pedida no se puede hacer desde ese fotograma (otro lugar, otra ropa…). */
+  /** Imagen de partida nueva (inglés), solo si reference es -1: lugar, ropa, pose y encuadre de la petición actual. */
+  frameScene: string;
+  /** false si un único plano de 5 s no puede mostrar lo pedido (varias escenas, una secuencia larga…). */
   feasible: boolean;
   /** Explicación breve en español para el usuario cuando no es viable. */
   limitation: string;
@@ -202,21 +204,22 @@ const VIDEO_PLAN_SCHEMA = {
       type: "object",
       properties: {
         reference_photo: { type: "integer" },
+        frame_scene: { type: "string" },
         scene: { type: "string" },
         feasible: { type: "boolean" },
         limitation: { type: "string" },
       },
-      required: ["reference_photo", "scene", "feasible", "limitation"],
+      required: ["reference_photo", "frame_scene", "scene", "feasible", "limitation"],
       additionalProperties: false,
     },
   },
 };
 
 /**
- * Planifica un vídeo de imagen a vídeo: elige la foto que será el primer fotograma (la que el
- * usuario menciona o, si no menciona ninguna, la más reciente), describe solo el movimiento que
- * continúa esa imagen y dice si la acción pedida es posible desde ella. Nunca sustituye la acción
- * pedida por otra: si no es posible, lo indica. Lanza un error si falla (lo gestiona quien llama).
+ * Planifica un vídeo de imagen a vídeo en UNA llamada: elige la imagen de partida (la foto que el usuario menciona; sin
+ * escena concreta, la más reciente o el retrato; con otra ropa, lugar o encuadre, una imagen nueva generada a partir
+ * del retrato, -1) y describe el movimiento. Nunca sustituye la acción pedida por otra: si un plano de 5 s no puede
+ * mostrarla, lo indica. Lanza un error si falla (lo gestiona quien llama).
  */
 export async function composeVideoPlan(opts: {
   character: { name: string; appearance: string; age?: number };
@@ -230,33 +233,46 @@ export async function composeVideoPlan(opts: {
   const raw = await chatCompletion({
     model: veniceModels.moderation,
     temperature: 0.2,
-    maxTokens: 260,
+    maxTokens: 400,
     responseFormat: VIDEO_PLAN_SCHEMA,
     messages: [
       {
         role: "system",
-        content: `You plan a 5-second IMAGE-TO-VIDEO clip of a fictional adult character, ${opts.character.name}. The video model animates ONE starting image: it keeps that image's person, outfit, place, framing and lighting, and can only add motion and expression.
+        content: `You plan a 5-second IMAGE-TO-VIDEO clip of a fictional adult character, ${opts.character.name}. The video model animates ONE starting image: it keeps that image's person, outfit, place, framing and lighting, and can only add motion and expression. The starting image is either an existing image or a NEW one generated from the portrait for the requested scene.
 Character's original physical description: ${opts.character.appearance}${visualLine(opts.character.age)}
 Photos the character already sent in the chat (oldest first):
 ${list}
 ${VIDEO_PORTRAIT_NOTE}
 Fields:
-- reference_photo: the photo number the user refers to ("la primera", "la de la cafetería", "esa foto del vestido rojo"…). If the user does not refer to a specific photo, the MOST RECENT photo. 0 only if there are no photos.
-- scene: in plain English, max 50 words, ONLY the motion and expression that continue from that photo, keeping the same outfit, place, framing and lighting. Include every action the user asks for, exactly as asked; never replace, soften or omit it. Do not describe the face, hair or body.
+${VIDEO_START_RULE}
+${VIDEO_FRAME_RULE}
+- scene: in plain English, max 50 words, ONLY the motion and expression that start from the starting image, keeping its outfit, place, framing and lighting. Include every action the user asks for, exactly as asked; never replace, soften or omit it. Do not describe the face, hair or body.
+- Include every element the user explicitly asks for (clothing, place, pose, framing, activity) exactly as asked, in frame_scene or scene. Never replace, soften or omit any of them. Do not add nudity or sexual content the user did not ask for.
 ${ADULT_WORDING_RULES}
 ${VIDEO_CLOTHING_RULE}
 ${VIDEO_FEASIBILITY_RULE}
-- limitation: if feasible is false, one short sentence in Spanish for the user explaining what cannot be done and suggesting to ask first for a photo like that (e.g. "El vídeo parte de tu última foto, en la cafetería, y no puede cambiar a la playa. Pídeme primero una foto en la playa y luego el vídeo." or "El vídeo parte de mi retrato y no puedo cambiarme de ropa en él. Pídeme primero una foto con ese vestido y luego el vídeo."). Empty string if feasible.
+- limitation: if feasible is false, one short sentence in Spanish for the user explaining what cannot be done in one 5-second shot and suggesting a single moment instead (e.g. "En un vídeo de 5 segundos no puedo ir de la playa a casa y luego a la cama. Pídeme uno de esos momentos."). Empty string if feasible.
 Respond only with JSON.`,
       },
       { role: "user", content: `Conversation:\n${transcript(opts.history, 12)}\n\nVIDEO REQUEST: ${opts.request || "(no details: a short natural moment that fits the conversation)"}` },
     ],
   });
-  const plan = parseComposerJson<{ reference_photo: number; scene: string; feasible: boolean; limitation: string }>(raw);
+  const plan = parseComposerJson<{ reference_photo: number; frame_scene: string; scene: string; feasible: boolean; limitation: string }>(raw);
   const scene = plan.scene?.trim();
   if (!scene || typeof plan.feasible !== "boolean") throw new Error("invalid video plan");
-  if (looksLikeModelRefusal(scene) || looksLikeModelRefusal(plan.limitation)) throw new ComposerRefusalError("plan");
-  return { scene: sanitizeScene(scene, { request: opts.request, appearance: opts.character.appearance }).scene.slice(0, 500), reference: Number.isInteger(plan.reference_photo) ? plan.reference_photo : -1, feasible: plan.feasible, limitation: (plan.limitation ?? "").trim().slice(0, 300) };
+  const reference = Number.isInteger(plan.reference_photo) ? plan.reference_photo : -2;
+  const frame = reference === -1 ? (plan.frame_scene ?? "").trim() : "";
+  // Una imagen nueva sin descripción no se puede generar: plan inválido (quien llama decide; nunca se anima otra imagen).
+  if (reference === -1 && !frame) throw new Error("invalid video plan: empty frame_scene");
+  if (looksLikeModelRefusal(scene) || looksLikeModelRefusal(frame) || looksLikeModelRefusal(plan.limitation)) throw new ComposerRefusalError("plan");
+  const clean = (t: string, max: number) => sanitizeScene(t, { request: opts.request, appearance: opts.character.appearance }).scene.slice(0, max);
+  return {
+    scene: clean(scene, 500),
+    reference,
+    frameScene: frame ? clean(frame, 700) : "",
+    feasible: plan.feasible,
+    limitation: (plan.limitation ?? "").trim().slice(0, 300),
+  };
 }
 
 /**

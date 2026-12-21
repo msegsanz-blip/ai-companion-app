@@ -165,16 +165,21 @@ export const PROFILE_CLOTHING_RULE =
   "- CLOTHING: any clothing, outfit or nudity mentioned in the character description only describes their profile portrait; it is NOT part of their body and does NOT carry over to new photos. Decide the clothing ONLY from the user's request and the conversation. If neither asks for nudity or a specific outfit, dress them in clothes that suit the scene and say explicitly what they are wearing.";
 
 /**
- * Vídeo (imagen a vídeo): el retrato tal como lo eligió el usuario, y la ropa del vídeo es la de la imagen de partida.
- * La ropa o desnudez de la descripción es la del retrato y nunca se aplica al vídeo; otra ropa u otro lugar exigen
- * pedir antes una foto así (el planificador lo marca como no viable, sin cobrar).
+ * Vídeo (imagen a vídeo). El modelo de vídeo anima UNA imagen de partida y conserva su ropa, lugar y encuadre. Si una
+ * imagen ya enviada (o el retrato) encaja con lo pedido, se reutiliza; si la petición pide otra ropa, otro lugar u otro
+ * encuadre, se genera una imagen de partida nueva a partir del retrato (identidad), que no se guarda ni se publica.
+ * La ropa o desnudez de la descripción es la del retrato y nunca se aplica por sí sola a una escena nueva.
  */
 export const VIDEO_PORTRAIT_NOTE =
-  "#0 is the profile portrait the user chose when creating the character (waist-up; its clothing or nudity, place, framing and lighting are exactly what it shows). Use it only if there are no photos.";
+  "#0 is the profile portrait the user chose when creating the character (waist-up; its clothing or nudity, place, framing and lighting are exactly what it shows).";
+export const VIDEO_START_RULE =
+  "- reference_photo: the starting image. If the user refers to a specific photo (\"la primera\", \"la de la cafetería\", \"esa foto del vestido rojo\"…), that photo. If the request asks for no specific place, outfit, state of dress or framing (\"mándame un vídeo\", \"salúdame\", \"un beso\"), the MOST RECENT photo, or 0 (the portrait) if there are no photos. If it asks for a specific place, outfit, state of dress or framing, an existing image (a photo or #0) that already shows exactly that; if none does, -1: a NEW starting image will be generated from the portrait.";
+export const VIDEO_FRAME_RULE =
+  "- frame_scene: only when reference_photo is -1 (otherwise empty string): in plain English, max 70 words, the new starting image as a still photo: setting, clothing or state of dress, pose, expression, framing/camera angle and lighting, all taken from the current request and the conversation (fill in what the user did not specify). The first moment of the action, ready to be animated. Do not describe the face, hair, skin tone or body type: they come from the portrait.";
 export const VIDEO_CLOTHING_RULE =
-  "- CLOTHING: the clothing (or nudity) in the video is exactly that of the starting image. Any clothing or nudity mentioned in the character description only describes the profile portrait and never applies to the video. Never mention clothes, or nudity, that the starting image does not show.";
+  "- CLOTHING: when reusing an image, the clothing (or nudity) in the video is exactly that of that image; never mention clothes, or nudity, it does not show. For a new starting image, the clothing comes ONLY from the user's request and the conversation: any clothing or nudity mentioned in the character description only describes the profile portrait and never carries over. If neither asks for nudity or a specific outfit, say explicitly what they are wearing, suited to the scene.";
 export const VIDEO_FEASIBILITY_RULE =
-  "- feasible: false if the request needs something the starting image cannot provide: a different outfit or state of dress than in the starting image (for example dressed when it is nude, nude when it is dressed, or other clothes), a different place, other people or objects not in it, a different framing, or an action that cannot happen in 5 seconds. Taking clothes off or putting them on as an action that fits in 5 seconds is fine. Otherwise true.";
+  "- feasible: false only if one 5-second continuous shot cannot show the request: several different scenes or places one after another, a long sequence of events, or an action that cannot happen in 5 seconds. A different outfit, place or framing is NOT a reason: use reference_photo -1. Taking clothes off or putting them on as an action that fits in 5 seconds is fine. Otherwise true.";
 
 /**
  * La ropa de cada foto del chat depende de la escena pedida, no del retrato ni de la descripción: una preferencia de

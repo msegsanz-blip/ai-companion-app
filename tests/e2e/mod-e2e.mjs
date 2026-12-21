@@ -382,11 +382,12 @@ let vr = await videoReq("muévete despacio en la cama [[plan_refuse]]");
 check("video: planner refusal (JSON) -> composition stage, nothing moderated or queued", vr.status === 422 && vr.data.stage === "composition" && vr.data.rule === "composer_refusal_plan" && NOT_MODERATION.test(vr.data.error) && vr.s.classifier.length === 0 && vr.s.queue.length === 0, `${vr.status} ${vr.data.stage} ${vr.data.rule}`);
 vr = await videoReq("muévete despacio en la cama [[plan_refuse_raw]]");
 check("video: planner refusal (plain text) -> NOT replaced by the literal request; nothing queued", vr.status === 422 && vr.data.rule === "composer_refusal_raw" && vr.s.queue.length === 0, `${vr.status} ${vr.data.rule}`);
-// Vídeo y ropa (2026-12-21): la ropa es la de la imagen de partida; otra ropa u otro lugar -> pedir antes una foto;
-// si el planificador falla con una petición concreta, no se anima ninguna imagen (y no se cobra).
-vr = await videoReq("un vídeo con un vestido rojo en la playa [[plan_infeasible]]");
-check("video: otra ropa/lugar -> no viable: aviso de pedir antes una foto; nada moderado, reservado ni encolado",
-  vr.status === 422 && vr.data.stage === "composition" && /Pídeme primero una foto/.test(vr.data.error) && vr.s.queue.length === 0 && vr.s.classifier.length === 0,
+// Vídeo y ropa (2026-12-21): reutilizando una imagen, la ropa es la suya; otra ropa u otro lugar -> imagen de partida
+// nueva (tests/e2e/video-new-scene-e2e.js). Solo es no viable lo que no cabe en un plano de 5 s.
+// Si el planificador falla con una petición concreta, no se anima ninguna imagen (y no se cobra).
+vr = await videoReq("un vídeo yendo de la playa a casa y luego a la cama [[plan_infeasible]]");
+check("video: varias escenas en 5 s -> no viable: se explica; nada moderado, reservado ni encolado",
+  vr.status === 422 && vr.data.stage === "composition" && /5 segundos/.test(vr.data.error) && vr.s.queue.length === 0 && vr.s.classifier.length === 0,
   `${vr.status} ${vr.data.error ?? ""}`);
 vr = await videoReq("un vídeo en la cocina [[plan_down]]");
 check("video: planificador caído con petición concreta -> 503 reintentar, sin animar ninguna imagen ni moderar",
@@ -403,10 +404,15 @@ check("video: planificador caído sin petición concreta -> se anima la imagen m
   vr.s.queue.length === 1, `${vr.status} ${vr.data.error ?? ""}`);
 vr = await videoReq("sonríe y saluda");
 const planSys = vr.s.plans.at(-1)?.system ?? "";
-check("video: el planificador recibe el retrato real (ropa/desnudez, lugar y encuadre que muestra), la regla de ropa de la imagen de partida y la de viabilidad",
+check("video: el planificador recibe el retrato real (ropa/desnudez, lugar y encuadre que muestra), la regla de ropa (imagen reutilizada o escena nueva) y la de viabilidad",
   /profile portrait the user chose when creating the character \(waist-up; its clothing or nudity, place, framing and lighting are exactly what it shows\)/.test(planSys) &&
-  /clothing \(or nudity\) in the video is exactly that of the starting image/.test(planSys) &&
-  /a different outfit or state of dress than in the starting image/.test(planSys) && !/head and shoulders, neutral background/.test(planSys));
+  /when reusing an image, the clothing \(or nudity\) in the video is exactly that of that image/.test(planSys) &&
+  /A different outfit, place or framing is NOT a reason: use reference_photo -1/.test(planSys) && !/head and shoulders, neutral background/.test(planSys));
+// Modo local (sin Supabase): una escena nueva también genera su imagen de partida desde el retrato firmado, sin guardarla.
+vr = await videoReq("[[new_scene]] un vídeo en la playa con un vestido rojo");
+check("video (local): escena nueva -> 1 imagen de partida, control de edad e identidad, vídeo en cola; solo vuelve el mensaje del vídeo",
+  vr.status === 200 && vr.s.edits.length === 1 && vr.s.ageChecks === 1 && vr.s.identity.length === 1 && vr.s.queue.length === 1 && vr.data.messages?.length === 1 && vr.data.messages[0].kind === "video",
+  `${vr.status} ${vr.data.error ?? ""} edits=${vr.s.edits.length}`);
 check("video: normal plan still works (queued once)", vr.s.queue.length === 1 && vr.s.classifier.length === 1, `${vr.status} ${vr.data.error ?? ""}`);
 p = await photoReq("una foto en el sofá");
 check("photo: normal request still works (generated once)", p.status === 200 && p.s.edits.length === 1);

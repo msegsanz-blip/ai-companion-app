@@ -73,6 +73,7 @@ export type MediaStage =
   | "generation"
   | "provider_filter"
   | "age_check"
+  | "identity_check"
   | "storage";
 
 export type ModerationResult =

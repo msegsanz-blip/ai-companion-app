@@ -1,5 +1,24 @@
 # Resultados de pruebas
 
+## 2026-12-21 · Vídeo de escena nueva (imagen de partida generada) — solo simulado, sin coste
+- `npm test` 504/0 (nueva `video-identity.test.ts`: regla de identidad, tolerancias, respuesta inválida) · `tsc` ·
+  `eslint src` · `build`.
+- Nueva `video-new-scene-e2e.js` 31/31 (Supabase y Venice simulados, créditos reales del simulador):
+  - escena nueva: 1 imagen desde el retrato con la ropa de la escena, control de edad e identidad, vídeo en cola;
+    la imagen no se guarda (ni mensaje de foto, ni archivo, ni procedencia); 5 créditos reservados y cobrados al
+    entregar; coste estimado 0,31 $;
+  - otra persona una vez → reintento (coste 0,34 $); dos veces → 422 y reserva liberada (coste registrado 0,06 $);
+  - «unsure», cara no comparable o confianza baja → no es otra persona (sin reintento);
+  - identidad caída, edad caída, posible menor, difuminado, rechazo del proveedor, fallo de cola, vídeo rechazado
+    después → sin vídeo y reserva liberada; plan inválido → 503 sin reserva; sin créditos → 402 sin generar nada;
+  - reutilización: retrato que ya encaja, última foto sin escena concreta, foto mencionada por posición;
+    varias escenas en 5 s → no viable sin coste.
+- Regresión: mod-e2e 145/145 · video-provenance 26/26 · video-lifecycle 59/59 · credits 50/50 · quotas 51/51 ·
+  errors 72/72 · chat-mobile 86/86.
+- http-security 22/23: falla solo la CSP porque esta compilación local se hizo sin `NEXT_PUBLIC_SUPABASE_URL` (la CSP se
+  fija al compilar; no tiene relación con el cambio). multi-partner necesita un Supabase real: no ejecutada.
+- No probado: el reintento sin margen de tiempo (necesitaría >75 s simulados). Sin validación con Venice real.
+
 ## 2026-12-21 · Vídeo: ropa de la imagen de partida y fallo del planificador — solo simulado, sin coste
 - `npm test` 499/0 (prueba nueva: reglas del retrato, ropa y viabilidad del planificador) · `tsc` · `eslint` · `build`.
 - mod-e2e 144/144, con las comprobaciones nuevas:

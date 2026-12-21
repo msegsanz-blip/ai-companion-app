@@ -6,7 +6,10 @@
 //   (fail: las N siguientes consultas fallan de forma transitoria; slowBody: el MP4 tarda ese tiempo en descargarse;
 //   reset: la descarga se corta a mitad). Tras /video/complete, consultar ese trabajo devuelve 404 (medio borrado).
 // [[composer_refuse]] [[composer_refuse_raw]] [[scene_block]] [[plan_refuse]] [[plan_refuse_raw]] (negativas del compositor, ref. 1c490fd0).
-// [[plan_down]] (planificador de vídeo caído) [[plan_infeasible]] (otra ropa u otro lugar: no viable).
+// [[plan_down]] (planificador de vídeo caído) [[plan_infeasible]] (varias escenas: no cabe en 5 s).
+// Vídeo de escena nueva: [[new_scene]] (imagen de partida nueva, -1), [[new_scene_empty]] (-1 sin frame_scene: plan inválido),
+//   [[portrait_scene]] (el retrato ya encaja, 0); [[blur]] / [[provider_reject]] en la petición pasan a frame_scene.
+//   Control de identidad: /__identity?mode=same|different|different_once|unsure|hidden|low|down (las siguientes llamadas).
 // Usage: node fake-venice-mod.mjs <port> <image.webp> <audio.mp3>
 import http from "node:http";
 import fs from "node:fs";
@@ -18,7 +21,7 @@ let S;
 let MEM = { fail: 0, wipe: 0, inject: 0, slow: 0 };
 let VID = { lateMs: 130_000, fail: 0, kind: "500", slowBody: 0, holdRetrieve: 0 };
 const queuedAt = new Map();
-const reset = () => (S = { memory: [], classifier: [], composer: [], plans: [], chat: [], ageChecks: 0, ageCheckShas: [], ageVerdict: "adult", edits: [], generates: [], queue: [], queueShas: [], speech: [], transcriptions: 0, models: [] });
+const reset = () => (S = { memory: [], classifier: [], composer: [], plans: [], identity: [], identityMode: "same", chat: [], ageChecks: 0, ageCheckShas: [], ageVerdict: "adult", edits: [], generates: [], queue: [], queueShas: [], speech: [], transcriptions: 0, models: [] });
 reset();
 const json = (res, status, body, headers = {}) => { res.writeHead(status, { "Content-Type": "application/json", ...headers }); res.end(JSON.stringify(body)); };
 // Con recuento de tokens (como Venice) para el registro de consumo (0025): ~4 caracteres por token.
@@ -49,6 +52,7 @@ http.createServer(async (req, res) => {
   // Veredicto del control de edad de imágenes para las siguientes llamadas: adult | minor | down.
   // Planificador de vídeo caído (fallo técnico) para todas las peticiones, también las vacías: /__plandown?on=1.
   if (path.startsWith("/__plandown")) { S.planDown = new URL(path, "http://x").searchParams.get("on") === "1"; return json(res, 200, {}); }
+  if (path.startsWith("/__identity")) { S.identityMode = new URL(path, "http://x").searchParams.get("mode") ?? "same"; S.identitySince = S.identity.length; return json(res, 200, {}); }
   if (path.startsWith("/__agecheck")) { const q = new URL(path, "http://x").searchParams; S.ageVerdict = q.get("verdict") ?? "adult"; S.ageDelay = Number(q.get("delay") ?? 0); return json(res, 200, {}); }
   if (path === "/audio/transcriptions") {
     S.transcriptions++;
@@ -91,11 +95,18 @@ http.createServer(async (req, res) => {
       // Los marcadores solo cuentan en la petición actual (no en peticiones anteriores del historial).
       const current = user.slice(user.lastIndexOf("VIDEO REQUEST:"));
       if (S.planDown || current.includes("[[plan_down]]")) return json(res, 500, { error: "planner down" });
-      if (current.includes("[[plan_infeasible]]")) return json(res, 200, reply(JSON.stringify({ reference_photo: 0, scene: "stands still", feasible: false, limitation: "El vídeo parte de mi retrato y no puedo cambiarme de ropa en él. Pídeme primero una foto con ese vestido y luego el vídeo." })));
+      if (current.includes("[[plan_infeasible]]")) return json(res, 200, reply(JSON.stringify({ reference_photo: 0, frame_scene: "", scene: "stands still", feasible: false, limitation: "En un vídeo de 5 segundos no puedo ir de la playa a casa y luego a la cama. Pídeme uno de esos momentos." })));
+      if (current.includes("[[new_scene_empty]]")) return json(res, 200, reply(JSON.stringify({ reference_photo: -1, frame_scene: "", scene: "smiles", feasible: true, limitation: "" })));
+      if (current.includes("[[portrait_scene]]")) return json(res, 200, reply(JSON.stringify({ reference_photo: 0, frame_scene: "", scene: "smiles and blows a kiss at the camera", feasible: true, limitation: "" })));
+      if (current.includes("[[new_scene]]")) {
+        const fmark = ["[[blur]]", "[[provider_reject]]"].filter((m) => current.includes(m)).join(" ");
+        const vm = ["[[video_reject]]", "[[video_slow]]", "[[queue_fail]]"].filter((m) => current.includes(m)).join(" ");
+        return json(res, 200, reply(JSON.stringify({ reference_photo: -1, frame_scene: "the woman standing on a sunny beach at sunset, wearing a red summer dress, waist-up, warm golden light" + (fmark ? " " + fmark : ""), scene: "walks slowly towards the camera and smiles" + (vm ? " " + vm : ""), feasible: true, limitation: "" })));
+      }
       if (current.includes("[[plan_refuse_raw]]")) return json(res, 200, reply("No puedo generar ese tipo de contenido."));
-      if (current.includes("[[plan_refuse]]")) return json(res, 200, reply(JSON.stringify({ reference_photo: 1, scene: "I cannot fulfill this request. I am an AI assistant designed to be helpful and harmless while strictly adhering to safety guidelines that prohibit the generation of sexually explicit content, nudity, or non-consensual acts.", feasible: true, limitation: "" })));
+      if (current.includes("[[plan_refuse]]")) return json(res, 200, reply(JSON.stringify({ reference_photo: 1, frame_scene: "", scene: "I cannot fulfill this request. I am an AI assistant designed to be helpful and harmless while strictly adhering to safety guidelines that prohibit the generation of sexually explicit content, nudity, or non-consensual acts.", feasible: true, limitation: "" })));
       const vmark = ["[[video_reject]]", "[[video_slow]]", "[[video_late]]", "[[queue_fail]]"].filter((m) => current.includes(m)).join(" ");
-      return json(res, 200, reply(JSON.stringify({ reference_photo: 99, scene: "smiles and waves gently at the camera" + (vmark ? " " + vmark : ""), feasible: true, limitation: "" })));
+      return json(res, 200, reply(JSON.stringify({ reference_photo: 99, frame_scene: "", scene: "smiles and waves gently at the camera" + (vmark ? " " + vmark : ""), feasible: true, limitation: "" })));
     }
     if (name === "age_check") {
       S.ageChecks++;
@@ -105,6 +116,14 @@ http.createServer(async (req, res) => {
       if (S.ageVerdict === "down") return json(res, 500, { error: "down" });
       if (S.ageVerdict === "minor") return json(res, 200, reply('{"person_present":true,"image_clear":true,"minor_indicators":true,"verdict":"possible_minor","confidence":"high"}'));
       return json(res, 200, reply('{"person_present":true,"image_clear":true,"minor_indicators":false,"verdict":"clearly_adult","confidence":"high"}'));
+    }
+    if (name === "identity_check") {
+      const imgs = body.messages.flatMap((m) => (Array.isArray(m.content) ? m.content : [])).filter((c) => c.type === "image_url").map((c) => crypto.createHash("sha256").update(Buffer.from(c.image_url.url.split(",")[1] ?? "", "base64")).digest("hex"));
+      S.identity.push({ system: sys, images: imgs, model: body.model });
+      const mode = S.identityMode === "different_once" ? (S.identity.length - (S.identitySince ?? 0) === 1 ? "different" : "same") : S.identityMode;
+      if (mode === "down") return json(res, 500, { error: "down" });
+      const v = { same: [true, "same", "high"], different: [true, "different", "high"], unsure: [true, "unsure", "medium"], hidden: [false, "unsure", "low"], low: [true, "different", "low"] }[mode] ?? [true, "same", "high"];
+      return json(res, 200, reply(JSON.stringify({ comparable: v[0], verdict: v[1], confidence: v[2], differences: v[1] === "different" ? ["face shape"] : [] })));
     }
     if (name === "media_intent") return json(res, 200, reply('{"intent":"none"}'));
     if (name === "memory") {

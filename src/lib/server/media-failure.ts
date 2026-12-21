@@ -31,6 +31,7 @@ export const STAGE_LABEL: Record<MediaStage, string> = {
   generation: "generación",
   provider_filter: "filtro de contenido",
   age_check: "control de edad de la imagen",
+  identity_check: "control de identidad de la imagen",
   storage: "almacenamiento",
 };
 

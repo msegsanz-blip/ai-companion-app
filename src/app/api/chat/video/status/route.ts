@@ -4,7 +4,7 @@ import { VeniceError } from "@/lib/venice/config";
 import { badRequest, readJob, readJson, type VideoJob } from "@/lib/server/http";
 import { extendHold, release, settleVideo, undeliveredVideoMessage } from "@/lib/server/billing";
 import { sourceOf, usageFinish } from "@/lib/server/quotas";
-import { videoCost } from "@/lib/server/costs";
+import { imageCost, videoCost } from "@/lib/server/costs";
 import {
   conversationForMessage,
   discardMedia,
@@ -167,9 +167,17 @@ export async function POST(request: Request) {
     await completeVideo(job);
     // Registro de consumo (0025): entregado una sola vez (usage_finish es idempotente). Origen y créditos de la reserva.
     const held = job.holdId ? (await session.db.from("generation_holds").select("source,credits").eq("id", job.holdId).eq("user_id", session.userId).maybeSingle()).data : null;
-    await usageFinish(session, `video-${job.messageId}`, { outcome: "ok", source: sourceOf(held?.source as string | undefined), credits: (held?.credits as number | undefined) ?? 0, costUsd: videoCost(job.model), holdId: job.holdId ?? null });
+    await usageFinish(session, `video-${job.messageId}`, { outcome: "ok", source: sourceOf(held?.source as string | undefined), credits: (held?.credits as number | undefined) ?? 0, costUsd: videoWithFrameCost(job), holdId: job.holdId ?? null });
     return NextResponse.json({ status: "completed", message });
   } catch (e) {
     return transientResponse(e, job);
   }
+}
+
+/** Coste estimado del vídeo entregado más, en una escena nueva, las imágenes de su imagen de partida (sin tarifa: null). */
+function videoWithFrameCost(job: { model: string; frameModel?: string; frameImages?: number }): number | null {
+  const video = videoCost(job.model);
+  if (!job.frameImages || !job.frameModel) return video;
+  const frame = imageCost(job.frameModel, job.frameImages);
+  return video === null || frame === null ? null : Math.round((video + frame) * 1e6) / 1e6;
 }

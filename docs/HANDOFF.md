@@ -2,6 +2,28 @@
 
 **Última sesión:** 2026-12-15 (ver 5n) · Anterior: 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
 
+## Sesión 5x (2026-12-21): vídeo de escena nueva con imagen de partida generada (solo Preview, solo simulado)
+- Diseño aprobado por el titular: 5 créditos por vídeo (sin cambios), control de identidad con un reintento, sin escena
+  concreta se reutiliza la última imagen o el retrato, las imágenes intermedias no se guardan.
+- Planificador (`composeVideoPlan`, una sola llamada a `qwen3-6-35b-a3b`): `reference_photo` = foto mencionada; sin
+  escena concreta, la más reciente (o 0, el retrato); una imagen que ya muestra lo pedido; o **-1** = imagen nueva, con
+  `frame_scene` (lugar, ropa, pose y encuadre de la petición actual). Otra ropa, lugar o encuadre ya no es «no viable»;
+  solo lo es lo que no cabe en un plano de 5 s (varias escenas). `-1` sin `frame_scene` = plan inválido (503, sin cobro).
+- `/api/chat/video`: plan → moderación (petición + imagen nueva + movimiento) → reserva de 5 créditos → retrato
+  verificado (0021) → imagen nueva con la cadena de las fotos (`generateFromReference`, `photoPrompt` con
+  `SCENE_CLOTHING`, refuerzo facial opcional, filtro del proveedor, control de edad) → **control de identidad**
+  (`checkSameIdentity`, visión, retrato + imagen) → cola de vídeo. Otra persona → un reintento (si quedan ≥45 s del
+  límite); si vuelve a fallar, 422 `identity_check` y reserva liberada. Control caído → 503 (fail-closed).
+- Identidad (`src/lib/safety/identity.ts`): solo rasgos estables; ignora iluminación, peinado, ropa/desnudez,
+  maquillaje, pose, encuadre y fondo. Solo «different» con confianza media/alta es otra persona; cara no comparable o
+  «unsure» no lo es.
+- La imagen intermedia no se guarda (sin migración: 0021 solo admite `portrait` y `chat_photo`) ni se publica: solo
+  existe el mensaje del vídeo. Coste estimado en `usage_events`: vídeo + imágenes (`frameImages` en el trabajo firmado),
+  también en los fallos.
+- `maxDuration` del vídeo: 60 → 120 s, como foto y retrato, que ya se despliegan así en Preview (Vercel rechaza el
+  despliegue si el plan no lo admite). El plan de Vercel no es verificable desde aquí (token no válido). Si un corte
+  ocurriera, la reserva de vídeo caduca a los 75 min (0016) y se libera.
+
 ## Sesión 5w (2026-12-21): vídeo — ropa de la imagen de partida (opción A, solo Preview, solo simulado)
 - `safe_mode` real de la Preview: no verificable desde aquí. Vercel Authentication protege la Preview y el token de
   Vercel no es válido. El titular puede comprobarlo en `/api/status` (`safeMode`) o en las variables de Vercel.

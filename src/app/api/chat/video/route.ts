@@ -1,22 +1,33 @@
 import { NextResponse } from "next/server";
-import { chatCompletion, queueVideo } from "@/lib/venice/client";
-import { mediaDebugEnabled, VeniceError } from "@/lib/venice/config";
-import { assertImageShowsAdult, moderateContent } from "@/lib/safety/ai-moderation";
+import { chatCompletion, generateFromReference, queueVideo, refineFaceIdentity, type GeneratedImage } from "@/lib/venice/client";
+import { faceRefineMode, mediaDebugEnabled, promptLimit, VeniceError, veniceModels, venicePhotoSafeMode } from "@/lib/venice/config";
+import { assertImageShowsAdult, checkSameIdentity, moderateContent } from "@/lib/safety/ai-moderation";
 import { COMPOSER_REFUSED_REASON, ComposerRefusalError } from "@/lib/safety/refusal";
 import { MAX_MESSAGE_LENGTH } from "@/lib/safety/moderation";
-import { captionMessages, videoPrompt } from "@/lib/persona";
+import { captionMessages, faceRefinePrompt, isWideShot, photoPrompt, videoPrompt } from "@/lib/persona";
 import { composeVideoPlan, explicitPhotoOrdinal, type ReferencePhoto, type VideoPlan } from "@/lib/media-intent";
 import { logModeration, moderationContext, resolveChatContext, type ChatContext, type LocalPayload } from "@/lib/server/context";
-import { badRequest, decodeImageDataUrl, photoContext, readJson, signJob, verifyImageSignature, type DecodedImage } from "@/lib/server/http";
+import { badRequest, decodeImageDataUrl, photoContext, readJson, signJob, toDataUrl, verifyImageSignature, type DecodedImage } from "@/lib/server/http";
 import { logMedia, mediaFailure, MediaStageError } from "@/lib/server/media-failure";
 import { usageBegin, usageFinish, usageLimitResponse } from "@/lib/server/quotas";
 import { getMessage, insertMessages } from "@/lib/server/store";
 import { ensureValidated, loadVerifiedImage, PROVENANCE_MESSAGES, ProvenanceError, provenanceForVideo, type ProvenanceRow } from "@/lib/server/provenance";
 import { refersToUserPhoto } from "@/lib/video-source";
 import { deliveredMessageId, paymentMessage, release, reserve, reusedKeyMessage, type Reservation, availableCredits, creditsConfirmed } from "@/lib/server/billing";
+import { imageCost } from "@/lib/server/costs";
 import type { ChatMessage, MediaStage } from "@/lib/types";
 
-export const maxDuration = 60;
+/**
+ * 120 s (como /api/chat/photo y /api/companion/portrait, ya desplegadas así en Preview): un vídeo de escena nueva genera
+ * antes su imagen de partida (≈30–40 s, hasta ≈60 s con el reintento de identidad). El resto del vídeo se espera en
+ * /api/chat/video/status, en consultas cortas.
+ */
+export const maxDuration = 120;
+/**
+ * El reintento de identidad solo empieza si queda margen para otra imagen, sus comprobaciones y la cola (≈45 s) dentro
+ * de maxDuration; si no, se para con la reserva liberada en lugar de arriesgarse a un corte de la función.
+ */
+const RETRY_DEADLINE_MS = (maxDuration - 45) * 1000;
 
 /** Cuántas fotos recientes de la pareja se consideran como primer fotograma. */
 const MAX_REFERENCE_PHOTOS = 6;
@@ -24,15 +35,21 @@ const MAX_REFERENCE_PHOTOS = 6;
 type LocalPhoto = { id?: string; dataUrl?: string; token?: string };
 /** Foto candidata: en Supabase, con su registro de procedencia (o sin él: entonces no puede animarse). */
 type Candidate = ReferencePhoto & { id: string; row?: ProvenanceRow; local?: DecodedImage };
-type Frame = { image: DecodedImage; provenance: "verified" | "checked" | "signed"; hashMs?: number };
+type Frame = { image: DecodedImage; provenance: "verified" | "checked" | "signed" | "generated"; hashMs?: number };
+/** Imagen de partida generada para una escena nueva: no se guarda ni se publica en el chat. */
+type GeneratedFrame = Frame & { attempts: number; images: number; identity: "match" | "not_comparable"; refined: "skipped" | "applied" | "failed"; generationMs: number };
 
 /**
- * Vídeo de la pareja (imagen a vídeo). El primer fotograma es una foto que la pareja ya envió en el
- * chat: la que el usuario menciona («la primera», «la de la cafetería») o, si no menciona ninguna,
- * la más reciente. Así el vídeo continúa esa escena (identidad, ropa, lugar, encuadre). Solo si no
- * hay ninguna foto válida se usa el retrato. Si la acción pedida no es posible desde ese fotograma
- * (otro lugar, otra ropa…), no se genera nada y se explica la limitación: nunca se sustituye la acción.
- * Venice lo procesa en cola; el navegador consulta el estado en /api/chat/video/status.
+ * Vídeo de la pareja (imagen a vídeo). La imagen de partida es:
+ *  - la foto que el usuario menciona («la primera», «la de la cafetería»);
+ *  - sin escena concreta («mándame un vídeo»), la foto más reciente o, si no hay, el retrato;
+ *  - una foto o el retrato que ya muestre la ropa, el lugar y el encuadre pedidos;
+ *  - si ninguna encaja (escena nueva), una imagen NUEVA generada a partir del retrato (identidad) con la ropa, el lugar
+ *    y la pose de la petición actual. Pasa el filtro del proveedor, el control de edad y un control de identidad frente
+ *    al retrato (un reintento si no es la misma persona). No se guarda ni se publica en el chat.
+ * Si un plano de 5 s no puede mostrar lo pedido (varias escenas…), no se genera nada y se explica: nunca se sustituye
+ * la acción. Los créditos se reservan antes de cualquier imagen; cualquier fallo libera la reserva y solo se cobra al
+ * entregar el vídeo (/api/chat/video/status, donde el navegador consulta la cola de Venice).
  */
 export async function POST(request: Request) {
   const body = await readJson<LocalPayload & { request?: string; fromChat?: boolean; photos?: LocalPhoto[]; idempotencyKey?: string; confirmCredits?: boolean; expectedCredits?: number }>(request);
@@ -50,6 +67,8 @@ export async function POST(request: Request) {
   // /api/chat/video/status al entregarlo o al fallar.
   const videoMsgId = crypto.randomUUID();
   let usageKey: string | null = null;
+  // Imágenes generadas para la imagen de partida (coste estimado del registro de consumo, también si el vídeo falla).
+  let frameImages = 0;
   try {
     ctx = await resolveChatContext(body);
     // Nunca se anima una foto subida por el usuario: si la pide, se explica (sin coste) en lugar de usar otra imagen.
@@ -75,23 +94,33 @@ export async function POST(request: Request) {
         throw new MediaStageError("composition", "No se pudo preparar el vídeo. No se han descontado créditos. Inténtalo de nuevo.", 503, undefined, undefined, "plan_failed");
       }
       planSource = "fallback";
-      plan = { scene: detail, reference: candidates.at(-1)?.n ?? 0, feasible: true, limitation: "" };
+      plan = { scene: detail, reference: candidates.at(-1)?.n ?? 0, frameScene: "", feasible: true, limitation: "" };
     }
     // Una referencia explícita por posición («la primera foto») manda sobre la elección del modelo.
     const ordinal = explicitPhotoOrdinal(detail, candidates.length);
-    const chosen = ordinal !== null ? candidates[ordinal - 1] : (candidates.find((c) => c.n === plan.reference) ?? candidates.at(-1));
-    const refReason = !chosen ? "no_photos" : ordinal !== null ? "explicit_ordinal" : chosen.n === plan.reference ? (chosen.n === candidates.length ? "latest" : "model_choice") : "latest_default";
-    scene = plan.scene;
+    const newFrame = ordinal === null && plan.reference === -1;
+    const chosen =
+      ordinal !== null ? candidates[ordinal - 1] : newFrame || plan.reference === 0 ? undefined : (candidates.find((c) => c.n === plan.reference) ?? candidates.at(-1));
+    const refReason = newFrame
+      ? "new_scene"
+      : ordinal !== null
+        ? "explicit_ordinal"
+        : !chosen
+          ? candidates.length ? "portrait_choice" : "no_photos"
+          : chosen.n === plan.reference ? (chosen.n === candidates.length ? "latest" : "model_choice") : "latest_default";
+    const refSource = newFrame ? "generated" : chosen ? "chat_photo" : "portrait";
+    // Escena completa (imagen de partida + movimiento): la que se modera y la que se guarda en el mensaje.
+    scene = newFrame ? `${plan.frameScene} Motion: ${plan.scene}` : plan.scene;
 
     if (!plan.feasible) {
-      logMedia({ ref, kind: "video", outcome: "not_feasible", refSource: chosen ? "chat_photo" : "portrait", refMessageId: chosen?.id, refReason });
+      logMedia({ ref, kind: "video", outcome: "not_feasible", refSource, refMessageId: chosen?.id, refReason });
       throw new MediaStageError(
         "composition",
-        plan.limitation || "Lo que pides no se puede hacer a partir de la foto de partida del vídeo. Pídeme primero una foto así y luego el vídeo.",
+        plan.limitation || "Lo que pides no cabe en un único vídeo de 5 segundos. Pídeme un solo momento de esa escena.",
       );
     }
 
-    // 2. Moderación de la petición y de la escena final.
+    // 2. Moderación de la petición y de la escena final (con la imagen de partida nueva, si la hay), antes de cobrar.
     stage = "moderation";
     const mod = await moderateContent({
       ref,
@@ -142,15 +171,18 @@ export async function POST(request: Request) {
       hold = r;
     }
 
-    // 3. Primer fotograma: la foto elegida o, si no hay ninguna foto, el retrato. Solo imágenes generadas y validadas
-    // por Kascai, con procedencia e integridad comprobadas (0021). Si la elegida no se puede verificar, se para aquí
-    // (reserva liberada en el catch): nunca se sustituye por otra imagen.
+    // 3. Primer fotograma: la foto elegida o el retrato, con procedencia e integridad comprobadas (0021); o, en una
+    // escena nueva, una imagen generada a partir del retrato verificado. Si algo falla, se para aquí (reserva liberada
+    // en el catch): nunca se sustituye por otra imagen.
     stage = "context";
     const frameStarted = performance.now();
-    const frame = await verifiedFrame(ctx, chosen, portrait, ref);
+    let frame: Frame | GeneratedFrame = await verifiedFrame(ctx, chosen, portrait, ref);
+    if (newFrame) {
+      frame = await generateStartFrame(ctx, frame.image, plan.frameScene, ref, started, (s) => (stage = s), (n) => (frameImages = n));
+    }
     const frameMs = performance.now() - frameStarted;
     const image = frame.image;
-    const prompt = videoPrompt(scene, ctx.character.age, { fromChatPhoto: Boolean(chosen) });
+    const prompt = videoPrompt(plan.scene, ctx.character.age, { fromChatPhoto: Boolean(chosen) || newFrame });
 
     stage = "generation";
     const [job, caption] = await Promise.all([
@@ -163,9 +195,10 @@ export async function POST(request: Request) {
       kind: "video",
       outcome: "queued",
       model: job.model,
-      refSource: chosen ? "chat_photo" : "portrait",
+      refSource,
       refMessageId: chosen?.id,
       refReason,
+      ...("attempts" in frame ? { frameAttempts: frame.attempts, frameImages: frame.images, identity: frame.identity, faceRefine: frame.refined, frameGenerationMs: frame.generationMs } : {}),
       candidates: candidates.length,
       planSource,
       imageBytes: image.bytes.length,
@@ -197,7 +230,7 @@ export async function POST(request: Request) {
       content: caption.replace(/^["“]|["”]$/g, ""),
       status: "pending",
       scene,
-      job: await signJob({ ...job, messageId: videoMsgId, issuedAt: now, ...(hold?.hold_id ? { holdId: hold.hold_id } : {}) }),
+      job: await signJob({ ...job, messageId: videoMsgId, issuedAt: now, ...(hold?.hold_id ? { holdId: hold.hold_id } : {}), ...(frameImages ? { frameModel: veniceModels.imageEdit, frameImages } : {}) }),
       createdAt: new Date(now + 1).toISOString(),
     };
 
@@ -209,7 +242,7 @@ export async function POST(request: Request) {
   } catch (error) {
     // Nada en marcha: se libera la reserva (créditos o vídeo incluido del plan). Sin reintentos automáticos.
     if (hold?.hold_id && ctx?.session) await release(ctx.session, hold.hold_id).catch(() => {});
-    if (usageKey && ctx?.session) await usageFinish(ctx.session, usageKey, { outcome: "failed", source: "none" });
+    if (usageKey && ctx?.session) await usageFinish(ctx.session, usageKey, { outcome: "failed", source: "none", ...(frameImages ? { costUsd: imageCost(veniceModels.imageEdit, frameImages) } : {}) });
     return mediaFailure({ error, stage, kind: "video", ref, started, fromChat, ctx, request: detail, scene });
   }
 }
@@ -300,4 +333,81 @@ async function verifiedFrame(ctx: ChatContext, chosen: Candidate | undefined, po
     const status = e.reason === "busy" ? 409 : e.reason === "unavailable" || e.reason === "storage" ? 503 : 422;
     throw new MediaStageError("context", PROVENANCE_MESSAGES[e.reason], status, undefined, undefined, `provenance_${e.reason}`);
   }
+}
+
+/**
+ * Imagen de partida de una escena nueva, con la misma cadena que una foto del chat: el retrato verificado como
+ * referencia de identidad, la escena pedida (ropa y lugar de la petición, nunca del retrato), filtro del proveedor,
+ * refuerzo facial opcional y control de edad. Después, control de identidad frente al retrato, tolerante a iluminación,
+ * peinado, ropa, pose y encuadre: si no es la misma persona, UN reintento (si queda tiempo); si vuelve a fallar, se
+ * para. Nada de esto se guarda ni se publica: la imagen solo existe para encolar el vídeo.
+ */
+async function generateStartFrame(
+  ctx: ChatContext,
+  portrait: DecodedImage,
+  frameScene: string,
+  ref: string,
+  started: number,
+  setStage: (s: MediaStage) => void,
+  setImages: (n: number) => void,
+): Promise<GeneratedFrame> {
+  const prompt = photoPrompt(frameScene, ctx.character.appearance, promptLimit(veniceModels.imageEdit), ctx.character.age);
+  const debug = mediaDebugEnabled();
+  let images = 0;
+  let generationMs = 0;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    setStage("generation");
+    const genStarted = Date.now();
+    let image: GeneratedImage = await generateFromReference({ referenceBase64: portrait.base64, prompt });
+    setImages(++images);
+    generationMs += Date.now() - genStarted;
+    if (debug) console.info(JSON.stringify({ event: "media_debug_video_frame", ref, attempt, model: veniceModels.imageEdit, safeMode: venicePhotoSafeMode, prompt, blurred: image.blurred }));
+    if (image.blurred) {
+      throw new MediaStageError(
+        "provider_filter",
+        venicePhotoSafeMode
+          ? "La imagen de partida del vídeo no ha superado los filtros de contenido, así que no se ha hecho el vídeo. No se han descontado créditos."
+          : "La imagen de partida del vídeo ha salido difuminada, así que no se ha hecho el vídeo. No se han descontado créditos.",
+        422,
+        undefined,
+        "provider",
+        "blurred",
+      );
+    }
+    let refined: GeneratedFrame["refined"] = "skipped";
+    if (faceRefineMode === "always" || (faceRefineMode === "wide" && isWideShot(frameScene))) {
+      try {
+        const better = await refineFaceIdentity({ baseBase64: image.base64, referenceBase64: portrait.base64, prompt: faceRefinePrompt(ctx.character.age) });
+        setImages(++images);
+        if (!better.blurred) {
+          image = better;
+          refined = "applied";
+        } else refined = "failed";
+      } catch (e) {
+        refined = "failed";
+        logMedia({ ref, kind: "video", outcome: "face_refine_failed", code: e instanceof VeniceError ? e.code : "internal" });
+      }
+    }
+    setStage("age_check");
+    await assertImageShowsAdult(image.base64, image.mime, { ref, source: "video_frame", blurred: image.blurred }).catch((e) => {
+      throw e instanceof VeniceError && e.code === "content_policy" ? new MediaStageError("age_check", e.message) : e;
+    });
+    setStage("identity_check");
+    const identity = await checkSameIdentity({ base64: portrait.base64, mime: portrait.mime }, image, { ref, attempt });
+    if (identity !== "mismatch") {
+      const bytes = new Uint8Array(Buffer.from(image.base64, "base64"));
+      return { image: { mime: image.mime, base64: image.base64, bytes, dataUrl: toDataUrl(image.mime, image.base64) }, provenance: "generated", attempts: attempt, images, identity, refined, generationMs };
+    }
+    const canRetry = attempt === 1 && Date.now() - started < RETRY_DEADLINE_MS;
+    logMedia({ ref, kind: "video", outcome: "identity_mismatch", attempt, retry: canRetry, ms: Date.now() - started });
+    if (!canRetry) break;
+  }
+  throw new MediaStageError(
+    "identity_check",
+    "No he conseguido una imagen de partida en la que se me reconozca bien, así que no he hecho el vídeo. No se han descontado créditos. Inténtalo de nuevo.",
+    422,
+    undefined,
+    undefined,
+    "identity_mismatch",
+  );
 }

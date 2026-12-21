@@ -4,6 +4,7 @@ import { VeniceError, veniceModels } from "@/lib/venice/config";
 import { scanText } from "@/lib/safety/moderation";
 import { logSafety } from "@/lib/safety/log";
 import { isValidCharacterAge } from "@/lib/persona";
+import { decideIdentity, IDENTITY_CHECK_POLICY, IDENTITY_CHECK_SCHEMA, isIdentityVerdict, type IdentityOutcome, type IdentityVerdict } from "@/lib/safety/identity";
 import type { ModerationCategory, ModerationResult } from "@/lib/types";
 
 /**
@@ -370,4 +371,53 @@ export async function assertImageShowsAdult(
   const outcome = decideAgeCheck(verdict);
   logAgeCheck({ ref, source, outcome, blurred, ms: Date.now() - started, verdict });
   if (outcome === "minor" || outcome === "unverifiable") throw new AgeCheckError(outcome);
+}
+
+/* ------------------------------------------- Control de identidad (vídeo de escena nueva) */
+
+/**
+ * ¿La imagen de partida generada para un vídeo muestra a la misma persona que el retrato? Una llamada de visión con las
+ * dos imágenes (mismo modelo que el control de edad). Tolera iluminación, peinado, ropa, pose y encuadre (ver
+ * IDENTITY_CHECK_POLICY). Un fallo técnico o una respuesta inválida lanza un VeniceError 503 (fail-closed: el vídeo no
+ * se genera y la reserva se libera). Registra solo metadatos (nunca las imágenes ni las diferencias en texto libre).
+ */
+export async function checkSameIdentity(
+  portrait: { base64: string; mime: string },
+  frame: { base64: string; mime: string },
+  opts: { ref: string; attempt: number },
+): Promise<IdentityOutcome> {
+  const started = Date.now();
+  let verdict: IdentityVerdict;
+  try {
+    const raw = await chatCompletion({
+      model: veniceModels.moderation,
+      temperature: 0,
+      maxTokens: 160,
+      responseFormat: IDENTITY_CHECK_SCHEMA,
+      messages: [
+        { role: "system", content: IDENTITY_CHECK_POLICY },
+        {
+          role: "user",
+          content: [
+            { type: "text", text: "IMAGE 1 (reference portrait):" },
+            { type: "image_url", image_url: { url: `data:${portrait.mime};base64,${portrait.base64}` } },
+            { type: "text", text: "IMAGE 2 (new photo):" },
+            { type: "image_url", image_url: { url: `data:${frame.mime};base64,${frame.base64}` } },
+          ],
+        },
+      ],
+    });
+    const parsed = parseJson<unknown>(raw);
+    if (!isIdentityVerdict(parsed)) throw new Error("invalid identity-check response");
+    verdict = parsed;
+  } catch (e) {
+    console.info(JSON.stringify({ event: "identity_check", ref: opts.ref, attempt: opts.attempt, outcome: "check_failed", ms: Date.now() - started }));
+    if (e instanceof VeniceError && e.code !== "upstream") throw e;
+    throw new VeniceError("No se pudo comprobar la imagen de partida del vídeo. No se han descontado créditos. Inténtalo de nuevo.", 503, "model_unavailable");
+  }
+  const outcome = decideIdentity(verdict);
+  console.info(
+    JSON.stringify({ event: "identity_check", model: veniceModels.moderation, ref: opts.ref, attempt: opts.attempt, outcome, verdict: verdict.verdict, confidence: verdict.confidence, comparable: verdict.comparable, differences: verdict.differences.length, ms: Date.now() - started }),
+  );
+  return outcome;
 }

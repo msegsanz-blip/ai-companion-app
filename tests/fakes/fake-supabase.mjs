@@ -190,6 +190,8 @@ async function extended(req, res, url, p, raw, body, u, admin) {
   if (p === "/__renew") { const b = bill(url.searchParams.get("user")); b.used = {}; timeOf(b).planUsed = 0; b.periodStart = new Date().toISOString(); return json(res, 200, timeStatus(url.searchParams.get("user"))); }
   if (p === "/__rate") { (S.rate ??= {})[`${url.searchParams.get("user")}:${url.searchParams.get("op")}`] = Number(url.searchParams.get("limit")); return json(res, 200, S.rate); }
   if (p === "/__costblock") { bill(url.searchParams.get("user")).costBlocked = url.searchParams.get("on") === "1"; return json(res, 200, {}); }
+  // Mensajes y archivos guardados (solo tipos y recuentos, para comprobar que nada intermedio se guarda).
+  if (p === "/__messages") return json(res, 200, { messages: T.messages.map((m) => ({ id: m.id, role: m.role, kind: m.kind, status: m.status })), media: T.media_items.length, provenance: T.media_provenance.length, objects: typeof OBJ !== "undefined" ? OBJ.size : null });
   if (p === "/__events") return json(res, 200, EVENTS.filter((e) => !url.searchParams.get("user") || e.user === url.searchParams.get("user")));
   if (p === "/__quota-rpc") return json(res, 200, S.quotaRpc ?? []);
   if (p === "/__trial") { const b = bill(url.searchParams.get("user")); if (url.searchParams.has("chat")) b.chatCount = Number(url.searchParams.get("chat")); if (url.searchParams.has("visible")) b.visible = Number(url.searchParams.get("visible")); return json(res, 200, { chat: b.chatCount, limit: TRIAL_CHAT() }); }
