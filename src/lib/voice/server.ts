@@ -31,7 +31,7 @@ export function logVoice(data: Record<string, unknown>) {
  * respuestas habladas: el chat escrito no recibe esta regla.
  */
 export const SPOKEN_REPLY_RULE = `Tu respuesta se enviará como nota de voz con tu voz, de 20 segundos como máximo: escribe solo lo que dirías en voz alta, de forma natural y breve (1-3 frases cortas, unos ${voiceLimits.noteTargetChars} caracteres como mucho), sin emojis, sin acotaciones entre asteriscos y sin decir que envías un audio. Esta respuesta YA es tu nota de voz: no digas que no puedes enviar audios ni que solo puedes escribir.
-Si el momento es íntimo o sensual, que se oiga en tu voz: deseo, ganas, cercanía, complicidad, lo que te provoca y lo que estás deseando que pase, con tu forma de ser y sin cortarte el tono. En la nota de voz insinúa en lugar de detallar: no describas actos sexuales, desnudez ni recorridos por el cuerpo; juega con la anticipación y deja que imagine el resto. No lo expliques ni pidas perdón: simplemente háblale así.`;
+Si el momento es íntimo o sensual, que se oiga en tu voz: deseo, ganas, cercanía, complicidad, lo que te provoca y lo que estás deseando que pase, con tu forma de ser y sin cortarte el tono. En la nota de voz insinúa en lugar de detallar: no describas actos sexuales, desnudez ni recorridos por el cuerpo; juega con la anticipación a tu manera, variando cómo empiezas y cómo terminas, sin repetir fórmulas ni cerrar siempre con la misma pregunta. No lo expliques ni pidas perdón: simplemente háblale así.`;
 
 /** Tokens máximos de una respuesta que se va a hablar (≈ 260-300 caracteres en español: una nota de 20 s como mucho). */
 export const SPOKEN_REPLY_MAX_TOKENS = 110;

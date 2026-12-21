@@ -35,7 +35,10 @@
 
 - **Regla de notas sensuales aplicada (autorizada)**: `SPOKEN_REPLY_RULE` orienta las notas íntimas a deseo e
   insinuación. Resultado real: 6/7 audios (86 %, antes 50 %) por 0,0686 $. La muestra es corta (7 de 12, por el tope)
-  y queda un eco leve («¿te imaginas…?»). Pendiente de decisión: afinar la redacción y ampliar la muestra.
+  y había un eco leve («¿te imaginas…?»). Después, por indicación del titular, solo se cambió «deja que imagine el
+  resto» por «a tu manera, variando cómo empiezas y cómo terminas, sin repetir fórmulas ni cerrar siempre con la misma
+  pregunta». Validado solo con pruebas simuladas; la prueba real no está autorizada por ahora. El lenguaje romántico e
+  imaginativo (abrazos, besos, cercanía, encuentros imaginarios) se mantiene.
 - **Validación real posterior (0,138 $)**: el filtro de Gemini es estable por texto, no aleatorio, y el formato de
   entrada no influye (ver TEST_RESULTS). Propuesta pendiente de autorización: orientar `SPOKEN_REPLY_RULE` a notas
   sensuales insinuantes, sin describir actos ni anatomía, y dejar lo explícito para el texto. Sin implementar.
