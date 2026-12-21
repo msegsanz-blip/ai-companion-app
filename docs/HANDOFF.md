@@ -17,9 +17,15 @@
     escena no dice nada, ropa acorde con ella. La identidad física sigue saliendo del retrato y de la descripción
     íntegra.
   - Sin cambios en la moderación, el control de edad, los modelos ni las variables de Vercel.
+- **Validación real (0,2489 $, ver TEST_RESULTS)**:
+  - Retratos con escote, «sin ropa» y «desnuda» respetados, con los atributos originales; sin ropa indicada, sale
+    vestida acorde.
+  - Fallo encontrado: la foto en la cocina heredó la desnudez, porque el compositor copió «sin ropa» de la descripción.
+    Corregido con `PROFILE_CLOTHING_RULE` y verificado: sale vestida y con la misma identidad.
 - **Pendientes**:
-  - Validación real con coste, sin autorizar aún. Hay que comprobar si `seedream-v5-5` acepta desnudez con
+  - ~~Validación real con coste, sin autorizar aún.~~ Hecha en local con Venice real. Hay que comprobar si `seedream-v5-5` acepta desnudez con
     `safe_mode: false` o la rechaza por su propia política.
+  - Con retrato desnudo, la miniatura del retrato (cabecera del chat, lista de parejas) también es desnuda.
   - Que en Preview `VENICE_PHOTO_SAFE_MODE=false`: no verificado, porque el token de Vercel no es válido. El titular
     puede verlo en `/api/status`.
   - El vídeo sin fotos previas parte del retrato tal cual (continuidad del fotograma): si el retrato es desnudo, el

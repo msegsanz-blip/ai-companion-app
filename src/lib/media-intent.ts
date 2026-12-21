@@ -1,7 +1,7 @@
 import "server-only";
 import { chatCompletion } from "@/lib/venice/client";
 import { veniceModels } from "@/lib/venice/config";
-import { visualReferenceAge } from "@/lib/persona";
+import { PROFILE_CLOTHING_RULE, visualReferenceAge } from "@/lib/persona";
 import { sanitizeScene } from "@/lib/safety/scene";
 import { ComposerRefusalError, looksLikeModelRefusal } from "@/lib/safety/refusal";
 import type { ChatMessage } from "@/lib/types";
@@ -142,6 +142,7 @@ export async function composeMediaScene(opts: {
         content: `You write the scene description for a ${opts.kind === "image" ? "photo" : "5-second video"} of a fictional adult character, ${opts.character.name}, generated from a reference portrait.
 Character's original physical description (keep consistent): ${opts.character.appearance}${visualLine(opts.character.age)}
 Rules:
+${PROFILE_CLOTHING_RULE}
 - FAITHFULNESS: include every element the user explicitly asks for (clothing, place, pose, framing, angle, activity) exactly as asked. Never replace, soften or omit any of them, and never swap them for something else.
 - FOLLOW-UPS: if the request refers to a previous photo ("another dress", "full body", "from the side", "one more", "the same but…"), copy the most recent sent scene and change ONLY what the user asks. Keep the SAME place, background, props, framing and lighting unless the user explicitly asks to change them. Example: previous "sitting at an outdoor café table with a latte, beige linen shirt" + "ahora con otro vestido" → "sitting at the same outdoor café table with a latte, now wearing a different dress (e.g. a green midi dress)". "One more"/"otra" means a new photo in the same scene with a slightly different pose or expression.
 - If the user accepts an alternative offered in an APP NOTICE ("vale", "sí"), use that alternative.

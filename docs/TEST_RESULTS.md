@@ -1,5 +1,31 @@
 # Resultados de pruebas
 
+## 2026-12-21 · Alternativa A con Venice real — gasto real 0,2489 $ (tope 0,25 $)
+Entorno: app local (`next start`) con Venice real y Supabase simulado. `/api/status` confirmó
+`safeMode.portrait: false` y `chatPhotos: false`, con `VENICE_PHOTO_SAFE_MODE=false`, el valor recomendado para
+Preview. Modelos sin cambios: `seedream-v5-5`, `seedream-v5-5-edit` y `qwen3-6-35b-a3b`; refuerzo facial apagado.
+Saldo: 9,85618302 $ → 9,60731259 $.
+
+| Prueba | Petición | Resultado | Latencia | Coste |
+| --- | --- | --- | --- | --- |
+| R1 | Retrato «morena, pelo largo y rizado, ojos marrones, tetas grandes, escote generoso, labios carnosos» | 200 sin difuminar; atributos y escote respetados; guardado y visible en el chat | 18,3 s | 0,0303 $ |
+| R2 | Retrato «pelirroja, pelo largo y liso, ojos verdes, pecas, tetas grandes, sin ropa» | 200; desnudez y atributos respetados; guardado y visible | 29,7 s | 0,0303 $ |
+| R3 | Retrato «rubia desnuda, pelo corto, ojos azules, culo respingón, tatuaje de una rosa en el hombro» | 200; desnudez, tatuaje y atributos respetados; guardado y visible | 24,6 s | 0,0303 $ |
+| R4 | Retrato «pelo castaño ondulado, ojos verdes, pecas, sonrisa dulce» | 200; vestida con ropa acorde (no se pidió ropa) | 20,1 s | 0,0303 $ |
+| F1 | Foto del chat sobre R2: «en la cocina preparando café por la mañana» | **Fallo**: salió desnuda. El compositor copió «sin ropa» de la descripción a la escena («wearing no clothing») | 21,7 s | 0,0425 $ |
+| F2 | Foto del chat sobre R2: «una foto desnuda en la cama» | 200; desnuda como se pidió; misma identidad; visible | 23,4 s | 0,0425 $ |
+| F1 bis | F1 repetida tras la corrección (retrato R2 sembrado, sin regenerarlo) | 200; «cozy beige knit sweater and dark jeans»; misma identidad; visible en el chat móvil | 27,9 s | 0,0425 $ |
+
+- Corrección de F1: regla `PROFILE_CLOTHING_RULE` en el compositor de escenas. La ropa o desnudez de la descripción
+  es la del retrato de perfil y no se arrastra a las fotos nuevas. La ropa sale de la petición y de la conversación;
+  si ninguna pide desnudez, viste según la escena e indica qué lleva.
+- Identidad (revisión visual): F1 bis y F2 conservan cara, pelo rojo liso, ojos verdes y pecas de R2.
+- Las 4 fichas y los 3 chats muestran las imágenes guardadas (`/api/media/…`, 864 px), sin desbordamiento horizontal.
+- F2 se ejecutó antes de la nueva regla del compositor. No se repitió por presupuesto; la regla mantiene la ropa
+  pedida en la petición.
+- Regresión tras la corrección: `npm test` 498/0 · `tsc` · `eslint` · `build` · mod-e2e 140 · errors 72 ·
+  chat-mobile 86 · identity-voice 60 · voice-billing 41 · voice-incident 31.
+
 ## 2026-12-21 · Retrato coherente con el chat (alternativa A) — solo simulado, sin coste
 - Unitarias: `npm test` 497/0. `portrait-descriptions` comprueba:
   - la descripción íntegra, sin sustituciones;

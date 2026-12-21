@@ -10,7 +10,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { scanText } from "../../src/lib/safety/moderation.ts";
-import { photoPrompt, portraitPrompt, PORTRAIT_CLOTHING, SCENE_CLOTHING } from "../../src/lib/persona.ts";
+import { photoPrompt, portraitPrompt, PROFILE_CLOTHING_RULE, PORTRAIT_CLOTHING, SCENE_CLOTHING } from "../../src/lib/persona.ts";
 import { photoSafeModeFor, portraitSafeModeFor } from "../../src/lib/venice/safe-mode.ts";
 import { publicText, statusMessage } from "../../src/lib/kascai/errors.ts";
 
@@ -71,6 +71,12 @@ test("fotos del chat: identidad física de la descripción íntegra; la ropa dep
   assert.ok(p.indexOf(SCENE_CLOTHING) < p.indexOf("New photo:"));
   // Con límite de longitud (modelos de 1.500 caracteres) la regla de ropa no se recorta.
   assert.ok(photoPrompt("x ".repeat(900), "y ".repeat(900), 1500, 30).includes(SCENE_CLOTHING));
+});
+
+test("compositor: la ropa o desnudez de la descripción es la del retrato y no se arrastra a las fotos nuevas", () => {
+  assert.match(PROFILE_CLOTHING_RULE, /only describes their profile portrait/);
+  assert.match(PROFILE_CLOTHING_RULE, /Decide the clothing ONLY from the user's request and the conversation/);
+  assert.match(PROFILE_CLOTHING_RULE, /dress them in clothes that suit the scene and say explicitly what they are wearing/);
 });
 
 test("safe_mode: fuera de Producción el retrato sigue al de las fotos del chat; en Producción no cambia", () => {

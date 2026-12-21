@@ -156,6 +156,15 @@ const WIDE_FACE =
   "Even in this full-body shot, the face must be clearly visible, well lit and in sharp focus, with exactly the reference face.";
 
 /**
+ * La ropa o la desnudez que el usuario puso en la descripción de la pareja es la de su retrato de perfil, no un rasgo
+ * físico: no se arrastra a todas las fotos (prueba real 2026-12-21: con «sin ropa» en la descripción, el compositor
+ * escribió «wearing no clothing» para «una foto en la cocina»). La ropa de cada foto sale de la petición y de la
+ * conversación; si ninguna pide desnudez, se viste según la escena y se dice qué lleva.
+ */
+export const PROFILE_CLOTHING_RULE =
+  "- CLOTHING: any clothing, outfit or nudity mentioned in the character description only describes their profile portrait; it is NOT part of their body and does NOT carry over to new photos. Decide the clothing ONLY from the user's request and the conversation. If neither asks for nudity or a specific outfit, dress them in clothes that suit the scene and say explicitly what they are wearing.";
+
+/**
  * La ropa de cada foto del chat depende de la escena pedida, no del retrato ni de la descripción: una preferencia de
  * desnudez (o de ropa) del retrato no se arrastra a todas las fotos posteriores. La identidad física sí se conserva.
  */

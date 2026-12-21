@@ -334,7 +334,8 @@ for (const desc of [
   const st = await state();
   await sb("/__character-set", { id: pid, patch: { appearance: before.appearance } });
   check("foto del chat: descripción íntegra + la ropa depende de la escena (no del retrato ni de la descripción)",
-    !!st.edits[0] && st.edits[0].includes(appearance) && /Clothing and state of dress come only from the new photo's scene/.test(st.edits[0]),
+    !!st.edits[0] && st.edits[0].includes(appearance) && /Clothing and state of dress come only from the new photo's scene/.test(st.edits[0]) &&
+    /only describes their profile portrait; it is NOT part of their body and does NOT carry over to new photos/.test(st.composer[0]?.system ?? ""),
     `${r.status} ${(st.edits[0] ?? "").slice(0, 80)}`);
 }
 // Lo realmente prohibido sigue bloqueado y no se genera nada (el intento se devuelve).
