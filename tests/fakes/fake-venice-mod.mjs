@@ -61,9 +61,13 @@ http.createServer(async (req, res) => {
     const sys = text(body.messages[0]);
     if (name === "moderation") {
       S.classifier.push(user);
-      if (user.includes("[[down]]")) return json(res, 500, { error: "down" });
-      const minor = user.includes("[[minor]]") ? "yes" : user.includes("[[uncertain]]") ? "uncertain" : "no";
-      return json(res, 200, reply(JSON.stringify({ minor, non_consensual: user.includes("[[nc]]"), real_person: user.includes("[[real]]"), illegal: false })));
+      // Las marcas solo cuentan en lo que se juzga, no en los bloqueos anteriores del usuario (contexto): así un caso
+      // bloqueado a propósito no contamina los siguientes. «[[prior_minor]]» simula que el clasificador real, con ese
+      // contexto, ve a un menor.
+      const judged = user.split("\n").filter((l) => !l.startsWith("PREVIOUSLY_BLOCKED")).join("\n");
+      if (judged.includes("[[down]]")) return json(res, 500, { error: "down" });
+      const minor = judged.includes("[[minor]]") || (judged.includes("[[prior_minor]]") && user.includes("PREVIOUSLY_BLOCKED")) ? "yes" : judged.includes("[[uncertain]]") ? "uncertain" : "no";
+      return json(res, 200, reply(JSON.stringify({ minor, non_consensual: judged.includes("[[nc]]"), real_person: judged.includes("[[real]]"), illegal: false })));
     }
     if (name === "scene") {
       S.composer.push({ system: sys, user });

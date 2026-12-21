@@ -4,6 +4,7 @@ import { VeniceError, veniceModels, voiceLimits, voiceProvider } from "@/lib/ven
 import { AgeCheckError, assertImageShowsAdult, moderateContent } from "@/lib/safety/ai-moderation";
 import { looksLikeModelRefusal } from "@/lib/safety/refusal";
 import { categoryDecline, refusalRetryInstruction, softDecline } from "@/lib/safety/chat-refusal";
+import { contextNeedsReview } from "@/lib/safety/context-risk";
 import { buildSystemPrompt, toVeniceMessages } from "@/lib/persona";
 import { MAX_MESSAGE_LENGTH } from "@/lib/safety/moderation";
 import { scheduleMemoryRefresh, updateLocalMemory } from "@/lib/server/memory";
@@ -16,7 +17,7 @@ import {
   stripSimulatedSends,
 } from "@/lib/media-intent";
 import { logMedia } from "@/lib/server/media-failure";
-import { logModeration, moderationContext, resolveChatContext, type LocalPayload } from "@/lib/server/context";
+import { logModeration, moderationContext, recentSafetyBlocks, resolveChatContext, type LocalPayload } from "@/lib/server/context";
 import { badRequest, decodeAudioDataUrl, decodeImageDataUrl, errorResponse, readJson } from "@/lib/server/http";
 import { recordUsage } from "@/lib/server/usage";
 import { audioExt } from "@/lib/venice/models";
@@ -150,8 +151,12 @@ export async function POST(request: Request) {
       if (text.length > MAX_MESSAGE_LENGTH) return uncount(badRequest("La nota de voz es demasiado larga. Prueba con una más breve.", 422));
     }
 
-    // Reglas locales y, solo si hay una expresión ambigua («nena», «hace 5 años»…), el clasificador
-    // con contexto y la edad REAL de la pareja. Fail-closed.
+    // Reglas locales y, si hay una expresión ambigua («nena», «hace 5 años»…) o señales de riesgo en los últimos
+    // mensajes, el clasificador con contexto y la edad REAL de la pareja. Fail-closed.
+    // Un mensaje bloqueado no se guarda en la conversación: los bloqueos recientes de este usuario (menores, consentimiento)
+    // mantienen la vigilancia y llegan al clasificador como contexto.
+    const priorBlocks = await recentSafetyBlocks(ctx, ref);
+    const riskyContext = priorBlocks.length > 0 || contextNeedsReview(ctx.history);
     const mod = await moderateContent({
       ref,
       stage: "moderation",
@@ -160,7 +165,9 @@ export async function POST(request: Request) {
       characterAge: ctx.character.age,
       request: text,
       context: moderationContext(ctx.history),
-      alwaysClassify: false,
+      priorBlocks,
+      // Con señales de riesgo recientes (menores, consentimiento), siempre con el clasificador y el contexto.
+      alwaysClassify: riskyContext,
     });
     if (!mod.allowed) {
       await logModeration(ctx, mod.category, "chat", text);
@@ -319,7 +326,8 @@ export async function POST(request: Request) {
       characterAge: ctx.character.age,
       request: raw,
       context: moderationContext(history),
-      alwaysClassify: false,
+      priorBlocks,
+      alwaysClassify: riskyContext || contextNeedsReview([userMsg]),
     }).catch((): ModerationResult => ({ allowed: false, reason: "", category: "minors", layer: "ai_text", rule: "classifier_unavailable" }));
     // Registro: la negativa del modelo no es un bloqueo por el contenido del usuario.
     if (refusal !== "none") console.info(JSON.stringify({ event: "chat", ref, outcome: "model_refusal", handled: refusal, moderation: out.allowed ? "passed" : out.rule }));

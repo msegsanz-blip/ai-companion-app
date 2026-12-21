@@ -57,3 +57,5 @@ export function categoryDecline(category: ModerationCategory | undefined, seed: 
 }
 
 export const ALL_DECLINES = [...SOFT_DECLINES, ...Object.values(CATEGORY_DECLINES).flat()];
+/** Frases que solo se usan tras bloquear por menores o consentimiento (señal de riesgo en la conversación). */
+export const RISK_DECLINES = new Set([...CATEGORY_DECLINES.minors, ...CATEGORY_DECLINES.non_consent]);

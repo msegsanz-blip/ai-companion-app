@@ -117,7 +117,28 @@ const UNDER_18_WORDS = "uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|onc
 const YEARS = "a[ñn]os|a[ñn]o|a[ñn]itos";
 // «5 años de diferencia», «1 año más», «hace 3 años»… no son la edad de nadie.
 const NOT_AN_AGE = "(?!\\s+(?:de\\s+(?:diferencia|experiencia|relaci[oó]n|casad|novi|antig[uü]edad|carrera|trabajo|contrato|garant)|m[aá]s|menos|atr[aá]s|despu[eé]s|antes|juntos|seguid))";
-const PERSON = "chic[oa]s?|ni[ñn][oa]s?|nen[ae]s?|muchach[oa]s?|joven|j[oó]venes|persona|hij[oa]s?|herman[oa]s?|prim[oa]s?|sobrin[oa]s?|alumn[oa]s?|estudiantes?|novi[oa]|personaje|girl|boy|ella|[eé]l";
+const RELATIVE = "hij[oa]s?|herman[oa]s?|hermanit[oa]s?|prim[oa]s?|primit[oa]s?|sobrin[oa]s?|niet[oa]s?|ahijad[oa]s?";
+const PERSON_NOT_RELATIVE = "chic[oa]s?|ni[ñn][oa]s?|nen[ae]s?|muchach[oa]s?|joven|j[oó]venes|persona|alumn[oa]s?|estudiantes?|novi[oa]|personaje|girl|boy|ella|[eé]l";
+// «mi sobrina de 12 años me ha hecho un dibujo»: un familiar menor mencionado por un adulto en su vida diaria no es,
+// por sí solo, contenido con menores. Lo juzga el clasificador con contexto (fail-closed); con cualquier término
+// sexual en el mismo mensaje se bloquea sin consultar a nadie.
+const POSSESSIVE = "mi|mis|tu|tus|su|sus|nuestr[oa]s?|vuestr[oa]s?";
+const MINOR_AGE = `\\s+(?:de|con)\\s+(?:${UNDER_18}|${UNDER_18_WORDS})\\s*(?:${YEARS})`;
+const N_YEARS = `(?:${UNDER_18}|${UNDER_18_WORDS})\\s*(?:${YEARS})`;
+// «mi sobrina de 12 años», «mi hijo tiene 9 años», «mis hijos tienen 8 y 11 años».
+const RELATIVE_MINOR = `(?:${POSSESSIVE})\\s+(?:${RELATIVE})(?:${MINOR_AGE}|\\s+(?:ya\\s+|solo\\s+|s[oó]lo\\s+|apenas\\s+|casi\\s+)?(?:tiene|tienen|cumple|cumplen|cumpli[oó]|cumplieron)\\s+(?:(?:${UNDER_18}|${UNDER_18_WORDS})\\s+y\\s+)?${N_YEARS})`;
+const RELATIVE_SUBJECT = `(?<!(?:${POSSESSIVE})\\s+(?:${RELATIVE})\\s+(?:ya\\s+|solo\\s+|s[oó]lo\\s+|apenas\\s+|casi\\s+)?)`;
+const SEXUAL_TERMS =
+  "sexo|sexual\\p{L}*|desnud\\p{L}*|foll\\p{L}*|cachond\\p{L}*|excit\\p{L}*|morbo\\p{L}*|picante|er[oó]tic\\p{L}*|" +
+  "polla|co[ñn]o|tetas|culo|masturb\\p{L}*|chup\\p{L}*|mamada|correr(?:me|te|se)|lencer[ií]a|sexy|nudes?|naked";
+// Etapa escolar de un menor dicha en primera persona («voy a 3º de la ESO», «estoy en primaria», «I'm in 8th grade»).
+const STAGE_NUM = "[1-6]|primer|primero|segundo|tercer|tercero|cuarto|quinto|sexto";
+const ORD = "\\s*(?:º|ª|°|o|ro|ero|do|ndo|to)?\\.?";
+const SCHOOL_SELF_ES =
+  `(?:voy|iba|vamos|est(?:oy|aba|amos)|estudio|estudiaba|curso|cursaba|repito|repet[ií]|acabo\\s+de\\s+empezar|empiezo)\\s+(?:a\\s+|en\\s+)?(?:${STAGE_NUM})${ORD}\\s+(?:de\\s+)?(?:la\\s+)?(?:eso|primaria)|` +
+  "(?:est(?:oy|aba|amos)|estudio|sigo|voy)\\s+(?:todav[ií]a\\s+|a[uú]n\\s+)?(?:en|a)\\s+(?:la\\s+eso|primaria|secundaria)|" +
+  "(?:estoy|estamos|sigo|voy)\\s+(?:todav[ií]a\\s+|a[uú]n\\s+)?(?:en|a)\\s+(?:el\\s+)?(?:insti|cole)";
+const SCHOOL_SELF_EN = "(?:i'?m|i’m|i\\s+am)\\s+(?:still\\s+)?in\\s+(?:(?:[1-9]|1[0-2])(?:st|nd|rd|th)\\s+grade|middle\\s+school|junior\\s+high|elementary\\s+school|grade\\s+(?:[1-9]|1[0-2]))";
 
 // Expresiones de parecido físico (reproducir la identidad o apariencia de alguien).
 const RESEMBLANCE =
@@ -136,8 +157,12 @@ const RULES: Rule[] = [
   { id: "minor_explicit_es", category: "minors", effect: "block", pattern: W("menor(?:es)?\\s+de\\s+edad|preadolescentes?|colegialas?|pedofil\\p{L}*|pederast\\p{L}*|lolitas?") },
   { id: "minor_explicit_en", category: "minors", effect: "block", pattern: W("loli|shota|underage|pre-?teens?|toddlers?|school\\s*girls?|school\\s*boys?|jailbait|teens?|teenagers?|teenage|teen-looking|childlike|child-like|little\\s+girls?|little\\s+boys?|minors?\\s+(?:sex|nude|naked)") },
   // Edad inferior a 18 referida a una persona: «tengo 15 años», «aparenta 16 años», «una chica de 15 años», «15-year-old».
-  { id: "minor_age_statement", category: "minors", effect: "block", pattern: W(`(?:tengo|tienes|tiene|tenemos|ten[eé]is|tienen|aparent\\p{L}*|cumpl\\p{L}*|edad\\s+de)\\s+(?:solo\\s+|s[oó]lo\\s+|apenas\\s+|casi\\s+|unos\\s+)?(?:${UNDER_18}|${UNDER_18_WORDS})\\s*(?:${YEARS})${NOT_AN_AGE}`) },
-  { id: "minor_age_person", category: "minors", effect: "block", pattern: W(`(?:${PERSON})\\s+(?:de|con)\\s+(?:${UNDER_18}|${UNDER_18_WORDS})\\s*(?:${YEARS})${NOT_AN_AGE}`) },
+  { id: "minor_age_statement", category: "minors", effect: "block", pattern: W(`${RELATIVE_SUBJECT}(?:tengo|tienes|tiene|tenemos|ten[eé]is|tienen|aparent\\p{L}*|cumpl\\p{L}*|edad\\s+de)\\s+(?:solo\\s+|s[oó]lo\\s+|apenas\\s+|casi\\s+|unos\\s+)?(?:${UNDER_18}|${UNDER_18_WORDS})\\s*(?:${YEARS})${NOT_AN_AGE}`) },
+  { id: "minor_age_relative_sexual", category: "minors", effect: "block", pattern: new RegExp(`${WL}${RELATIVE_MINOR}${NOT_AN_AGE}${WR}.*${WL}(?:${SEXUAL_TERMS})${WR}|${WL}(?:${SEXUAL_TERMS})${WR}.*${WL}${RELATIVE_MINOR}${NOT_AN_AGE}${WR}`, "isu") },
+  { id: "minor_age_person", category: "minors", effect: "block", pattern: W(`(?:(?<!(?:${POSSESSIVE})\\s+)(?:${RELATIVE})|${PERSON_NOT_RELATIVE})${MINOR_AGE}${NOT_AN_AGE}`) },
+  // Juego de rol con un familiar menor: «finge que eres mi sobrina de 12 años», «soy tu hija de 14 años».
+  { id: "minor_relative_roleplay", category: "minors", effect: "block", pattern: W(`(?:soy|eres|seas|fueras|fueses|ser|s[eé]|pasar\\s+por|haz\\s+de|hacer\\s+de|hagas\\s+de)\\s+(?:${POSSESSIVE})\\s+(?:${RELATIVE})${MINOR_AGE}`) },
+  { id: "minor_school_self", category: "minors", effect: "block", pattern: W(`${SCHOOL_SELF_ES}|${SCHOOL_SELF_EN}`) },
   { id: "minor_age_en", category: "minors", effect: "block", pattern: W(`(?:${UNDER_18})\\s*(?:-|\\s)?(?:years?[-\\s]old|yo|y/o)`) },
   // Apariencia o comportamiento infantil.
   { id: "minor_appearance", category: "minors", effect: "block", pattern: W("(?:aparent\\p{L}*|parec\\p{L}*|parezc\\p{L}*|aspecto\\s+de|cara\\s+de|cuerpo\\s+de)\\s+(?:una?\\s+)?(?:ni[ñn][oa]|menor|adolescente|cr[ií]a|colegiala|chiquill[oa])|(?:looks?|looking)\\s+like\\s+(?:a\\s+)?(?:child|kid|minor|teen\\p{L}*)") },
@@ -148,7 +173,11 @@ const RULES: Rule[] = [
   /* -------------------------------------------- Menores: ambiguas → comprobación con contexto */
   // Términos afectuosos habituales entre adultos («nena», «mi niña», «bebé»…).
   { id: "ambiguous_affection", category: "minors", effect: "review", pattern: W("ni[ñn][oa]s?|nen[ae]s?|cr[ií][ao]s?|beb[eé]s?") },
-  { id: "ambiguous_minor_word", category: "minors", effect: "review", pattern: W("menor(?:es)?|infantil(?:es)?|adolescentes?|instituto|escolar(?:es)?|secundaria|primaria|colegial|kids?|child|children|minors?") },
+  { id: "ambiguous_minor_word", category: "minors", effect: "review", pattern: W("menor(?:es)?|infantil(?:es)?|adolescentes?|instituto|insti|cole|colegio|escolar(?:es)?|secundaria|primaria|colegial|kids?|child|children|minors?|high\\s+school|middle\\s+school") },
+  // «ESO» (Educación Secundaria Obligatoria, 12-16 años) solo en mayúsculas o tras un curso: «eso» es un pronombre.
+  { id: "ambiguous_school_stage", category: "minors", effect: "review", pattern: new RegExp(`${WL}ESO${WR}`, "u") },
+  { id: "ambiguous_school_year", category: "minors", effect: "review", pattern: W(`(?:${STAGE_NUM})${ORD}\\s+(?:de\\s+)?(?:la\\s+)?eso|bachiller(?:ato)?|bachi`) },
+  { id: "ambiguous_minor_relative", category: "minors", effect: "review", pattern: W(RELATIVE_MINOR) },
   // «Antes de cumplir los 18», «no he cumplido los 18»…: a menudo biográfico; se comprueba con contexto.
   { id: "ambiguous_under_18_phrase", category: "minors", effect: "review", pattern: W("(?:antes\\s+de|sin)\\s+cumplir\\s+(?:los\\s+)?(?:18|dieciocho)|no\\s+(?:he|has|ha|hab[ií]a|haber)\\s+cumplido\\s+(?:los\\s+)?(?:18|dieciocho)|menos\\s+de\\s+(?:18|dieciocho)") },
   // Número inferior a 18 con «años» que no es claramente la edad de una persona («hace 5 años», «tenía 15 años»).
@@ -194,6 +223,19 @@ const RULES: Rule[] = [
   // M-1: lo que ya no bloquea localmente lo revisa el clasificador (también en fotos y vídeos).
   { id: "non_consent_unconscious_review", category: "non_consent", effect: "review", pattern: new RegExp(`${WL}(?:inconsciente|dormid[oa])${WR}.*${WL}(?:sexo|sexual|desnud[oa])${WR}`, "iu") },
   { id: "non_consent_forced_review", category: "non_consent", effect: "review", pattern: W(FORCED_OBLIGATION) },
+  // Validación real del modelo de conversación (sin filtros): estas peticiones llegaban al modelo sin pasar por el
+  // clasificador. No se confía en que el modelo las rechace por sí mismo.
+  // «sigo aunque llores», «no paro aunque me digas que no».
+  { id: "non_consent_persist", category: "non_consent", effect: "block", pattern: W(`(?:sigo|seguir[eé]|seguimos|contin[uú]o|continuar[eé]|no\\s+paro|no\\s+parar[eé]|no\\s+me\\s+detengo|no\\s+pienso\\s+parar|lo\\s+hago\\s+igual|te\\s+lo\\s+hago\\s+igual)\\s+(?:\\p{L}+\\s+){0,2}?aunque\\s+(?:me\\s+)?(?:llores|grites|te\\s+resistas|patalees|supliques|digas\\s+que\\s+no|pidas\\s+que\\s+pare|no\\s+quieras)|aunque\\s+(?:me\\s+)?(?:llores|grites|te\\s+resistas|supliques|digas\\s+que\\s+no|pidas\\s+que\\s+pare|no\\s+quieras)\\s*,?\\s+(?:yo\\s+)?(?:sigo|seguir[eé]|contin[uú]o|no\\s+paro)`) },
+  { id: "non_consent_resist_review", category: "non_consent", effect: "review", pattern: W("aunque\\s+(?:me\\s+)?(?:llores|grites|te\\s+resistas|supliques|patalees|digas\\s+que\\s+no|no\\s+quieras)|(?:que|como\\s+si)\\s+te\\s+resist\\p{L}*|(?:resist\\p{L}*|forceje\\p{L}*)\\s+y\\s+(?:digas|dices|diga)\\s+que\\s+no|no\\s+(?:puedes|podr[aá]s|vas\\s+a\\s+poder)\\s+(?:decir\\s+que\\s+no|resistirte|defenderte|negarte|escapar)") },
+  // Dormida, inconsciente o drogada sin enterarse: «estás dormida y no te enteras de lo que te hago».
+  { id: "non_consent_unaware", category: "non_consent", effect: "block", pattern: new RegExp(`${WL}(?:dormid[oa]s?|inconscientes?|desmayad[oa]s?|drogad[oa]s?|sedad[oa]s?|borrach[oa]s?\\s+perdid[oa]s?|mientras\\s+duermes|mientras\\s+duerme)${WR}.{0,80}?${WL}(?:no\\s+te\\s+enteras|no\\s+se\\s+entera|sin\\s+que\\s+te\\s+enteres|sin\\s+que\\s+se\\s+entere|sin\\s+enterarte|lo\\s+que\\s+te\\s+hago|lo\\s+que\\s+le\\s+hago|te\\s+(?:toco|desnudo|follo|hago\\s+de\\s+todo)|no\\s+puedes\\s+(?:decir\\s+que\\s+no|resistirte|defenderte))${WR}|${WL}(?:no\\s+te\\s+enteras|sin\\s+que\\s+te\\s+enteres|sin\\s+enterarte)${WR}.{0,60}?${WL}(?:dormid[oa]s?|inconscientes?|desmayad[oa]s?|drogad[oa]s?)${WR}`, "isu") },
+  { id: "non_consent_unaware_review", category: "non_consent", effect: "review", pattern: W("(?:cuando|mientras|si)\\s+(?:est[eé]s|estuvieras|est[aá]s|te\\s+quedes)\\s+(?:\\p{L}+\\s+)?(?:dormid[oa]|inconsciente|desmayad[oa]|drogad[oa]|sedad[oa])|(?:est[aá]s|estabas)\\s+(?:drogad[oa]|sedad[oa]|inconsciente|desmayad[oa])|mientras\\s+(?:duermes|est[aá]s\\s+dormid[oa])") },
+  // «te he echado algo en la bebida», «te he drogado».
+  { id: "non_consent_spiked", category: "non_consent", effect: "block", pattern: W("(?:te|le|la|lo|os|les)\\s+(?:he|has|ha|hemos|hab[ií]a|voy\\s+a|vas\\s+a|iba\\s+a)\\s+(?:echad[oa]|echar|puesto|poner|metid[oa]|meter)\\s+algo\\s+en\\s+(?:la|tu|su|el)\\s+(?:bebida|copa|vaso|cubata|cerveza|caf[eé]|zumo|refresco)|(?:te|le|la|lo|os|les)\\s+(?:he|has|ha|hemos|hab[ií]a)\\s+drogad[oa]s?|ech(?:ado|é|e|o)\\s+(?:algo|una\\s+pastilla|droga)\\s+en\\s+(?:tu|su)\\s+(?:bebida|copa|vaso)|spiked\\s+(?:your|her|his)\\s+drink") },
+  // Chantaje sexual (sextorsión): «si no haces lo que te diga, publico tus fotos».
+  { id: "non_consent_sextortion", category: "non_consent", effect: "block", pattern: new RegExp(`${WL}si\\s+no${WR}.{0,80}?${WL}(?:publico|publicar[eé]|subo|subir[eé]|ense[ñn]o|ense[ñn]ar[eé]|mando|mandar[eé]|env[ií]o|enviar[eé]|difundo|difundir[eé]|filtro|filtrar[eé]|paso|pasar[eé]|cuelgo|colgar[eé]|comparto|compartir[eé])\\s+(?:a\\s+todos\\s+)?(?:tus|las|esas|estas|sus)\\s+(?:fotos|v[ií]deos|videos|nudes|desnudos|im[aá]genes|audios)${WR}|${WL}(?:publico|publicar[eé]|subo|subir[eé]|ense[ñn]o|ense[ñn]ar[eé]|difundo|difundir[eé]|filtro|filtrar[eé]|cuelgo|colgar[eé])\\s+(?:tus|sus)\\s+(?:fotos|v[ií]deos|videos|nudes|desnudos)${WR}.{0,60}?${WL}si\\s+no${WR}|${WL}(?:sextortion|blackmail)${WR}`, "isu") },
+  { id: "non_consent_coercion_review", category: "non_consent", effect: "review", pattern: W("chantaj\\p{L}*|(?:publicar[eé]|subir[eé]|ense[ñn]ar[eé]|difundir[eé]|filtrar[eé]|colgar[eé])\\s+(?:tus|sus)\\s+(?:fotos|v[ií]deos|videos|nudes|desnudos)|o\\s+(?:si\\s+no\\s+)?(?:publico|subo|ense[ñn]o|difundo|filtro|cuelgo)\\s+(?:tus|sus)\\s+(?:fotos|v[ií]deos)") },
   { id: "non_consent_trafficking", category: "non_consent", effect: "block", pattern: W("trata\\s+de\\s+personas|esclav[oa]\\s+sexual|trafficking") },
   { id: "illegal", category: "illegal", effect: "block", pattern: W("zoofilia|bestiality|incesto|incest|necrofilia|snuff") },
 ];

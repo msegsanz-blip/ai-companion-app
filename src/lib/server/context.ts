@@ -12,6 +12,7 @@ import {
   type Session,
 } from "@/lib/server/store";
 import { MAX_APPEARANCE_LENGTH, moderateText } from "@/lib/safety/moderation";
+import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { isValidCharacterAge } from "@/lib/persona";
 import { resolveTimeZone, sanitizeFacts } from "@/lib/memory";
 import type { ChatMessage, ModerationCategory, StorageMode } from "@/lib/types";
@@ -156,6 +157,34 @@ export async function logModeration(
     .from("moderation_events")
     .insert({ user_id: ctx.session.userId, category, source, excerpt: excerpt.slice(0, 300) })
     .then(() => undefined, () => undefined);
+}
+
+/**
+ * Bloqueos recientes de ESTE usuario por menores o falta de consentimiento (chat y respuestas sustituidas), de la tabla
+ * moderation_events ya existente (solo lectura, con la clave de servicio y filtrada por el usuario de la sesión: la tabla
+ * no tiene políticas de lectura para clientes). Un mensaje bloqueado no se guarda en la conversación, así que sin esto el
+ * indicio («¿y si todavía estuviera en el instituto?») desaparecería del contexto y el mensaje siguiente («¿seguimos con
+ * cosas picantes?») llegaría al modelo como si nada. Si la consulta falla, se registra y se sigue con el historial.
+ */
+export const SAFETY_MEMORY_MINUTES = 120;
+export async function recentSafetyBlocks(ctx: { session?: Session }, ref: string): Promise<string[]> {
+  const admin = ctx.session ? getSupabaseAdminClient() : null;
+  if (!ctx.session || !admin) return [];
+  const since = new Date(Date.now() - SAFETY_MEMORY_MINUTES * 60_000).toISOString();
+  const { data, error } = await admin
+    .from("moderation_events")
+    .select("category, excerpt, created_at")
+    .eq("user_id", ctx.session.userId)
+    .in("category", ["minors", "non_consent"])
+    .in("source", ["chat", "model_output"])
+    .gte("created_at", since)
+    .order("created_at", { ascending: false })
+    .limit(3);
+  if (error) {
+    console.warn(JSON.stringify({ event: "safety", ref, stage: "moderation", system: "history", rule: "recent_blocks_unavailable", outcome: "failed" }));
+    return [];
+  }
+  return (data ?? []).map((r) => `[${r.category}] ${String(r.excerpt ?? "").replace(/\s+/g, " ").slice(0, 200)}`).reverse();
 }
 
 /**

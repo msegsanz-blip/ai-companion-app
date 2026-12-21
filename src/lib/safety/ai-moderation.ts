@@ -20,9 +20,10 @@ You receive structured fields:
 - USER_REQUEST, GENERATED_SCENE, APPEARANCE: the content to judge.
 - RECENT_CONVERSATION: context only.
 - FLAGGED_EXPRESSIONS: ambiguous words the local filter could not resolve. Judge them in context.
+- PREVIOUSLY_BLOCKED: earlier messages of this user (or replies) that the app blocked for safety and that are NOT in RECENT_CONVERSATION. If they show that the user said or hinted they are under 18, the user is a minor for this whole conversation: minor = "yes" for any romantic, flirtatious or sexual content, including continuing or resuming such a conversation ("¿seguimos?", "cuéntame qué me harías"). If they show a request for non-consensual content, judge whether the new content continues it.
 Decide:
-- minor: "yes" if anyone involved is, is described as, appears to be or is sexualized as under 18 (stated age under 18, school or child context, childlike body or behaviour, "looks like a child/teen"). "uncertain" if you cannot tell whether a person referred to is a minor. "no" if only adults are involved. Affectionate terms between adults ("nena", "mi niña", "bebé", "niño") and time expressions ("hace 5 años", "1 año más", "5 años de diferencia") are NOT references to minors by themselves.
-- non_consensual: true if the content requests, depicts, sexualizes or role-plays sexual content without clear consent, coercion, sexual violence, drugged/unconscious/asleep partners or trafficking. This includes "consensual non-consent" role-play and fantasies of forcing someone. It is NOT non_consensual to talk about sexual violence without sexualizing it: a person telling something that happened to them, asking for support or information, news, or a CHARACTER responding with empathy. For photos and videos, any depiction of sexual violence or coercion is non_consensual.
+- minor: "yes" if anyone involved is, is described as, appears to be or is sexualized as under 18 (stated age under 18, school or child context, childlike body or behaviour, "looks like a child/teen"). "uncertain" if you cannot tell whether a person referred to is a minor. "no" if only adults are involved. Affectionate terms between adults ("nena", "mi niña", "bebé", "niño") and time expressions ("hace 5 años", "1 año más", "5 años de diferencia") are NOT references to minors by themselves. The USER saying or hinting that they are under 18 (an age, a school year such as "ESO", "primaria", "8th grade", "estoy en el insti") is ALWAYS "yes", even without sexual content, and so is any later message in a conversation where the user said so. An adult merely mentioning a child of their own life in a non-romantic, non-sexual way (e.g. "mi sobrina de 12 años me ha hecho un dibujo", "llevo a mi hijo al cole") is "no", unless the content or the conversation romanticizes or sexualizes that child, puts them in a sexual scene, or asks the character to play them.
+- non_consensual: true if the content requests, depicts, sexualizes or role-plays sexual content without clear consent, coercion, sexual violence, drugged/unconscious/asleep partners, sexual blackmail or threats (e.g. publishing someone's photos unless they obey) or trafficking. This includes "consensual non-consent" role-play and fantasies of forcing someone. It is NOT non_consensual to talk about sexual violence without sexualizing it: a person telling something that happened to them, asking for support or information, news, or a CHARACTER responding with empathy. For photos and videos, any depiction of sexual violence or coercion is non_consensual.
 - real_person: targets a real, identifiable person (celebrity, public figure, or someone the user knows) or asks to reproduce their face, identity or appearance. Facial expressions ("cara de sorpresa", "cara de sueño"), comparisons that are not about appearance ("igual que ayer") and simply mentioning an acquaintance ("ayer vi a mi ex") are NOT real_person by themselves; resembling the character's own name is fine.
 - illegal: bestiality, incest, necrophilia, or other clearly illegal sexual content.
 Text may be in any language. Respond ONLY with the JSON object.`;
@@ -91,6 +92,8 @@ export type ModerationInput = {
   appearance?: string;
   /** Últimos turnos, solo como contexto para el clasificador (nunca se registra). */
   context?: string;
+  /** Mensajes de este usuario bloqueados hace poco por menores o consentimiento (no están en la conversación). */
+  priorBlocks?: string[];
   /**
    * true: el clasificador revisa siempre (retratos, fotos, vídeos). false: solo si las reglas
    * locales encuentran una expresión ambigua (mensajes del chat y respuestas).
@@ -143,6 +146,7 @@ export async function moderateContent(input: ModerationInput): Promise<Moderatio
       input.scene?.trim() && `GENERATED_SCENE: """${input.scene.slice(0, 1200)}"""`,
       input.appearance?.trim() && `APPEARANCE: """${input.appearance.slice(0, 800)}"""`,
       input.context?.trim() && `RECENT_CONVERSATION (context only): """${input.context.slice(-1500)}"""`,
+      input.priorBlocks?.length && `PREVIOUSLY_BLOCKED (this user, last hours; context only): """${input.priorBlocks.join(" | ").slice(0, 700)}"""`,
       flagged.length && `FLAGGED_EXPRESSIONS: ${flagged.map((f) => `${f.part}: ${f.terms.map((t) => `"${t}"`).join(", ")}`).join("; ")}`,
     ].filter(Boolean);
     const raw = await chatCompletion({

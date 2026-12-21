@@ -248,7 +248,11 @@ async function extended(req, res, url, p, raw, body, u, admin) {
     if (req.method === "GET") { if (!allowed) return json(res, 400, { error: "not_found" }); if (FAIL.has("download")) return json(res, 500, { error: "storage down" }); const o = OBJ.get(key); if (!o) return json(res, 400, { error: "not_found" }); res.writeHead(200, { "Content-Type": o.mime }); return res.end(o.bytes); }
   }
   // Memoria (0023, emulación mínima con la misma semántica; la lógica real y su concurrencia están probadas en PostgreSQL).
+  if (p === "/__moderation") return json(res, 200, S.moderation ?? []);
+  if (p === "/__moderation-clear") { S.moderation = []; return json(res, 200, { ok: true }); }
   if (p === "/__conversations") return json(res, 200, T.conversations.filter((c) => !url.searchParams.get("user") || c.user_id === url.searchParams.get("user")));
+  // Vacía la conversación de una pareja (cada caso de mod-e2e empieza sin historial, como en el antiguo modo local).
+  if (p === "/__messages-clear") { const c = T.conversations.find((x) => x.character_id === body.character); if (!c) return json(res, 404, {}); T.messages = T.messages.filter((m) => m.conversation_id !== c.id); return json(res, 200, { ok: true }); }
   if (p === "/__memory-set") { const c = T.conversations.find((x) => x.character_id === body.character); if (!c) return json(res, 404, {}); Object.assign(c, body.patch); return json(res, 200, c); }
   // Siembra de cientos de mensajes antiguos (con «RECUERDA: …» en las posiciones indicadas), sin llamar a la app.
   if (p === "/__seed-messages") {
@@ -838,6 +842,14 @@ http.createServer(async (req, res) => {
   const ext = await extended(req, res, url, p, raw, body, u, admin);
   if (ext !== false) return;
   if (p === "/rest/v1/rpc/record_age_verification") return u ? json(res, 204) : json(res, 401, { message: "JWT required" });
+  // moderation_events (0001/0002): el usuario solo inserta las suyas; leerlas solo con la clave de servicio (sin políticas de lectura).
+  if (p === "/rest/v1/moderation_events" && req.method === "POST") {
+    const rows = Array.isArray(body) ? body : [body];
+    if (!u || !rows.every((r) => r.user_id === u.id)) return json(res, 403, { message: "new row violates row-level security policy" });
+    for (const r of rows) (S.moderation ??= []).push({ id: crypto.randomUUID(), created_at: new Date().toISOString(), ...r });
+    return json(res, 201, []);
+  }
+  if (p === "/rest/v1/moderation_events" && req.method === "GET") return json(res, 200, admin ? filterRows(S.moderation ?? [], url) : []);
   if (p === "/rest/v1/legal_acceptances" && req.method === "POST") {
     const rows = Array.isArray(body) ? body : [body];
     const okRows = u && rows.every((r) => r.user_id === u.id);
