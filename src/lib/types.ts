@@ -47,9 +47,10 @@ export type ChatMessage = {
   scene?: string;
   /**
    * Avisos de la app cuando una foto, un vídeo o una nota de voz no se pudo generar: fase en la que falló, referencia y,
-   * en la voz, el código del fallo (p. ej. `content_policy`, `timeout`) para diagnosticarlo sin los registros en directo.
+   * en la voz, el código del fallo (p. ej. `content_policy`, `timeout`) y, si el proveedor rechaza el texto, su motivo en
+   * vocabulario cerrado (`reason`, p. ej. `content_blocked+unspecified_policy`), para diagnosticarlo sin los registros en directo.
    */
-  notice?: { stage: MediaStage; ref: string; layer?: SafetySystem; code?: string };
+  notice?: { stage: MediaStage; ref: string; layer?: SafetySystem; code?: string; reason?: string };
   createdAt: string;
 };
 

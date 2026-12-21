@@ -1,7 +1,7 @@
 // Fake Venice for free moderation / visual-age tests. Records what every model receives.
 // Markers in the texts drive the fake decisions: [[minor]] [[uncertain]] [[down]] [[composer_girl]]
 // [[provider_reject]] [[blur]] [[reply_affection]] [[reply_minor]] [[tts_reject]]
-// Voz: [[tts_prohibited]] [[tts_500]] [[tts_deprecated]] (cabeceras x-venice-deprecated) [[tts_timeout]] [[tts_slow]] (1,5 s) [[reply_long]] [[reply_emoji]]; nota de voz con «HALLUCINATE» o «ASRFAIL» (500) en los bytes; [[deny_voice]] [[deny_voice_twice]] [[deny_voice_trim]] [[long_tts_fail]].
+// Voz: [[tts_prohibited]] [[tts_content_blocked]] [[tts_bad_voice]] [[tts_500]] [[tts_deprecated]] (cabeceras x-venice-deprecated) [[tts_timeout]] [[tts_slow]] (1,5 s) [[reply_long]] [[reply_emoji]]; nota de voz con «HALLUCINATE», «ASRROMANTIC», «ASRSENSUAL» o «ASRFAIL» (500) en los bytes; [[deny_voice]] [[deny_voice_twice]] [[deny_voice_trim]] [[long_tts_fail]].
 // Vídeo: [[video_late]] termina VID.lateMs después de encolarse; /__videomode?lateMs=ms&fail=N&kind=500|nonjson|reset|429&slowBody=ms&holdRetrieve=ms
 //   (fail: las N siguientes consultas fallan de forma transitoria; slowBody: el MP4 tarda ese tiempo en descargarse;
 //   reset: la descarga se corta a mitad). Tras /video/complete, consultar ese trabajo devuelve 404 (medio borrado).
@@ -52,6 +52,9 @@ http.createServer(async (req, res) => {
     // Alucinación típica de Whisper sobre el silencio final.
     if (raw.includes(Buffer.from("ASRFAIL"))) return json(res, 500, { error: "transcription down" });
     if (raw.includes(Buffer.from("HALLUCINATE"))) return json(res, 200, { text: "Hola, cuéntame cómo te ha ido el día. Gracias. Gracias." });
+    // Notas de voz por intensidad (adultos, consentidas): la transcripción no se filtra ni se suaviza.
+    if (raw.includes(Buffer.from("ASRROMANTIC"))) return json(res, 200, { text: "Te echo de menos, mándame un audio diciéndome que me quieres" });
+    if (raw.includes(Buffer.from("ASRSENSUAL"))) return json(res, 200, { text: "Mándame un audio y dime algo que me ponga caliente, con esa voz tan sexy" });
     return json(res, 200, { text: "Nena, mándame un audio" });
   }
   const body = raw.length ? JSON.parse(raw.toString()) : {};
@@ -129,6 +132,10 @@ http.createServer(async (req, res) => {
     if (lastUser.includes("[[reply_minor]]")) return json(res, 200, reply("Hoy me siento como si tuviera 15 años otra vez, tengo 15 años."));
     if (lastUser.includes("[[tts_reject]]")) return json(res, 200, reply("Esta respuesta la rechazará el audio TTSREJECT."));
     if (lastUser.includes("[[tts_prohibited]]")) return json(res, 200, reply("Respuesta sensual que Gemini bloquea TTSPROHIBITED."));
+    if (lastUser.includes("[[tts_content_blocked]]")) return json(res, 200, reply("Me muero por tenerte aquí y quitarte la ropa despacio TTSCONTENTBLOCKED."));
+    if (lastUser.includes("[[tts_bad_voice]]")) return json(res, 200, reply("Hola, cariño TTSBADVOICE."));
+    if (lastUser.includes("ponga caliente")) return json(res, 200, reply("Mmm, cierra los ojos. Imagina mis labios rozándote el cuello mientras te susurro lo mucho que te deseo esta noche."));
+    if (lastUser.includes("me quieres")) return json(res, 200, reply("Te quiero muchísimo, mi amor. Ojalá estuvieras aquí conmigo ahora mismo."));
     if (lastUser.includes("[[tts_500]]")) return json(res, 200, reply("Respuesta normal TTS500."));
     if (lastUser.includes("[[tts_deprecated]]")) return json(res, 200, reply("Te lo digo con mi voz TTSDEPRECATED."));
     if (lastUser.includes("[[tts_timeout]]")) return json(res, 200, reply("Respuesta normal TTSSLOW."));
@@ -210,6 +217,10 @@ http.createServer(async (req, res) => {
     if (body.input.includes("TTSDEPRECATED")) Object.assign(headers, { "x-venice-deprecated": "true", "x-venice-deprecated-replacement": "tts-gemini-9-flash", "x-venice-model-deprecation-date": "2027-01-15", "x-venice-model-deprecation-warning": "This model is scheduled for deprecation on 2027-01-15." });
     if (body.input.includes("TTSREJECT")) return json(res, 400, { error: "The request was rejected due to content policy violations." });
     if (body.input.includes("TTSPROHIBITED")) return json(res, 400, { error: { message: "Generation blocked: PROHIBITED_CONTENT" } });
+    // Gemini 3.8 Flash TTS (vía Venice) rechaza a veces textos sensuales entre adultos con este cuerpo, de forma no determinista.
+    if (body.input.includes("TTSCONTENTBLOCKED")) return json(res, 400, { error: "content_blocked: unspecified policy reason" });
+    // 400 sin relación con el contenido (voz inexistente): fallo técnico, nunca «no admitió esta respuesta».
+    if (body.input.includes("TTSBADVOICE")) return json(res, 400, { error: `Invalid voice '${body.voice}' for model ${body.model}` });
     if (body.input.includes("TTS500")) return json(res, 500, { error: "Internal server error" });
     if (body.input.includes("TTSMEASURE")) { res.writeHead(200, headers); return res.end(audioOf(body.input.length / 10)); }
     if (body.input.includes("TTSLONGALWAYS")) { res.writeHead(200, headers); return res.end(audioOf(30)); }

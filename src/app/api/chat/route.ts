@@ -410,6 +410,7 @@ export async function POST(request: Request) {
     if (spoken?.ok) reply.content = spoken.text;
     const voiceFailed = spoken !== null && !spoken.ok;
     const failCode = spoken && !spoken.ok ? spoken.code : null;
+    const failReason = spoken && !spoken.ok ? spoken.reason : undefined;
     const answers: ChatMessage[] = voiceFailed
       ? [
           // Otro id: el de la respuesta queda anotado en la reserva de voz y significa «nota entregada».
@@ -420,7 +421,7 @@ export async function POST(request: Request) {
             kind: "text",
             status: "failed",
             content: voiceFailureNotice(ctx.character.name, isVoiceRejection(failCode) ? "rejected" : "technical"),
-            notice: { stage: failCode === "storage" ? "storage" : "generation", ref, layer: "tts", ...(failCode ? { code: failCode } : {}) },
+            notice: { stage: failCode === "storage" ? "storage" : "generation", ref, layer: "tts", ...(failCode ? { code: failCode } : {}), ...(failReason ? { reason: failReason } : {}) },
             createdAt: new Date(Date.parse(reply.createdAt) + 1).toISOString(),
           },
         ]

@@ -2,6 +2,37 @@
 
 **Última sesión:** 2026-12-15 (ver 5n) · Anterior: 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
 
+## Sesión 5s (2026-12-21): notas de voz sensuales rechazadas a veces (código 79109f5c, Leyre)
+- **Causa (verificada)**: el aviso «El servicio de voz no admitió esta respuesta» sale solo con el código `content_policy`,
+  que se asigna cuando `/audio/speech` responde 400/422 con un cuerpo de rechazo de contenido. El aviso 79109f5c está
+  guardado con `code: content_policy, layer: tts` (consulta solo del campo `notice`, sin leer textos). El rechazo es del
+  **proveedor de voz**: `tts-gemini-3-8-flash` es Google (privacidad «Anonymized» en Venice), sujeto a los filtros de
+  Google, no configurables desde Venice ni desde Kascai. La política de uso de IA generativa de Google prohíbe el
+  contenido sexual explícito con fines de gratificación sexual. Sus filtros no son deterministas: hay informes públicos
+  de 400 `content_blocked` («unspecified policy reason») inconsistentes con Gemini 3.8 TTS. Eso explica que una
+  respuesta pase y otra de intensidad parecida no. Kascai no intervino: la entrada y la respuesta pasaron su moderación,
+  GLM respondió y el texto llegó al TTS.
+- **Cobro**: verificado en la base de datos. La reserva de audio está `released/failed` y `usage_events` tiene
+  `refunded`, 0 créditos y 0 $ estimados. Las notas correctas posteriores (10:18, 10:20 y 10:23) sí se cobraron del plan.
+- **Otros avisos de voz del día** (solo metadatos): `aa9b05aa` (08:03) también es `content_policy`. `ef2acd8a` (07:10)
+  es `not_found`, un fallo técnico distinto que no se ha investigado.
+- **Cambios** (sin tocar al proveedor):
+  - el aviso guarda el motivo del proveedor en vocabulario cerrado (`notice.reason`, p. ej.
+    `content_blocked+unspecified_policy`), para diagnosticar sin los registros de Vercel;
+  - la clasificación de rechazo pasa a `isTtsPolicyRejection` (pura, con pruebas): el mismo patrón que antes, más
+    `blocklist`;
+  - nueva regla de **revisión**, no de bloqueo, `non_consent_incapacitated_review`. Cubre drogar o incapacitar con
+    sexo en presente o futuro («la drogo para follármela», «follármela dormida»), que antes pasaba como `allow` sin
+    clasificador.
+- **Pruebas**:
+  - `tests/unit/voice-sensual.test.ts`: entrada y salida normal, romántica y sensual; menores y consentimiento;
+    transcripción íntegra; texto hablado sin cambios; rechazo frente a 400 técnico; motivo.
+  - mod-e2e: 126/126, con `[[tts_content_blocked]]`, `[[tts_bad_voice]]` y notas de voz entrantes románticas y sensuales.
+- **Depende del proveedor (decisión pendiente del titular)**: Kascai no puede hacer que Gemini acepte esos textos sin
+  eludir sus filtros, y no se intenta. Alternativa compatible: un TTS «Private» de Venice (modelos abiertos en
+  infraestructura sin retención) para las notas, con muestras y coste por aprobar. Cambiar de proveedor requiere
+  autorización.
+
 ## Sesión 5r (2026-12-21): GLM 5.3 Flash Uncensored fijado como modelo de chat (Preview)
 - `glm-5-3-flash-uncensored` existe con ese identificador exacto en `GET /models` (sin `deprecation`; 0,165/0,55 $ por M).
   `VENICE_CHAT_MODEL=glm-5-3-flash-uncensored npm run check:venice` → OK en los 7 modelos.

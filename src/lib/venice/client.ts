@@ -1,6 +1,7 @@
 import "server-only";
 import { VENICE_BASE_URL, VeniceError, getVeniceKey, veniceModels, venicePhotoSafeMode, veniceSafeMode, videoSettings } from "./config";
 import { deprecationFromHeaders, sniffAudioMime, ttsFormat } from "./models";
+import { isTtsPolicyRejection } from "@/lib/voice/text";
 
 /**
  * Cliente de Venice AI (solo servidor). Endpoints usados:
@@ -267,7 +268,6 @@ export async function completeVideo(opts: { queueId: string; model: string }) {
 /* ---------------------------------------------------------------- Audio */
 
 /** Bloqueos del filtro de Gemini que Venice puede reenviar con otro texto (PROHIBITED_CONTENT, SAFETY, blocked…). */
-const TTS_BLOCK_RE = /content polic|prohibited|safety|blocked|harm/i;
 
 /**
  * Convierte en voz el texto exacto de un mensaje, sin modificarlo. Una sola llamada, con tiempo máximo: si Venice o
@@ -296,7 +296,7 @@ export async function synthesizeSpeech(opts: { text: string; voice: string; time
   if (!res.ok) {
     const body = await res.text().catch(() => "");
     const detail = providerDetail(body);
-    if ((res.status === 400 || res.status === 422) && TTS_BLOCK_RE.test(body)) {
+    if (isTtsPolicyRejection(res.status, body)) {
       throw new VeniceError(`TTS ${res.status}: ${detail || "rechazado por política de contenido"}`, 422, "content_policy");
     }
     const err = await toVeniceError(new Response(body, { status: res.status }));

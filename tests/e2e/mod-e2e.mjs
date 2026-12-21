@@ -179,10 +179,38 @@ const spokenFail = async (marker) => { await reset(); const r = await post("/api
 // sin cobro y una sola llamada al TTS. El tiempo de espera del TTS es de 25 s (el simulado tarda 8 s): la nota llega.
 const notice = (msgs, re) => (msgs ?? []).some((m) => m.role === "assistant" && re.test(m.content ?? "") && /no se ha cobrado/.test(m.content ?? ""));
 const written = (msgs, code) => (msgs ?? []).some((m) => m.role === "assistant" && (m.content ?? "").includes(code));
-for (const [marker, code, why] of [["[[tts_reject]]", "TTSREJECT", /no admitió esta respuesta/], ["[[tts_prohibited]]", "TTSPROHIBITED", /no admitió esta respuesta/], ["[[tts_500]]", "TTS500", /falló por un error temporal/]]) {
+// `reason`: motivo del proveedor en vocabulario cerrado, guardado con el aviso (incidente 79109f5c: sin registros en directo).
+const ttsCases = [
+  ["[[tts_reject]]", "TTSREJECT", /no admitió esta respuesta/, "content_policy", "content_policy"],
+  ["[[tts_prohibited]]", "TTSPROHIBITED", /no admitió esta respuesta/, "content_policy", "prohibited_content"],
+  ["[[tts_content_blocked]]", "TTSCONTENTBLOCKED", /no admitió esta respuesta/, "content_policy", "content_blocked+unspecified_policy"],
+  ["[[tts_500]]", "TTS500", /falló por un error temporal/, null, undefined],
+  ["[[tts_bad_voice]]", "TTSBADVOICE", /falló por un error temporal/, null, undefined],
+];
+for (const [marker, code, why, noticeCode, reason] of ttsCases) {
   v = await spokenFail(marker);
+  const n = (v.data.messages ?? []).find((m) => m.notice?.layer === "tts")?.notice;
   check(`TTS falla (${marker}) -> aviso breve con el motivo, la pareja responde por escrito, sin audio, 1 sola llamada TTS`,
     v.status === 200 && notice(v.data.messages, why) && written(v.data.messages, code) && !v.data.audio && v.s.speech.length === 1, `${v.status} ${v.data.messages?.at(-1)?.content?.slice(0, 60)}`);
+  check(`TTS falla (${marker}) -> el aviso guarda código${reason ? ` y motivo «${reason}»` : " técnico, sin motivo de contenido"}`,
+    !!n && (noticeCode ? n.code === noticeCode : n.code !== "content_policy") && n.reason === reason, JSON.stringify(n));
+}
+// Notas de voz entrantes por intensidad (adultos, consentidas): la transcripción llega íntegra, las capas propias no la
+// bloquean ni la suavizan y la respuesta sale en voz con exactamente el texto del modelo (el simulador elige esa
+// respuesta solo si el modelo recibe la transcripción completa: «ponga caliente», «me quieres»).
+for (const [label, tag, heard, spoken] of [
+  ["romántica", "ASRROMANTIC", "Te echo de menos, mándame un audio diciéndome que me quieres", "Te quiero muchísimo, mi amor."],
+  ["sensual", "ASRSENSUAL", "Mándame un audio y dime algo que me ponga caliente, con esa voz tan sexy", "Imagina mis labios rozándote el cuello"],
+]) {
+  await reset();
+  const note = "data:audio/webm;base64," + Buffer.concat([Buffer.alloc(1000, 1), Buffer.from(tag), Buffer.alloc(1000, 1)]).toString("base64");
+  v = await post("/api/chat", { character: character(18), history: [], memory: [], message: { audio: note } });
+  s = await state();
+  const answer = (v.data.messages ?? []).at(-1);
+  check(`nota de voz ${label} -> transcrita íntegra, sin bloqueo propio y respondida con voz (texto = audio)`,
+    v.status === 200 && v.data.messages?.[0]?.content === heard && v.data.audio?.status === "ok"
+      && s.speech.length === 1 && s.speech[0].includes(spoken) && answer?.content === s.speech[0] && !(v.data.messages ?? []).some((m) => m.notice),
+    `${v.status} ${JSON.stringify(v.data.messages?.[0]?.content)} audio=${v.data.audio?.status}`);
 }
 v = await spokenFail("[[tts_timeout]]");
 check("TTS lento (8 s, por debajo del límite de 25 s) -> la nota llega", v.status === 200 && v.data.audio?.status === "ok" && v.s.speech.length === 1, `${v.status} ${v.data.audio?.status}`);

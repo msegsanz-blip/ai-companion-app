@@ -7,6 +7,7 @@ import { audioDurationSeconds, shortenForDuration } from "./duration";
 import { logSafety } from "@/lib/safety/log";
 import { voiceById, geminiVoice, type VoiceProfile } from "./catalog";
 import { legacyVoice } from "./assign";
+import { ttsRejectReason } from "./text";
 
 /**
  * Voz de la pareja: el perfil guardado al crearla. Las parejas creadas antes de existir la voz
@@ -33,7 +34,7 @@ export const SPOKEN_REPLY_MAX_TOKENS = 110;
 
 export type SpokenReply =
   | { ok: true; bytes: Uint8Array; mime: string; text: string; seconds: number | null; chars: number; retried: boolean }
-  | { ok: false; code: string; chars: number };
+  | { ok: false; code: string; chars: number; reason?: string };
 
 /**
  * Convierte en voz el texto de la respuesta (ya preparado con `toSpokenText`). Formato único: 20 s como máximo. Se mide
@@ -80,9 +81,11 @@ export async function synthesizeReply(opts: { ref: string; text: string; charact
     const status = e instanceof VeniceError ? e.status : undefined;
     // Motivo del proveedor (p. ej. «TTS 400: … PROHIBITED_CONTENT»): no contiene el texto del mensaje.
     const detail = e instanceof Error ? e.message.slice(0, 200) : undefined;
-    logVoice({ ref, op: "tts", outcome: code === "content_policy" ? "rejected" : "failed", code, status, detail, model: veniceModels.tts, voice: voice.profile.id, chars: text.length, ms: Date.now() - started });
+    // Motivo en vocabulario cerrado: se guarda también con el aviso, para diagnosticar sin los registros en directo.
+    const reason = code === "content_policy" ? ttsRejectReason(detail) : undefined;
+    logVoice({ ref, op: "tts", outcome: code === "content_policy" ? "rejected" : "failed", code, reason, status, detail, model: veniceModels.tts, voice: voice.profile.id, chars: text.length, ms: Date.now() - started });
     logSafety({ ref, stage: "tts", system: "tts", rule: code, outcome: code === "content_policy" ? "rejected" : "failed", ms: Date.now() - started });
     if (!(e instanceof VeniceError)) console.error(e);
-    return { ok: false, code, chars };
+    return { ok: false, code, chars, ...(reason ? { reason } : {}) };
   }
 }

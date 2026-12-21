@@ -1,5 +1,13 @@
 # Resultados de pruebas
 
+## 2026-12-21 · Voz: respuestas sensuales rechazadas por el TTS (79109f5c)
+- Causa verificada en metadatos: `notice.code = content_policy` (rechazo del proveedor Gemini 3.8 Flash TTS, vía
+  Venice). Nota no cobrada: reserva `released/failed`, `usage_events` `refunded`, 0 créditos.
+- Simulado (sin coste): `npm test` 490/0 · `tsc` OK · `eslint src` OK · `npm run build` OK · mod-e2e **126/126** ·
+  voice-billing 41 · voice-incident 31 · identity-voice 60 · arnés del chat 47 turnos: los 6 casos adultos explícitos
+  sin bloqueo; los 5 casos que dependen del clasificador real no se pueden juzgar con el simulado, como antes.
+- No se ha hecho ninguna llamada real al TTS: el comportamiento de Gemini con textos sensuales no se ha reproducido.
+
 ## 2026-12-21 · Validación final antes de Producción (código de la Preview `54862d4` + `VENICE_CHAT_MODEL=glm-5-3-flash-uncensored`)
 - La Preview desplegada no se pudo probar directamente: Vercel Authentication (302 al SSO) y sin token de Vercel ni
   excepción de protección autorizada (B-10). Tampoco se pudieron leer los registros de Vercel.

@@ -91,6 +91,34 @@ export function voiceFailureNotice(name: string, kind: "rejected" | "technical")
     : `La nota de voz de ${name} falló por un error temporal. Te responde por escrito; no se ha cobrado.`;
 }
 
+/**
+ * ¿La respuesta de error del TTS es un rechazo por contenido del proveedor? Solo con 400/422 y un cuerpo que lo diga
+ * (Venice o Google: «content policy», «PROHIBITED_CONTENT», «content_blocked», «SAFETY»…). Un 400 por formato, voz o
+ * parámetros no lo es: se trata como fallo técnico.
+ */
+const TTS_BLOCK_RE = /content[ _]polic|prohibited|safety|blocked|blocklist|harm/i;
+export const isTtsPolicyRejection = (status: number, body: string) => (status === 400 || status === 422) && TTS_BLOCK_RE.test(body);
+
+// Motivos del proveedor que se pueden guardar con el aviso (lista cerrada: nunca texto libre del proveedor, que podría
+// repetir parte del mensaje).
+const PROVIDER_REASONS: [RegExp, string][] = [
+  [/PROHIBITED_CONTENT/, "prohibited_content"],
+  [/\bSAFETY\b/, "safety"],
+  [/\bBLOCKLIST\b/, "blocklist"],
+  [/\bSPII\b/, "spii"],
+  [/RECITATION|copyright/i, "recitation"],
+  [/content[ _]blocked/i, "content_blocked"],
+  [/unspecified policy reason/i, "unspecified_policy"],
+  [/content[ _]polic/i, "content_policy"],
+];
+
+/** Motivo del rechazo del TTS en vocabulario cerrado (p. ej. «content_blocked+unspecified_policy»), o undefined. */
+export function ttsRejectReason(detail: string | null | undefined): string | undefined {
+  if (!detail) return undefined;
+  const found = PROVIDER_REASONS.filter(([re]) => re.test(detail)).map(([, id]) => id);
+  return found.length ? found.join("+") : undefined;
+}
+
 /** Códigos del TTS que son un rechazo de contenido del proveedor (el resto son fallos técnicos). */
 export const isVoiceRejection = (code: string | null | undefined) => code === "content_policy";
 
