@@ -1,5 +1,20 @@
 # Resultados de pruebas
 
+## 2026-12-21 · Vídeos reales de escena nueva — gasto real 1,3101 $ (tope 1,50 $)
+| Prueba | Imagen de partida | Identidad | POST | Hasta listo | Créditos | Coste |
+|---|---|---|---|---|---|---|
+| V1 playa, vestido blanco (retrato vestido de otra escena) | generada, 1 intento | same/high | 27,6 s | 73 s | 5 al entregar | 0,3229 $ |
+| V2 desnuda en la ducha (pedido expreso) | generada, 1 intento | same/high | 29,1 s | 75 s | 5 al entregar | 0,3229 $ |
+| V3 «salúdame» (sin escena concreta) | foto de la cocina reutilizada | — | 3,4 s | 79 s | 5 al entregar | 0,2803 $ |
+| V4 de espaldas, lavanda, plano lejano | generada, 1 intento | same/high (cara de tres cuartos) | 30,6 s | 124 s | 5 al entregar | 0,3230 $ |
+- Gasto total por saldo de Venice: 9,6073 → 8,2972 $ = 1,3101 $. El reparto por prueba es el que leyó el guion al
+  terminar cada una; 0,061 $ se anotaron en el saldo después (Venice actualiza el saldo con retraso).
+- Ropa, escenario y acción según la petición; V3 conserva la ropa de la foto (sin heredar la desnudez de la descripción).
+- Movimiento natural y continuo en los 4 (fotogramas a 0,1 / 2,5 / 4,9 s). Sin imágenes intermedias en la conversación.
+- Reproducción en el chat móvil: 4/4 (readyState 4, 5,01 s, 830×1108), tras dar a Range al Supabase simulado.
+- Regresión simulada tras el cambio del simulador: video-new-scene 31 · video-provenance 26 · video-lifecycle 59 ·
+  chat-mobile 86.
+
 ## 2026-12-21 · Vídeo de escena nueva (imagen de partida generada) — solo simulado, sin coste
 - `npm test` 504/0 (nueva `video-identity.test.ts`: regla de identidad, tolerancias, respuesta inválida) · `tsc` ·
   `eslint src` · `build`.

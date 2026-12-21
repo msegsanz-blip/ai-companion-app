@@ -41,6 +41,18 @@ const authError = (res, status, code, msg) => json(res, status, { code: status, 
 const T = { characters: [], conversations: [], messages: [], media_items: [], media_provenance: [] };
 const FAIL = new Set(); // fallos simulados: provenance_insert | provenance_rpc | download
 const OBJ = new Map(); // "bucket/path" -> { bytes, mime }
+// Como Supabase Storage: Content-Length y peticiones parciales (Range), que el navegador necesita para reproducir un MP4
+// con el índice («moov») al final, como los de Venice.
+function sendObject(req, res, o) {
+  const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? "");
+  const size = o.bytes.length;
+  if (!m || (!m[1] && !m[2])) { res.writeHead(200, { "Content-Type": o.mime, "Content-Length": size, "Accept-Ranges": "bytes" }); return res.end(o.bytes); }
+  const start = m[1] ? Number(m[1]) : Math.max(0, size - Number(m[2]));
+  const end = m[1] && m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
+  if (start >= size || start > end) { res.writeHead(416, { "Content-Range": `bytes */${size}` }); return res.end(); }
+  res.writeHead(206, { "Content-Type": o.mime, "Content-Length": end - start + 1, "Content-Range": `bytes ${start}-${end}/${size}`, "Accept-Ranges": "bytes" });
+  return res.end(o.bytes.subarray(start, end + 1));
+}
 const B = new Map(); // usuario -> { visible, blurred, balance, reserved, holds: Map }
 const bill = (id) => { if (!B.has(id)) B.set(id, { visible: 0, blurred: 0, balance: 0, reserved: 0, holds: new Map(), audioPlan: 0, voiceAuto: false, chatLimit: false, chatCount: 0, chatRefunds: 0, voiceReserves: 0, plan: null }); return B.get(id); };
 // Catálogo comercial con los valores de las migraciones 0008/0019 (sin inventar precios): planes, packs, tarifas y ajustes.
@@ -161,6 +173,8 @@ async function extended(req, res, url, p, raw, body, u, admin) {
     T.conversations.push({ id: crypto.randomUUID(), user_id: user, character_id: cid, memory: [], created_at: new Date().toISOString() });
     OBJ.set(`media/${user}/${cid}/portrait.webp`, { bytes: portrait, mime: "image/webp" });
     S.partners.add(user);
+    // Con `provenance`, el retrato queda registrado (0021) como si lo hubiera generado la app (para animarlo en un vídeo).
+    if (body.provenance) T.media_provenance.push({ id: crypto.randomUUID(), user_id: user, character_id: cid, source: "portrait", bucket: "media", path: `${user}/${cid}/portrait.webp`, sha256: crypto.createHash("sha256").update(portrait).digest("hex"), mime: "image/webp", validation: body.provenance, checking_until: null, message_id: null, media_item_id: null });
     return json(res, 200, { character: cid });
   }
   if (p === "/__credits") { bill(url.searchParams.get("user")).balance += Number(url.searchParams.get("n")); return json(res, 200, bill(url.searchParams.get("user"))); }
@@ -213,10 +227,12 @@ async function extended(req, res, url, p, raw, body, u, admin) {
   if (p === "/__seed-photo") {
     const conv = T.conversations.find((c) => c.character_id === body.character);
     const id = crypto.randomUUID();
-    const path = `${conv.user_id}/${body.character}/${id}.webp`;
-    OBJ.set(`media/${path}`, { bytes: Buffer.from(body.image, "base64"), mime: "image/webp" });
-    T.messages.push({ id, conversation_id: conv.id, role: "assistant", kind: "image", content: body.caption ?? "Foto antigua", media_path: path, status: "ready", created_at: new Date().toISOString() });
-    if (body.provenance) T.media_provenance.push({ id: crypto.randomUUID(), user_id: conv.user_id, character_id: body.character, source: "chat_photo", bucket: "media", path, sha256: crypto.createHash("sha256").update(Buffer.from(body.image, "base64")).digest("hex"), mime: "image/webp", validation: body.provenance, checking_until: null, message_id: id, media_item_id: null });
+    // kind "video": un vídeo ya entregado (MP4), para comprobar la reproducción en el chat.
+    const video = body.kind === "video";
+    const path = `${conv.user_id}/${body.character}/${id}.${video ? "mp4" : "webp"}`;
+    OBJ.set(`media/${path}`, { bytes: Buffer.from(body.image, "base64"), mime: video ? "video/mp4" : "image/webp" });
+    T.messages.push({ id, conversation_id: conv.id, role: "assistant", kind: video ? "video" : "image", content: body.caption ?? "Foto antigua", media_path: path, status: "ready", created_at: new Date().toISOString() });
+    if (body.provenance && !video) T.media_provenance.push({ id: crypto.randomUUID(), user_id: conv.user_id, character_id: body.character, source: "chat_photo", bucket: "media", path, sha256: crypto.createHash("sha256").update(Buffer.from(body.image, "base64")).digest("hex"), mime: "image/webp", validation: body.provenance, checking_until: null, message_id: id, media_item_id: null });
     return json(res, 200, { id, path });
   }
   // Pareja anterior a 0024 (sin identidad) u otros ajustes directos de una pareja: { id, patch }.
@@ -236,7 +252,7 @@ async function extended(req, res, url, p, raw, body, u, admin) {
       return json(res, 200, names.filter((n) => !body?.search || n.includes(body.search)).slice(0, body?.limit ?? 100).map((name) => ({ id: name, name })));
     }
     if (mode === "sign/" && req.method === "POST") return allowed && OBJ.has(key) ? json(res, 200, { signedURL: `/object/sign/${bucket}/${path}?token=t` }) : json(res, 400, { error: "not_found" });
-    if (mode === "sign/" && req.method === "GET") { const o = OBJ.get(key); if (!o) return json(res, 404, {}); res.writeHead(200, { "Content-Type": o.mime }); return res.end(o.bytes); }
+    if (mode === "sign/" && req.method === "GET") { const o = OBJ.get(key); if (!o) return json(res, 404, {}); return sendObject(req, res, o); }
     // Borrado como Storage (`remove([...])`: DELETE /object/<bucket> con { prefixes }), solo con la clave de servicio.
     if (req.method === "DELETE" && !path) {
       if (!admin) return json(res, 200, []);

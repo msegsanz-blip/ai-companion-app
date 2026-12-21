@@ -2,6 +2,20 @@
 
 **Última sesión:** 2026-12-15 (ver 5n) · Anterior: 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
 
+## Sesión 5y (2026-12-21): vídeos reales de escena nueva (Preview local, gasto 1,3101 $ de 1,50 $ autorizados)
+- App local con Venice real y Supabase simulado; modelos sin cambios. 4 vídeos, todos entregados y reproducidos en el
+  chat móvil (390×844): V1 playa con vestido blanco (desde un retrato vestido en otra escena), V2 desnuda en la ducha
+  (pedido expresamente), V3 «salúdame» (reutilizó la foto registrada de la cocina, sin imagen nueva), V4 de espaldas
+  en un campo de lavanda (plano lejano). Identidad «same/high» en los tres generados, sin reintentos.
+- Tiempos: POST 27,6 / 29,1 / 3,4 / 30,6 s (límite 120 s); hasta el vídeo listo 73 / 75 / 79 / 124 s (consultas
+  cortas de estado). Imagen de partida ≈19–20 s, control de edad ≈2 s, identidad 2–4,5 s.
+- Créditos: 5 reservados durante la generación y descontados solo al entregar; nada reservado después. La imagen
+  intermedia no aparece en la conversación (sin mensajes de foto, archivos ni procedencia nuevos).
+- Hallazgo: los MP4 de Venice llevan el índice al final; el Supabase simulado no admitía Range y el navegador no podía
+  reproducirlos. Corregido en el simulador (Range y Content-Length, como Supabase Storage). Supabase real ya lo admite.
+- Pendiente: V4 no salió completamente de espaldas (la cara se ve de tres cuartos), así que el caso «cara no
+  comparable» solo está probado en simulado.
+
 ## Sesión 5x (2026-12-21): vídeo de escena nueva con imagen de partida generada (solo Preview, solo simulado)
 - Diseño aprobado por el titular: 5 créditos por vídeo (sin cambios), control de identidad con un reintento, sin escena
   concreta se reutiliza la última imagen o el retrato, las imágenes intermedias no se guardan.
