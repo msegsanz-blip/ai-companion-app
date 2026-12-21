@@ -5,6 +5,8 @@
 | `npm test` | Unitarias (moderación local, personas reales, edad visual, compositor, petición de audio). | 0 |
 | `npm run test:db` | Reales sobre PostgreSQL local: migraciones, RLS, prueba gratuita, monedero, planes, desbloqueos, auditoría y concurrencia. Requiere `PGHOST`/`PGPORT`/`PGUSER` de un PostgreSQL 16 local. | 0 |
 | `tests/e2e/*` | De extremo a extremo contra la app (`next start`) con **Venice simulado** (`tests/fakes/`). | 0 |
+| `npm run check:venice` | Modelos de Venice configurados frente al catálogo **público** (retirados, fuera de servicio, voces, formato). También a diario en GitHub Actions. | 0 |
+| `tests/e2e/tts-retirement-e2e.js` | Retirada del modelo de voz: modelo por defecto (WAV), variable con el modelo retirado, modelo que desaparece (0 créditos). Necesita instancias extra en 3101 (`VENICE_TTS_MODEL=tts-gemini-3-1-flash`) y 3102 (`VENICE_TTS_MODEL=tts-desaparecido-test`). | 0 |
 
 ## E2E con Venice simulado
 1. `node tests/fakes/fake-venice-mod.mjs 3903 <imagen.webp> <audio.mp3>`

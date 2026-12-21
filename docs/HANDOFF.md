@@ -2,6 +2,25 @@
 
 **Última sesión:** 2026-12-15 (ver 5n) · Anterior: 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
 
+## Sesión 5p (2026-12-21): notas de voz — modelo retirado por Venice (rama `claude/kascai-diseno`, Preview)
+
+- Causa: Venice **retiró `tts-gemini-3-1-flash` el 18-12-2026** (changelog de Venice) y publicó ese día
+  `tts-gemini-3-8-flash`, de la misma familia: mismas 30 voces de Google, privacidad «anonymized», 56,25 $/M caracteres
+  (antes 187,50 $), **solo WAV** (pedir MP3 devuelve 400). Sin redirección publicada (`compatibility_mapping` vacío).
+- En la base de datos real no hay ninguna nota de voz ni evento `voice` en 20 días: no hay errores registrados que
+  analizar (un fallo de TTS no deja rastro en la base de datos y los registros de Vercel no son accesibles por SAML).
+- Cambios: `src/lib/venice/models.ts` (modelos por defecto, retirados → sustituto, formato por modelo, tipo de audio
+  por bytes, cabeceras de retirada, comprobación del catálogo); el cliente pide WAV, detecta el tipo real y registra
+  `venice_deprecation`; duración real de WAV (límite de 20 s); audio guardado como `tts-<id>.wav` (lee también `.mp3`);
+  coste 56,25 $/M en `costs.ts`. Voces de las parejas sin cambios (mismos nombres de Google).
+- Detección futura: `npm run check:venice` (catálogo público, sin coste) y `.github/workflows/venice-models.yml`
+  (diario; los cron de GitHub solo corren desde la rama por defecto).
+- Pruebas: `tests/unit/venice-models.test.ts`, `tests/e2e/tts-retirement-e2e.js` (3 instancias: normal, variable con
+  el modelo retirado, modelo que desaparece → 0 créditos). Fakes de Venice: 404 para el retirado y 400 si se pide MP3
+  a Gemini 3.8.
+- **Pendiente con autorización**: una nota real mínima con Gemini 3.8 (≈ 0,01 $) para confirmar calidad en español y
+  formato; opcional, regenerar las 8 muestras de `public/voices` con el modelo nuevo (≈ 0,03 $).
+
 ## Sesión 5o (2026-12-18): textos legales de Kascai (rama `claude/kascai-diseno`, Preview)
 
 - Seis documentos en `/legal/*`: aviso legal, términos, contratación (catálogo leído de la base de datos), privacidad,

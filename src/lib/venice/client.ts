@@ -1,5 +1,6 @@
 import "server-only";
 import { VENICE_BASE_URL, VeniceError, getVeniceKey, veniceModels, venicePhotoSafeMode, veniceSafeMode, videoSettings } from "./config";
+import { deprecationFromHeaders, sniffAudioMime, ttsFormat } from "./models";
 
 /**
  * Cliente de Venice AI (solo servidor). Endpoints usados:
@@ -10,7 +11,7 @@ import { VENICE_BASE_URL, VeniceError, getVeniceKey, veniceModels, venicePhotoSa
  *  - POST /video/queue        → vídeo (imagen a vídeo) en cola
  *  - POST /video/retrieve     → estado / descarga del vídeo
  *  - POST /video/complete     → borrar el vídeo de Venice tras descargarlo
- *  - POST /audio/speech       → notas de voz de la pareja (Gemini TTS)
+ *  - POST /audio/speech       → notas de voz de la pareja (Gemini 3.8 Flash TTS, WAV)
  *  - POST /audio/transcriptions → transcripción de las notas de voz del usuario (Whisper)
  */
 
@@ -25,6 +26,20 @@ export const VENICE_TIMEOUT_MS = { text: 35_000, image: 90_000, asr: 30_000 } as
 const timeoutSignal = (path: string) =>
   path.startsWith("/video/") ? undefined : AbortSignal.timeout(path.startsWith("/image/") ? VENICE_TIMEOUT_MS.image : VENICE_TIMEOUT_MS.text);
 const isTimeout = (e: unknown) => e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError");
+
+/**
+ * Aviso de retirada de Venice (cabeceras `x-venice-deprecated*`, también cuando Venice ya redirige un modelo retirado a
+ * su sustituto). Se registra para enterarse antes de que el modelo desaparezca. Sin datos del usuario.
+ */
+const warnedDeprecations = new Set<string>();
+function noteDeprecation(path: string, model: string | undefined, res: Response) {
+  const d = deprecationFromHeaders((n) => res.headers.get(n));
+  if (!d) return;
+  const key = `${path}|${model}|${d.replacement}|${d.date}`;
+  if (warnedDeprecations.has(key) && warnedDeprecations.size < 100) return;
+  warnedDeprecations.add(key);
+  console.warn(JSON.stringify({ event: "venice_deprecation", source: "response", path, model, replacement: d.replacement, date: d.date, warning: d.warning }));
+}
 
 async function veniceFetch(path: string, body: Json, signal?: AbortSignal): Promise<Response> {
   let res: Response;
@@ -41,6 +56,7 @@ async function veniceFetch(path: string, body: Json, signal?: AbortSignal): Prom
     if (isTimeout(e)) throw new VeniceError("Venice AI no respondió a tiempo. Inténtalo de nuevo.", 504, "timeout");
     throw new VeniceError("No se pudo conectar con Venice AI. Inténtalo de nuevo.", 502, "upstream");
   }
+  noteDeprecation(path, typeof body.model === "string" ? body.model : undefined, res);
   if (!res.ok) throw await toVeniceError(res);
   return res;
 }
@@ -264,7 +280,8 @@ export async function synthesizeSpeech(opts: { text: string; voice: string; time
     res = await fetch(`${VENICE_BASE_URL}/audio/speech`, {
       method: "POST",
       headers: { Authorization: `Bearer ${getVeniceKey()}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ model: veniceModels.tts, voice: opts.voice, input: opts.text, response_format: "mp3" }),
+      // Formato que admite el modelo (Gemini 3.8 Flash TTS solo da WAV; pedir otro devuelve 400).
+      body: JSON.stringify({ model: veniceModels.tts, voice: opts.voice, input: opts.text, response_format: ttsFormat(veniceModels.tts) }),
       cache: "no-store",
       signal: AbortSignal.timeout(opts.timeoutMs ?? 25_000),
     });
@@ -275,6 +292,7 @@ export async function synthesizeSpeech(opts: { text: string; voice: string; time
     }
     throw new VeniceError("No se pudo conectar con Venice AI. Inténtalo de nuevo.", 502, "upstream");
   }
+  noteDeprecation("/audio/speech", veniceModels.tts, res);
   if (!res.ok) {
     const body = await res.text().catch(() => "");
     const detail = providerDetail(body);
@@ -291,7 +309,8 @@ export async function synthesizeSpeech(opts: { text: string; voice: string; time
     throw new VeniceError("El servicio de voz no respondió a tiempo.", 504, "timeout");
   }
   if (!bytes.length) throw new VeniceError("Venice devolvió un audio vacío.", 502, "upstream");
-  return { bytes, mime: "audio/mpeg" };
+  // El tipo real del audio (por sus bytes): si Venice redirige a otro modelo, puede cambiar de formato.
+  return { bytes, mime: sniffAudioMime(bytes, res.headers.get("content-type")) };
 }
 
 /** Motivo del proveedor en un error (JSON `error` o `error.message`, o texto), acortado. */
@@ -327,6 +346,7 @@ export async function transcribeAudio(opts: { bytes: Uint8Array; mime: string })
     if (isTimeout(e)) throw new VeniceError("La transcripción no respondió a tiempo. Inténtalo de nuevo.", 504, "timeout");
     throw new VeniceError("No se pudo conectar con Venice AI. Inténtalo de nuevo.", 502, "upstream");
   }
+  noteDeprecation("/audio/transcriptions", veniceModels.asr, res);
   if (!res.ok) {
     if (res.status === 422) throw new VeniceError("No se ha podido procesar la nota de voz. Prueba a grabarla de nuevo.", 422, "bad_request");
     throw await toVeniceError(res);

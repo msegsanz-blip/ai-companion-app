@@ -1,5 +1,5 @@
 /**
- * Duración real de una nota de voz MP3 a partir de sus bytes (sin decodificar el audio). Lee la cabecera del primer
+ * Duración real de una nota de voz (MP3 o WAV) a partir de sus bytes (sin decodificar el audio). Lee la cabecera del primer
  * fotograma MPEG (tras una posible etiqueta ID3v2) y calcula la duración con su tasa de bits, que es constante en el
  * audio de Gemini TTS vía Venice (128 kbps; verificado con ffprobe a ±0,03 s). Si el archivo no es MP3 reconocible,
  * devuelve null: quien llama decide (no se inventa una duración).
@@ -32,8 +32,35 @@ export function mp3DurationSeconds(bytes: Uint8Array): number | null {
   return null;
 }
 
+/**
+ * Segundos de audio de un WAV PCM (Gemini 3.8 Flash TTS): bytes de datos / bytes por segundo del bloque «fmt ». Si el
+ * tamaño del bloque «data» falta o es el marcador de flujo (0 o 0xFFFFFFFF), se usan los bytes que quedan del archivo.
+ * null si no es un WAV reconocible.
+ */
+export function wavDurationSeconds(bytes: Uint8Array): number | null {
+  if (bytes.length < 44) return null;
+  const ascii = (o: number) => String.fromCharCode(bytes[o], bytes[o + 1], bytes[o + 2], bytes[o + 3]);
+  if (ascii(0) !== "RIFF" || ascii(8) !== "WAVE") return null;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let byteRate = 0;
+  for (let o = 12; o + 8 <= bytes.length; ) {
+    const id = ascii(o);
+    const size = view.getUint32(o + 4, true);
+    if (id === "fmt " && o + 16 <= bytes.length) byteRate = view.getUint32(o + 16, true);
+    if (id === "data") {
+      if (!byteRate) return null;
+      const available = bytes.length - (o + 8);
+      const dataBytes = size === 0 || size === 0xffffffff || size > available ? available : size;
+      return dataBytes / byteRate;
+    }
+    o += 8 + size + (size % 2);
+  }
+  return null;
+}
+
 /** Duración de una nota de voz según su tipo; null si no se puede medir. */
 export function audioDurationSeconds(bytes: Uint8Array, mime: string): number | null {
+  if (/wav/i.test(mime)) return wavDurationSeconds(bytes);
   return /mpeg|mp3/i.test(mime) ? mp3DurationSeconds(bytes) : null;
 }
 

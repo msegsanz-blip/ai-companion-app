@@ -19,6 +19,7 @@ import { logMedia } from "@/lib/server/media-failure";
 import { logModeration, moderationContext, resolveChatContext, type LocalPayload } from "@/lib/server/context";
 import { badRequest, decodeAudioDataUrl, decodeImageDataUrl, errorResponse, readJson } from "@/lib/server/http";
 import { recordUsage } from "@/lib/server/usage";
+import { audioExt } from "@/lib/venice/models";
 import { logVoice, SPOKEN_REPLY_MAX_TOKENS, SPOKEN_REPLY_RULE, synthesizeReply, type SpokenReply } from "@/lib/voice/server";
 import { cleanTranscript, deniesVoiceNotes, isVoiceRejection, removeVoiceDenial, toSpokenText, voiceFailureNotice, voiceSafeReply } from "@/lib/voice/text";
 import { wantsSpokenReply } from "@/lib/voice/intent";
@@ -384,7 +385,7 @@ export async function POST(request: Request) {
     let audioUrl: string | undefined;
     if (spoken?.ok && ctx.mode === "supabase" && ctx.session && ctx.conversation) {
       // El audio se guarda ANTES que el mensaje: una respuesta hablada nunca queda guardada solo como texto.
-      const path = messageAudioPath(ctx.session, ctx.character.id, reply.id);
+      const path = messageAudioPath(ctx.session, ctx.character.id, reply.id, audioExt(spoken.mime));
       try {
         await uploadMedia(ctx.session, path, spoken.bytes, spoken.mime);
         audioUrl = `/api/media/${path}`;
@@ -484,8 +485,11 @@ const CONCURRENT_WAIT_MS = 50_000;
 
 /** Respuesta de un mensaje ya guardado: la respuesta hablada se devuelve con su audio (nunca se vuelve a sintetizar). */
 async function replayResponse(session: Session, characterId: string, replay: ChatMessage[]) {
-  const voiced = replay.some((m) => m.role === "assistant") ? await listMessageAudio(session, characterId) : new Set<string>();
-  const messages = replay.map((m) => (voiced.has(m.id) ? { ...m, audioUrl: `/api/media/${messageAudioPath(session, characterId, m.id)}` } : m));
+  const voiced = replay.some((m) => m.role === "assistant") ? await listMessageAudio(session, characterId) : new Map<string, "mp3" | "wav">();
+  const messages = replay.map((m) => {
+    const ext = voiced.get(m.id);
+    return ext ? { ...m, audioUrl: `/api/media/${messageAudioPath(session, characterId, m.id, ext)}` } : m;
+  });
   return NextResponse.json({ messages, replay: true });
 }
 

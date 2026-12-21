@@ -32,7 +32,8 @@ export type VoiceProfile = {
 };
 
 /**
- * Voces de Gemini TTS (tts-gemini-3-1-flash) para cada perfil, según las descripciones de Google.
+ * Voces de Gemini TTS (tts-gemini-3-8-flash; las mismas 30 voces que el retirado tts-gemini-3-1-flash) para cada
+ * perfil, según las descripciones de Google.
  * La tabla es fija: la pareja guarda su perfil (`voiceId`) y siempre suena con la misma voz.
  * No cambies una entrada existente; añade perfiles nuevos si hace falta.
  * «No binario» ofrece cuatro timbres que reutilizan voces ya integradas (sin identificadores nuevos del proveedor) y

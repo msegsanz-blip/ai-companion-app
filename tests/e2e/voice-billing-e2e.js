@@ -126,7 +126,7 @@ const wallet = async (uid) => { const b = await sb(`/__billing?user=${uid}`); re
   h = (await voiceHolds()).at(-1);
   check("cobro fallido tras entregar: 200 con audio, 2 intentos, reserva abierta con su mensaje anotado (no liberada)",
     r.status() === 200 && j.audio?.status === "ok" && h?.status === "reserved" && h?.pending_message_id === j.messages.at(-1).id && (await wallet(A.uid)) === "3/1" && (await sb("/__state")).captureFailures === 2,
-    `${await wallet(A.uid)} ${h?.status}`);
+    `${await wallet(A.uid)} ${h?.status} ${r.status()} ${j.audio?.status} msg=${h?.pending_message_id === j.messages.at(-1).id} capturas=${(await sb("/__state")).captureFailures}`);
 
   // 9. Premium con cuota: se usa la cuota antes que los créditos.
   await fetch(`${SB}/__voice?user=${A.uid}&plan=1`);

@@ -2,6 +2,7 @@ import "server-only";
 import { synthesizeSpeech } from "@/lib/venice/client";
 import { VeniceError, veniceModels, voiceLimits } from "@/lib/venice/config";
 import { assertWithinLimit, recordUsage } from "@/lib/server/usage";
+import { ttsCost } from "@/lib/server/costs";
 import { audioDurationSeconds, shortenForDuration } from "./duration";
 import { logSafety } from "@/lib/safety/log";
 import { voiceById, geminiVoice, type VoiceProfile } from "./catalog";
@@ -20,9 +21,6 @@ export function partnerVoice(character: { voiceId?: string; appearance: string }
 export function logVoice(data: Record<string, unknown>) {
   console.info(JSON.stringify({ event: "voice", ...data }));
 }
-
-/** Precio de Gemini TTS en Venice: 187,50 $ por millón de caracteres (solo para el registro de uso). */
-const TTS_USD_PER_CHAR = 187.5 / 1e6;
 
 /**
  * Instrucción para el modelo de chat cuando la respuesta se va a escuchar: que escriba solo lo que
@@ -71,7 +69,7 @@ export async function synthesizeReply(opts: { ref: string; text: string; charact
       const seconds = audioDurationSeconds(audio.bytes, audio.mime);
       const tooLong = seconds !== null && seconds > voiceLimits.noteMaxSeconds + 0.5;
       logVoice({ ref, op: "tts", outcome: tooLong ? "too_long_audio" : "ok", attempt, model: veniceModels.tts, voice: voice.profile.id, chars: text.length, bytes: audio.bytes.length, seconds: seconds === null ? null : +seconds.toFixed(2), ms: Date.now() - started });
-      recordUsage({ ref, feature: "voice_tts", units: text.length, unit: "chars", estUsd: +(text.length * TTS_USD_PER_CHAR).toFixed(5) });
+      recordUsage({ ref, feature: "voice_tts", units: text.length, unit: "chars", estUsd: ttsCost(veniceModels.tts, text.length) ?? undefined });
       if (!tooLong) return { ok: true, ...audio, text, seconds, chars, retried: attempt > 1 };
       const shorter = shortenForDuration(text, seconds!, voiceLimits.noteMaxSeconds);
       if (attempt >= 2 || shorter.length < 20 || shorter.length >= text.length) return { ok: false, code: "too_long_audio", chars };

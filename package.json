@@ -10,7 +10,8 @@
     "test": "node --no-warnings --experimental-strip-types --test \"tests/unit/*.test.ts\"",
     "test:db": "tests/db/run-tests.sh",
     "db:setup-sql": "node scripts/build-supabase-setup.mjs",
-    "db:migrate": "node scripts/apply-supabase-migrations.mjs"
+    "db:migrate": "node scripts/apply-supabase-migrations.mjs",
+    "check:venice": "node --no-warnings --experimental-strip-types scripts/check-venice-models.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

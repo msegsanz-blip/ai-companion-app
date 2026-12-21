@@ -8,6 +8,19 @@ import "server-only";
  * (noviembre 2026), priorizando calidad y bajo coste. Todos se pueden cambiar con
  * variables de entorno sin tocar código.
  */
+import { DEFAULT_MODELS, resolveModel } from "./models";
+
+/**
+ * Modelo configurado (variable de entorno o valor por defecto). Si apunta a un modelo que Venice ya retiró, se usa su
+ * sustituto y se deja constancia en el registro (una vez por arranque), en vez de fallar en cada petición.
+ */
+function model(envName: string, fallback: string): string {
+  const configured = process.env[envName]?.trim() || fallback;
+  const { model: effective, retiredFrom } = resolveModel(configured);
+  if (retiredFrom) console.warn(JSON.stringify({ event: "venice_deprecation", source: "config", env: envName, configured: retiredFrom, using: effective }));
+  return effective;
+}
+
 export const VENICE_BASE_URL = process.env.VENICE_BASE_URL ?? "https://api.venice.ai/api/v1";
 
 export const veniceModels = {
@@ -15,27 +28,27 @@ export const veniceModels = {
    * Conversación (~0,0001 $ por mensaje). En las pruebas dio respuestas breves y naturales,
    * recordó el contexto y rechazó interpretar a un menor; otros modelos no lo hicieron.
    */
-  chat: process.env.VENICE_CHAT_MODEL ?? "gemma-4-uncensored",
+  chat: model("VENICE_CHAT_MODEL", DEFAULT_MODELS.chat),
   /**
    * Clasificador de seguridad y memoria (texto + visión, admite JSON Schema).
    * qwen3-6-35b-a3b: en las pruebas reconoció correctamente a adultos donde
    * venice-uncensored-1-2 daba falsos positivos de minoría de edad.
    */
-  moderation: process.env.VENICE_MODERATION_MODEL ?? "qwen3-6-35b-a3b",
+  moderation: model("VENICE_MODERATION_MODEL", DEFAULT_MODELS.moderation),
   /** Retrato inicial: fotorrealista, 1K (~0,026 $ por imagen). Más natural que seedream-v4 y a mitad de precio. */
-  image: process.env.VENICE_IMAGE_MODEL ?? "seedream-v5-5",
+  image: model("VENICE_IMAGE_MODEL", DEFAULT_MODELS.image),
   /** Fotos en el chat: edición con el retrato como imagen de referencia (~0,026 $ por imagen). */
-  imageEdit: process.env.VENICE_IMAGE_EDIT_MODEL ?? "seedream-v5-5-edit",
+  imageEdit: model("VENICE_IMAGE_EDIT_MODEL", DEFAULT_MODELS.imageEdit),
   /**
-   * Voz de la pareja (notas de voz bajo demanda). Gemini 3.1 Flash TTS: la voz más natural en español
-   * de la comparativa (187,50 $ por millón de caracteres, ~0,05 $ por nota de 20 s). Privacidad
-   * «anonymized»: Google ve el texto, pero no quién lo envía.
+   * Voz de la pareja (notas de voz bajo demanda). Gemini 3.8 Flash TTS (sustituye a Gemini 3.1 Flash TTS, retirado por
+   * Venice el 18-12-2026): mismas voces de Google, 56,25 $ por millón de caracteres (~0,015 $ por nota de 20 s), solo
+   * WAV. Privacidad «anonymized»: Google ve el texto, pero no quién lo envía.
    */
-  tts: process.env.VENICE_TTS_MODEL ?? "tts-gemini-3-1-flash",
+  tts: model("VENICE_TTS_MODEL", DEFAULT_MODELS.tts),
   /** Transcripción de las notas de voz del usuario (privado, sin retención; 0,0001 $ por segundo). */
-  asr: process.env.VENICE_ASR_MODEL ?? "openai/whisper-large-v3",
+  asr: model("VENICE_ASR_MODEL", DEFAULT_MODELS.asr),
   /** Vídeo: imagen a vídeo con el retrato como primer fotograma (5 s a 720p ≈ 0,28 $). */
-  video: process.env.VENICE_VIDEO_MODEL ?? "wan-2.6-flash-image-to-video",
+  video: model("VENICE_VIDEO_MODEL", DEFAULT_MODELS.video),
 };
 
 /**

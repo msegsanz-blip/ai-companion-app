@@ -1,0 +1,55 @@
+{
+ "source": "GET https://api.venice.ai/api/v1/models?type=tts (2026-12-21)",
+ "data": [
+  {
+   "id": "tts-gemini-3-8-flash",
+   "type": "tts",
+   "model_spec": {
+    "pricing": {
+     "input": {
+      "usd": 56.25,
+      "diem": 56.25
+     }
+    },
+    "default_format": "wav",
+    "supported_formats": [
+     "wav"
+    ],
+    "voices": [
+     "Achernar",
+     "Achird",
+     "Algenib",
+     "Algieba",
+     "Alnilam",
+     "Aoede",
+     "Autonoe",
+     "Callirrhoe",
+     "Charon",
+     "Despina",
+     "Enceladus",
+     "Erinome",
+     "Fenrir",
+     "Gacrux",
+     "Iapetus",
+     "Kore",
+     "Laomedeia",
+     "Leda",
+     "Orus",
+     "Puck",
+     "Pulcherrima",
+     "Rasalgethi",
+     "Sadachbia",
+     "Sadaltager",
+     "Schedar",
+     "Sulafat",
+     "Umbriel",
+     "Vindemiatrix",
+     "Zephyr",
+     "Zubenelgenubi"
+    ],
+    "offline": false,
+    "privacy": "anonymized"
+   }
+  }
+ ]
+}

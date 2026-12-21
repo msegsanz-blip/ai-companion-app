@@ -1,7 +1,8 @@
 // Genera las muestras de voz de «Editar pareja» (public/voices/<voz>.mp3): UNA por voz de Gemini del catálogo
 // (src/lib/voice/catalog.ts), con la misma frase neutra para poder compararlas. Son archivos estáticos: escucharlas
 // no consume créditos ni llama al proveedor.
-// ES DE PAGO (Gemini TTS vía Venice, 187,50 $ por millón de caracteres): úsalo solo con autorización.
+// ES DE PAGO (Gemini 3.8 Flash TTS vía Venice, 56,25 $ por millón de caracteres): úsalo solo con autorización.
+// El modelo solo devuelve WAV: se convierte a MP3 con ffmpeg (las muestras son archivos estáticos ligeros).
 // - Por defecto solo muestra el plan y el coste estimado. Con --apply genera las que faltan (--force: todas).
 // - Tope de gasto (--max-usd, por defecto 0,20): no se hace ninguna llamada que pudiera superarlo.
 // - Duración esperada 4–7 s (ffprobe); si una queda fuera, se repite UNA vez como máximo, dentro del tope.
@@ -18,9 +19,10 @@ const args = process.argv.slice(2);
 const APPLY = args.includes("--apply");
 const FORCE = args.includes("--force");
 const MAX_USD = Number(args[args.indexOf("--max-usd") + 1]) || 0.2;
-const USD_PER_CHAR = 187.5 / 1e6;
+const USD_PER_CHAR = 56.25 / 1e6;
 const BASE = process.env.VENICE_BASE_URL ?? "https://api.venice.ai/api/v1";
-const MODEL = process.env.VENICE_TTS_MODEL ?? "tts-gemini-3-1-flash";
+const MODEL = process.env.VENICE_TTS_MODEL ?? "tts-gemini-3-8-flash";
+const FORMAT = MODEL === "tts-gemini-3-8-flash" ? "wav" : "mp3";
 const OUT = path.join(root, "public/voices");
 if (!TEXT || !voices.length) throw new Error("No se encontró la frase o las voces en el catálogo.");
 
@@ -42,7 +44,7 @@ for (const voice of todo) {
     const res = await fetch(`${BASE}/audio/speech`, {
       method: "POST",
       headers: { Authorization: `Bearer ${process.env.VENICE_API_KEY ?? "proxy"}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ model: MODEL, voice, input: TEXT, response_format: "mp3" }),
+      body: JSON.stringify({ model: MODEL, voice, input: TEXT, response_format: FORMAT }),
     });
     spent += perCall; // se cuenta aunque falle: el tope nunca se supera
     if (res.status === 401 || res.status === 402 || res.status === 403) {
@@ -52,7 +54,13 @@ for (const voice of todo) {
       process.exit(1);
     }
     if (!res.ok) { console.log(`${voice}: error ${res.status} (intento ${attempt})`); continue; }
-    fs.writeFileSync(file, Buffer.from(await res.arrayBuffer()));
+    const raw = Buffer.from(await res.arrayBuffer());
+    if (FORMAT === "wav") {
+      const tmp = `${file}.wav`;
+      fs.writeFileSync(tmp, raw);
+      execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-i", tmp, "-codec:a", "libmp3lame", "-b:a", "96k", file]);
+      fs.unlinkSync(tmp);
+    } else fs.writeFileSync(file, raw);
     seconds = duration(file);
     console.log(`${voice}: ${seconds.toFixed(2)} s, ${fs.statSync(file).size} bytes (intento ${attempt})`);
     if (seconds >= 4 && seconds <= 7) break;

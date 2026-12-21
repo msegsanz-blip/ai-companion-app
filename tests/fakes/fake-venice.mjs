@@ -37,6 +37,17 @@ http.createServer(async (req, res) => {
     const body = JSON.parse(raw.toString());
     calls.speechInputs.push({ model: body.model, voice: body.voice, chars: body.input.length, input: body.input });
     if (body.input.includes("RECHAZAR")) return json(res, 400, { error: "The request was rejected due to content policy violations." });
+    // Como Venice: el modelo retirado da 404 y Gemini 3.8 Flash TTS solo devuelve WAV (otro formato → 400).
+    if (body.model === "tts-gemini-3-1-flash") return json(res, 404, { error: "The model `tts-gemini-3-1-flash` has been deprecated. Please use `tts-gemini-3-8-flash` instead." });
+    if (body.model === "tts-gemini-3-8-flash") {
+      if (body.response_format && body.response_format !== "wav") return json(res, 400, { error: `Unsupported response_format '${body.response_format}'. Supported: wav` });
+      const data = 48000 * 3, b = Buffer.alloc(44 + data);
+      b.write("RIFF", 0); b.writeUInt32LE(36 + data, 4); b.write("WAVE", 8); b.write("fmt ", 12); b.writeUInt32LE(16, 16);
+      b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(24000, 24); b.writeUInt32LE(48000, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34);
+      b.write("data", 36); b.writeUInt32LE(data, 40);
+      res.writeHead(200, { "Content-Type": "audio/wav" });
+      return res.end(b);
+    }
     res.writeHead(200, { "Content-Type": "audio/mpeg" });
     return res.end(mp3);
   }

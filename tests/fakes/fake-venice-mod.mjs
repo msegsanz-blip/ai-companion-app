@@ -1,7 +1,7 @@
 // Fake Venice for free moderation / visual-age tests. Records what every model receives.
 // Markers in the texts drive the fake decisions: [[minor]] [[uncertain]] [[down]] [[composer_girl]]
 // [[provider_reject]] [[blur]] [[reply_affection]] [[reply_minor]] [[tts_reject]]
-// Voz: [[tts_prohibited]] [[tts_500]] [[tts_timeout]] [[tts_slow]] (1,5 s) [[reply_long]] [[reply_emoji]]; nota de voz con «HALLUCINATE» o «ASRFAIL» (500) en los bytes; [[deny_voice]] [[deny_voice_twice]] [[deny_voice_trim]] [[long_tts_fail]].
+// Voz: [[tts_prohibited]] [[tts_500]] [[tts_deprecated]] (cabeceras x-venice-deprecated) [[tts_timeout]] [[tts_slow]] (1,5 s) [[reply_long]] [[reply_emoji]]; nota de voz con «HALLUCINATE» o «ASRFAIL» (500) en los bytes; [[deny_voice]] [[deny_voice_twice]] [[deny_voice_trim]] [[long_tts_fail]].
 // Vídeo: [[video_late]] termina VID.lateMs después de encolarse; /__videomode?lateMs=ms&fail=N&kind=500|nonjson|reset|429&slowBody=ms&holdRetrieve=ms
 //   (fail: las N siguientes consultas fallan de forma transitoria; slowBody: el MP4 tarda ese tiempo en descargarse;
 //   reset: la descarga se corta a mitad). Tras /video/complete, consultar ese trabajo devuelve 404 (medio borrado).
@@ -24,6 +24,16 @@ const json = (res, status, body, headers = {}) => { res.writeHead(status, { "Con
 const reply = (content) => ({ choices: [{ message: { content } }], usage: { prompt_tokens: 1200, completion_tokens: Math.ceil(content.length / 4) } });
 // MP3 de 128 kbps con la duración pedida (cabecera MPEG-1 capa III válida): para probar el máximo de 20 s.
 const mp3Of = (seconds) => { const b = Buffer.alloc(Math.round(16000 * seconds)); b.set([0xff, 0xfb, 0x90, 0x64]); return b; };
+// WAV PCM 24 kHz, 16 bits, mono (el formato de Gemini 3.8 Flash TTS): 48.000 bytes por segundo.
+const wavOf = (seconds) => {
+  const data = Math.round(48000 * seconds), b = Buffer.alloc(44 + data);
+  b.write("RIFF", 0); b.writeUInt32LE(36 + data, 4); b.write("WAVE", 8); b.write("fmt ", 12); b.writeUInt32LE(16, 16);
+  b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(24000, 24); b.writeUInt32LE(48000, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34);
+  b.write("data", 36); b.writeUInt32LE(data, 40); return b;
+};
+// Como Venice: el modelo retirado responde 404 con el sustituto; Gemini 3.8 solo admite WAV (otro formato → 400).
+const RETIRED_TTS = { "tts-gemini-3-1-flash": "tts-gemini-3-8-flash" };
+const WAV_ONLY = new Set(["tts-gemini-3-8-flash"]);
 const text = (m) => (typeof m.content === "string" ? m.content : m.content.map((c) => c.text ?? "").join(" "));
 
 http.createServer(async (req, res) => {
@@ -115,6 +125,7 @@ http.createServer(async (req, res) => {
     if (lastUser.includes("[[tts_reject]]")) return json(res, 200, reply("Esta respuesta la rechazará el audio TTSREJECT."));
     if (lastUser.includes("[[tts_prohibited]]")) return json(res, 200, reply("Respuesta sensual que Gemini bloquea TTSPROHIBITED."));
     if (lastUser.includes("[[tts_500]]")) return json(res, 200, reply("Respuesta normal TTS500."));
+    if (lastUser.includes("[[tts_deprecated]]")) return json(res, 200, reply("Te lo digo con mi voz TTSDEPRECATED."));
     if (lastUser.includes("[[tts_timeout]]")) return json(res, 200, reply("Respuesta normal TTSSLOW."));
     if (lastUser.includes("[[tts_slow]]")) return json(res, 200, reply("Respuesta normal TTSDELAY."));
     // Venice no responde (bloque C, IA-3): la app debe cortar por su tiempo máximo y devolver el mensaje contado.
@@ -183,15 +194,24 @@ http.createServer(async (req, res) => {
   if (path === "/video/complete") { (S.completes ??= []).push(body.queue_id); return json(res, 200, { success: true }); }
   if (path === "/audio/speech") {
     S.speech.push(body.input);
+    (S.speechReq ??= []).push({ model: body.model, voice: body.voice, format: body.response_format ?? null });
+    // Modelo que desaparece sin sustituto (retirada sin redirección): 404 como Venice.
+    if (body.model.startsWith("tts-desaparecido")) return json(res, 404, { error: `The model \`${body.model}\` does not exist.` });
+    if (RETIRED_TTS[body.model]) return json(res, 404, { error: `The model \`${body.model}\` has been deprecated. Please use \`${RETIRED_TTS[body.model]}\` instead.` });
+    const wav = WAV_ONLY.has(body.model);
+    if (wav && body.response_format && body.response_format !== "wav") return json(res, 400, { error: `Unsupported response_format '${body.response_format}' for ${body.model}. Supported: wav` });
+    const audioOf = (seconds) => (wav ? wavOf(seconds) : mp3Of(seconds));
+    const headers = { "Content-Type": wav ? "audio/wav" : "audio/mpeg" };
+    if (body.input.includes("TTSDEPRECATED")) Object.assign(headers, { "x-venice-deprecated": "true", "x-venice-deprecated-replacement": "tts-gemini-9-flash", "x-venice-model-deprecation-date": "2027-01-15", "x-venice-model-deprecation-warning": "This model is scheduled for deprecation on 2027-01-15." });
     if (body.input.includes("TTSREJECT")) return json(res, 400, { error: "The request was rejected due to content policy violations." });
     if (body.input.includes("TTSPROHIBITED")) return json(res, 400, { error: { message: "Generation blocked: PROHIBITED_CONTENT" } });
     if (body.input.includes("TTS500")) return json(res, 500, { error: "Internal server error" });
-    if (body.input.includes("TTSMEASURE")) { res.writeHead(200, { "Content-Type": "audio/mpeg" }); return res.end(mp3Of(body.input.length / 10)); }
-    if (body.input.includes("TTSLONGALWAYS")) { res.writeHead(200, { "Content-Type": "audio/mpeg" }); return res.end(mp3Of(30)); }
+    if (body.input.includes("TTSMEASURE")) { res.writeHead(200, headers); return res.end(audioOf(body.input.length / 10)); }
+    if (body.input.includes("TTSLONGALWAYS")) { res.writeHead(200, headers); return res.end(audioOf(30)); }
     if (body.input.includes("TTSDELAY")) await new Promise((r) => setTimeout(r, 1500));
-    if (body.input.includes("TTSSLOW")) { await new Promise((r) => setTimeout(r, 8000)); res.writeHead(200, { "Content-Type": "audio/mpeg" }); return res.end(mp3); }
-    res.writeHead(200, { "Content-Type": "audio/mpeg" });
-    return res.end(mp3);
+    if (body.input.includes("TTSSLOW")) { await new Promise((r) => setTimeout(r, 8000)); res.writeHead(200, headers); return res.end(wav ? audioOf(4) : mp3); }
+    res.writeHead(200, headers);
+    return res.end(wav ? audioOf(4) : mp3);
   }
   json(res, 404, { error: `fake: ${path}` });
 }).listen(Number(PORT), () => console.log(`fake venice (moderation) on ${PORT}`));

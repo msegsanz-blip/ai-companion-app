@@ -174,7 +174,10 @@ export async function loadCompanion(session: Session, characterId: string): Prom
   const conv = await getConversation(session, characterId);
   if (!conv) return null;
   const [messages, audio] = await Promise.all([getMessages(session, conv.id), listMessageAudio(session, conv.character.id)]);
-  for (const m of messages) if (audio.has(m.id)) m.audioUrl = mediaUrl(messageAudioPath(session, conv.character.id, m.id));
+  for (const m of messages) {
+    const ext = audio.get(m.id);
+    if (ext) m.audioUrl = mediaUrl(messageAudioPath(session, conv.character.id, m.id, ext));
+  }
   return { state: { character: toCharacter(conv.character), messages, memory: conv.memory }, conversation: conv };
 }
 
@@ -183,16 +186,22 @@ export async function loadCompanion(session: Session, characterId: string): Prom
 /**
  * El audio de una respuesta de la pareja vive en una ruta fija de Storage, derivada del id del
  * mensaje: no hace falta ninguna columna nueva y un audio ya generado nunca se vuelve a pagar.
+ * La extensión sigue el formato real del audio: WAV (Gemini 3.8 Flash TTS) o MP3 (notas anteriores).
  */
-export const messageAudioPath = (session: Session, characterId: string, messageId: string) =>
-  `${session.userId}/${characterId}/tts-${messageId}.mp3`;
+export const messageAudioPath = (session: Session, characterId: string, messageId: string, ext: "mp3" | "wav" = "mp3") =>
+  `${session.userId}/${characterId}/tts-${messageId}.${ext}`;
 
-/** Ids de los mensajes que ya tienen audio generado (una sola consulta a Storage). */
-export async function listMessageAudio(session: Session, characterId: string): Promise<Set<string>> {
+/** Audio ya generado por mensaje → su extensión (una sola consulta a Storage). */
+export async function listMessageAudio(session: Session, characterId: string): Promise<Map<string, "mp3" | "wav">> {
   const { data } = await session.supabase.storage
     .from(MEDIA_BUCKET)
     .list(`${session.userId}/${characterId}`, { limit: 1000, search: "tts-" });
-  return new Set((data ?? []).map((f) => f.name.match(/^tts-(.+)\.mp3$/)?.[1]).filter((id): id is string => Boolean(id)));
+  const out = new Map<string, "mp3" | "wav">();
+  for (const f of data ?? []) {
+    const m = f.name.match(/^tts-(.+)\.(mp3|wav)$/);
+    if (m) out.set(m[1], m[2] as "mp3" | "wav");
+  }
+  return out;
 }
 
 /**
@@ -228,7 +237,7 @@ export async function downloadMedia(session: Session, path: string) {
 
 const extFor = (mime: string) =>
   mime.startsWith("audio/")
-    ? mime.includes("mpeg") ? "mp3" : mime.includes("mp4") || mime.includes("aac") ? "m4a" : mime.includes("ogg") ? "ogg" : "webm"
+    ? mime.includes("mpeg") ? "mp3" : mime.includes("wav") ? "wav" : mime.includes("mp4") || mime.includes("aac") ? "m4a" : mime.includes("ogg") ? "ogg" : "webm"
     : mime.includes("png") ? "png" : mime.includes("jpeg") ? "jpg" : mime.includes("mp4") ? "mp4" : "webp";
 
 export async function createCharacter(

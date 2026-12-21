@@ -17,7 +17,7 @@
 >     y la transcripción sigue el mismo camino que un mensaje escrito: moderación, conversación, memoria y peticiones
 >     de foto o vídeo. La nota se ve en el chat con su reproductor y su transcripción.
 >   - **Respuesta hablada, decidida en el servidor:** a una nota de voz, la pareja responde siempre con audio
->     (Gemini TTS, `tts-gemini-3-1-flash`) y su transcripción. A un mensaje escrito responde solo con texto, salvo
+>     (Gemini 3.8 Flash TTS, `tts-gemini-3-8-flash`, en WAV) y su transcripción. A un mensaje escrito responde solo con texto, salvo
 >     que pida expresamente un audio («mándame un audio», «quiero oír tu voz»…; regla local sin coste en
 >     `src/lib/voice/intent.ts`). No hay ningún botón para generar audio a demanda.
 >   - El audio se genera una sola vez, en la misma petición que el texto, con el texto exacto que se muestra y la
@@ -98,7 +98,7 @@ ajusta solo la cara al retrato en los planos de cuerpo entero (+0,04 $ por foto 
 | Chat | `POST /chat/completions` | `gemma-4-uncensored` | ~0,0001 $ por mensaje |
 | Fotos en el chat (mismo personaje) | `POST /image/edit`, con el retrato como **imagen de referencia** | `seedream-v5-5-edit` | 0,026 $ por foto |
 | Vídeos en el chat | `POST /video/queue` y `/video/retrieve`, con el retrato como **primer fotograma** | `wan-2.6-flash-image-to-video` (5 s, 720p, con audio) | 0,28 $ por vídeo |
-| Voz de la pareja (bajo demanda) | `POST /audio/speech` | `tts-gemini-3-1-flash` | ~0,05 $ por nota de 20 s |
+| Voz de la pareja (bajo demanda) | `POST /audio/speech` | `tts-gemini-3-8-flash` (WAV; sustituye a `tts-gemini-3-1-flash`, retirado el 18-12-2026) | ~0,008 $ por nota típica (150 caracteres), ~0,017 $ por nota de 20 s (300) |
 | Transcripción de notas de voz | `POST /audio/transcriptions` | `openai/whisper-large-v3` | 0,0001 $ por segundo |
 | Moderación y memoria | `POST /chat/completions` con JSON Schema (y visión para las imágenes) | `qwen3-6-35b-a3b` | < 0,001 $ por comprobación |
 
