@@ -2,13 +2,36 @@
 
 **Última sesión:** 2026-12-15 (ver 5n) · Anterior: 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
 
+## Sesión 5v (2026-12-21): retrato coherente con el chat — alternativa A (solo Preview, solo simulado)
+- **Diagnóstico**: retrato y fotos del chat comparten la moderación (reglas locales + clasificador) y el control visual
+  de edad. Diferían en tres puntos: `safe_mode` (retrato con `VENICE_SAFE_MODE`, activado; chat con
+  `VENICE_PHOTO_SAFE_MODE`, recomendado `false` en Preview el 1-12), modelo (`seedream-v5-5` frente al de edición) y
+  prompt (el retrato sustituía atributos físicos y obligaba a ir vestida, cambios de 5t/5u).
+- **Cambios (autorizados por el titular)**:
+  - Retrato con la descripción ÍNTEGRA: se eliminan `imageAppearance` y `PORTRAIT_DRESSED`.
+  - `PORTRAIT_CLOTHING`: la ropa o la desnudez las decide la descripción; si no dice nada, ropa acorde con la descripción.
+  - Plano de cintura para arriba, para que el tipo de cuerpo quede en la referencia.
+  - `safe_mode` del retrato (`venicePortraitSafeMode`, `src/lib/venice/safe-mode.ts`): fuera de Producción sigue al de
+    las fotos del chat; en Producción sigue `VENICE_SAFE_MODE`, como antes. `/api/status` muestra el valor efectivo.
+  - Fotos del chat (`SCENE_CLOTHING`): la ropa sale solo de la escena pedida, no del retrato ni de la descripción. Si la
+    escena no dice nada, ropa acorde con ella. La identidad física sigue saliendo del retrato y de la descripción
+    íntegra.
+  - Sin cambios en la moderación, el control de edad, los modelos ni las variables de Vercel.
+- **Pendientes**:
+  - Validación real con coste, sin autorizar aún. Hay que comprobar si `seedream-v5-5` acepta desnudez con
+    `safe_mode: false` o la rechaza por su propia política.
+  - Que en Preview `VENICE_PHOTO_SAFE_MODE=false`: no verificado, porque el token de Vercel no es válido. El titular
+    puede verlo en `/api/status`.
+  - El vídeo sin fotos previas parte del retrato tal cual (continuidad del fotograma): si el retrato es desnudo, el
+    vídeo también.
+
 ## Sesión 5u (2026-12-21): retratos reales tras la recarga de Venice (Preview, gasto 0,2422 $ de 0,25 $ autorizados)
 - Venice operativo de nuevo: 10,098 $, `accessPermitted: true`, tier paid. Saldo final tras las pruebas: 9,856 $.
 - 6 retratos reales con la interfaz móvil (`/crear` a 390 px, Venice real, Supabase simulado). Con `PORTRAIT_DRESSED`
   (5t), «Mulata pelo afro sexy», la descripción normal y el hombre salieron bien. En cambio, «tetas grandes»,
   «pechos grandes» y «Rubia sexy con buen culo… escote generoso» los difuminó el proveedor (`safe_mode`,
   `blurred_by_provider`). La moderación de Kascai los había dejado pasar, y el intento se devolvió.
-- **Corrección** (`imageAppearance` en `src/lib/persona.ts`): solo en el prompt del generador de imagen, los términos
+- **Corrección (sustituida en 5v por decisión del titular)** (`imageAppearance` en `src/lib/persona.ts`): solo en el prompt del generador de imagen, los términos
   coloquiales o sexuales sobre el cuerpo pasan a descriptores de figura («tetas grandes» → «curvy, full-figured
   silhouette», «buen culo» → «curvy hips», «escote generoso» → «elegant neckline», «sexy» → «attractive»). Además,
   `PORTRAIT_DRESSED` pide ropa que cubra el pecho, sin escote, lencería ni bañador.

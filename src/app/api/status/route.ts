@@ -1,5 +1,5 @@
 import { connection, NextResponse } from "next/server";
-import { voiceProvider, faceRefineMode, mediaDebugEnabled, veniceModels, venicePhotoSafeMode, veniceSafeMode, videoSettings } from "@/lib/venice/config";
+import { voiceProvider, faceRefineMode, mediaDebugEnabled, veniceModels, venicePhotoSafeMode, venicePortraitSafeMode, videoSettings } from "@/lib/venice/config";
 import { isSupabaseConfigured } from "@/lib/server/store";
 import { checkSupabaseConfig } from "@/lib/supabase/config-check";
 
@@ -17,7 +17,7 @@ export async function GET() {
     veniceKeyConfigured: Boolean(process.env.VENICE_API_KEY),
     models: veniceModels,
     video: videoSettings,
-    safeMode: { portrait: veniceSafeMode, chatPhotos: venicePhotoSafeMode },
+    safeMode: { portrait: venicePortraitSafeMode, chatPhotos: venicePhotoSafeMode },
     faceRefine: faceRefineMode,
     voiceProvider: voiceProvider ?? "sin configurar (notas de voz desactivadas)",
     sensitiveDebugLogs: mediaDebugEnabled(),

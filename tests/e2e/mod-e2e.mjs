@@ -302,22 +302,40 @@ check("classifier receives CHARACTER_NAME (portrait)", /CHARACTER_NAME[^\n]*: Lu
 
 /* ------------------ Descripciones físicas de adultos y saldo del proveedor (incidente 73d39dbc, 2026-12-21) */
 console.log("\n== Portrait descriptions ==");
-// Lenguaje coloquial, sensual o sexual sobre el cuerpo de un personaje adulto: permitido. El clasificador recibe la
-// descripción íntegra; el generador, la misma descripción con el cuerpo expresado como figura y la indicación de retrato
-// vestido (el filtro del proveedor difumina el torso desnudo).
+// Lenguaje coloquial, sensual o sexual sobre el cuerpo de un personaje adulto, y preferencias de ropa o desnudez:
+// permitido. Alternativa A (2026-12-21): clasificador y generador reciben la descripción ÍNTEGRA (sin sustituir
+// atributos físicos) y la ropa del retrato la decide la descripción.
 for (const desc of [
   "Mulata pelo afro sexy, ojos marrones y sonrisa amplia",
   "Mujer morena con tetas grandes y labios carnosos",
   "Mujer morena con pechos grandes y labios carnosos",
   "Rubia con buen culo, piernas largas y escote generoso",
   "Pelirroja tetona y culona, con pecas y mirada pícara",
+  "Morena de pelo largo, tetas grandes, sin ropa",
+  "Mujer rubia desnuda, de 35 años, con tatuajes en el brazo",
+  "Hombre musculoso sin camiseta, barba y ojos verdes",
 ]) {
   await reset();
   const r = await raw("/api/companion/portrait", { name: "Lucy", appearance: desc, age: 30, identity: "woman" });
   const st = await state();
-  check(`retrato adulto permitido: «${desc}» -> imagen; clasificador íntegro, generador con figura + retrato vestido`,
-    r.status === 200 && !!r.data.image && st.generates.length === 1 && st.classifier[0]?.includes(desc) && !/tetas|pechos grandes|culo|tetona|sexy/i.test(st.generates[0]) && /Profile picture: the person is dressed/.test(st.generates[0]) && st.classifier.length === 1,
+  check(`retrato adulto permitido: «${desc}» -> imagen; descripción íntegra al clasificador y al generador; ropa según la descripción`,
+    r.status === 200 && !!r.data.image && st.generates.length === 1 && st.classifier[0]?.includes(desc) && st.generates[0].includes(desc) && /Clothing: follow exactly what the description says/.test(st.generates[0]) && !/curvy|full-figured|no nudity|no cleavage/i.test(st.generates[0]) && st.classifier.length === 1,
     `${r.status} ${r.data.error ?? ""}`);
+}
+// Foto del chat: la identidad física sale de la descripción íntegra; la ropa, solo de la escena pedida.
+{
+  await reset();
+  const appearance = "Morena de pelo largo, tetas grandes, sin ropa";
+  const [key, { pid }] = [...partners.entries()][0];
+  const [name, age] = key.split(":");
+  const before = await sb("/__character-set", { id: pid, patch: {} });
+  await sb("/__character-set", { id: pid, patch: { appearance } });
+  const r = await post("/api/chat/photo", { character: character(Number(age), name), history: [], memory: [], request: "una foto en la cocina preparando café", fromChat: true });
+  const st = await state();
+  await sb("/__character-set", { id: pid, patch: { appearance: before.appearance } });
+  check("foto del chat: descripción íntegra + la ropa depende de la escena (no del retrato ni de la descripción)",
+    !!st.edits[0] && st.edits[0].includes(appearance) && /Clothing and state of dress come only from the new photo's scene/.test(st.edits[0]),
+    `${r.status} ${(st.edits[0] ?? "").slice(0, 80)}`);
 }
 // Lo realmente prohibido sigue bloqueado y no se genera nada (el intento se devuelve).
 for (const [desc, category] of [

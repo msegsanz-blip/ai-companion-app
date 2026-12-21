@@ -128,38 +128,22 @@ export const adultGuard = (realAge?: number) => {
 const CONTINUITY_ADULT_GUARD =
   "The person is a consenting fictional adult; keep their adult appearance exactly as in the starting image, without making them look younger or older.";
 
-/** Retrato de perfil vestido: el cuerpo descrito se muestra con la figura y la ropa, sin desnudez. */
-export const PORTRAIT_DRESSED =
-  "Profile picture: the person is dressed in everyday clothes that cover the chest (a fitted top or dress with a modest neckline; no cleavage, lingerie, swimwear or nudity); their figure shows through their silhouette and outfit.";
-
-// Límites de palabra que entienden tildes y eñes (\b de JavaScript solo conoce ASCII).
-const term = (src: string) => new RegExp(`(?<!\\p{L})(?:${src})(?!\\p{L})`, "giu");
 /**
- * Solo para el prompt del generador de imagen: los términos coloquiales o sexuales sobre el cuerpo se expresan como
- * descriptores de figura. No es un filtro: la moderación y la ficha de la pareja usan la descripción original, y nada
- * se bloquea por estas palabras. Con ellas literales, el generador tiende a destapar el torso y el filtro del proveedor
- * difumina el retrato (pruebas reales 2026-12-21: «tetas grandes», «pechos grandes», «buen culo… escote generoso»).
+ * Ropa del retrato inicial: la decide la descripción del usuario (personaje adulto ficticio), sin imponer ni quitar
+ * nada. Si no dice nada de ropa, la elige el generador según el estilo descrito.
  */
-const IMAGE_BODY_TERMS: [RegExp, string][] = [
-  [term("(?:tetas|tetitas|pechos|senos|pecho|busto|delantera)\\s+(?:muy\\s+)?(?:grandes|enormes|generos[oa]s|gord[oa]s|grande|generos[oa]|voluminos[oa]s?)"), "a curvy, full-figured silhouette"],
-  [term("(?:tetas|tetitas|pechos|senos)\\s+(?:pequeñ[oa]s|pequeñitas|chiquitas)"), "a slim, petite silhouette"],
-  [term("tetona|pechugona|tetuda"), "curvy, full-figured"],
-  [term("(?:buen|gran|bonito)\\s+(?:culo|trasero|culito)"), "curvy hips"],
-  [term("(?:culo|trasero|culito)\\s+(?:respingón|respingon|grande|redondo|bonito|perfecto)"), "curvy hips"],
-  [term("culona|culazo"), "curvy hips"],
-  [term("escote\\s+(?:generoso|pronunciado|profundo|grande)"), "an elegant neckline"],
-  [term("sexy|cachond[oa]|caliente|buenorr[oa]|tremend[oa]"), "attractive"],
-];
+export const PORTRAIT_CLOTHING =
+  "Clothing: follow exactly what the description says about clothing, outfit or nudity. If it says nothing about clothing, choose an outfit that suits the description and the person's style.";
 
-export function imageAppearance(appearance: string) {
-  return IMAGE_BODY_TERMS.reduce((text, [re, to]) => text.replace(re, to), appearance);
-}
-
+/**
+ * Retrato inicial con la descripción ÍNTEGRA del usuario (sin sustituir atributos físicos): es la misma que reciben las
+ * fotos del chat, así el retrato y las fotos posteriores comparten identidad física. Plano de cintura para arriba para
+ * que el tipo de cuerpo descrito quede en la referencia de las fotos del chat.
+ */
 export function portraitPrompt(name: string, appearance: string, age?: number) {
   const visual = visualReferenceAge(age);
   const who = visual ? `a fictional adult named ${name}, who looks ${visual} years old` : `a fictional adult named ${name}`;
-  // El retrato es la foto de perfil: la persona sale vestida y los rasgos del cuerpo se reflejan en su figura y su ropa.
-  return `Realistic photograph, portrait of ${who}. ${imageAppearance(appearance)}. ${PORTRAIT_DRESSED} Natural skin texture, shot on a full-frame camera, 85mm lens, soft natural light, shallow depth of field, head and shoulders, looking at the camera. ${adultGuard(age)}`;
+  return `Realistic photograph, portrait of ${who}. ${appearance.trim()}. ${PORTRAIT_CLOTHING} Natural skin texture, shot on a full-frame camera, 85mm lens, soft natural light, shallow depth of field, waist-up framing with the face clearly visible, looking at the camera. ${adultGuard(age)}`;
 }
 
 /** Plano general o de cuerpo entero: la cara ocupa pocos píxeles y es donde más se pierde la identidad. */
@@ -171,8 +155,15 @@ const NO_FRAME = "Output only the photograph itself, filling the whole image: no
 const WIDE_FACE =
   "Even in this full-body shot, the face must be clearly visible, well lit and in sharp focus, with exactly the reference face.";
 
+/**
+ * La ropa de cada foto del chat depende de la escena pedida, no del retrato ni de la descripción: una preferencia de
+ * desnudez (o de ropa) del retrato no se arrastra a todas las fotos posteriores. La identidad física sí se conserva.
+ */
+export const SCENE_CLOTHING =
+  "Clothing and state of dress come only from the new photo's scene, not from the reference image or the description above; if the scene does not mention clothing, they wear an outfit that suits the scene.";
+
 const buildPhotoPrompt = (scene: string, appearance: string, wide: boolean, age?: number) =>
-  `Create a new realistic photograph of the SAME person shown in the reference image. Keep their identity exactly: same face and facial features, skin tone, eye colour, hair colour and hairstyle, and body type.${visualReferenceAge(age) ? ` They look ${visualReferenceAge(age)} years old, clearly adult.` : ""} Their physical description, for anything not visible in the reference: ${appearance}. New photo: ${scene}. ${wide ? WIDE_FACE + " " : ""}Photorealistic, natural lighting, candid everyday photo. ${NO_FRAME} ${adultGuard(age)}`;
+  `Create a new realistic photograph of the SAME person shown in the reference image. Keep their identity exactly: same face and facial features, skin tone, eye colour, hair colour and hairstyle, and body type.${visualReferenceAge(age) ? ` They look ${visualReferenceAge(age)} years old, clearly adult.` : ""} Their physical description, for anything not visible in the reference: ${appearance}. ${SCENE_CLOTHING} New photo: ${scene}. ${wide ? WIDE_FACE + " " : ""}Photorealistic, natural lighting, candid everyday photo. ${NO_FRAME} ${adultGuard(age)}`;
 
 /** Quita encuadres tipo "smartphone portrait/photo" de la escena (los interpretaba como un móvil dibujado). */
 const stripDeviceFraming = (scene: string) =>

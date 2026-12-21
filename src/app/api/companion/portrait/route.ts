@@ -6,7 +6,7 @@ import { AgeCheckError, assertImageShowsAdult, logAgeCheck, moderateContent } fr
 import { logSafety } from "@/lib/safety/log";
 import { getSession, isSupabaseConfigured, partnerLimitError, type Session } from "@/lib/server/store";
 import { portraitAttempt, portraitRefund } from "@/lib/server/billing";
-import { VeniceError, veniceSafeMode } from "@/lib/venice/config";
+import { VeniceError, venicePortraitSafeMode } from "@/lib/venice/config";
 import { publicText } from "@/lib/kascai/errors";
 import { MAX_APPEARANCE_LENGTH } from "@/lib/safety/moderation";
 import { isValidCharacterAge, portraitPrompt } from "@/lib/persona";
@@ -83,7 +83,7 @@ export async function POST(request: Request) {
     if (image.blurred) {
       logAgeCheck({ ref, source: "portrait", outcome: "blurred_by_provider", blurred: true });
       logSafety({ ref, stage: "generation", system: "provider", rule: "blurred", outcome: "rejected", part: "portrait" });
-      throw new VeniceError(veniceSafeMode ? PORTRAIT_BLURRED.safeMode : PORTRAIT_BLURRED.plain, 422, "content_policy");
+      throw new VeniceError(venicePortraitSafeMode ? PORTRAIT_BLURRED.safeMode : PORTRAIT_BLURRED.plain, 422, "content_policy");
     }
     await assertImageShowsAdult(image.base64, image.mime, { ref, source: "portrait", blurred: image.blurred });
 

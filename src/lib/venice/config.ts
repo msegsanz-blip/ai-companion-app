@@ -9,6 +9,7 @@ import "server-only";
  * variables de entorno sin tocar código.
  */
 import { DEFAULT_MODELS, resolveModel } from "./models";
+import { photoSafeModeFor, portraitSafeModeFor } from "./safe-mode";
 
 /**
  * Modelo configurado (variable de entorno o valor por defecto). Si apunta a un modelo que Venice ya retiró, se usa su
@@ -69,14 +70,17 @@ export const videoSettings = {
 
 /**
  * safe_mode de Venice difumina las imágenes clasificadas como contenido adulto.
- * - VENICE_SAFE_MODE: retrato inicial (/image/generate). Por defecto activado.
  * - VENICE_PHOTO_SAFE_MODE: fotos del chat (/image/edit y /image/multi-edit). Si no se
  *   define, hereda VENICE_SAFE_MODE. Por defecto activado.
+ * - Retrato inicial (/image/generate): fuera de Producción sigue al de las fotos del chat, para que la creación del
+ *   personaje admita lo mismo que el chat (autorizado solo para Preview, 2026-12-21). En Producción no cambia: sigue
+ *   VENICE_SAFE_MODE (por defecto activado) hasta que el titular decida otra cosa.
  * Los controles propios de la app (menores, consentimiento, personas reales, contenido
  * ilegal y control de edad de la imagen) se aplican siempre, con independencia de esto.
  */
-export const veniceSafeMode = process.env.VENICE_SAFE_MODE !== "false";
-export const venicePhotoSafeMode = (process.env.VENICE_PHOTO_SAFE_MODE ?? process.env.VENICE_SAFE_MODE) !== "false";
+export { photoSafeModeFor, portraitSafeModeFor };
+export const venicePhotoSafeMode = photoSafeModeFor(process.env);
+export const venicePortraitSafeMode = portraitSafeModeFor(process.env);
 
 /**
  * Segunda pasada opcional para reforzar la identidad facial de las fotos del chat:

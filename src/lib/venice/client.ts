@@ -1,5 +1,5 @@
 import "server-only";
-import { VENICE_BASE_URL, VeniceError, getVeniceKey, veniceModels, venicePhotoSafeMode, veniceSafeMode, videoSettings } from "./config";
+import { VENICE_BASE_URL, VeniceError, getVeniceKey, veniceModels, venicePhotoSafeMode, venicePortraitSafeMode, videoSettings } from "./config";
 import { deprecationFromHeaders, sniffAudioMime, ttsFormat } from "./models";
 import { isTtsPolicyRejection } from "@/lib/voice/text";
 
@@ -162,7 +162,7 @@ export async function generateImage(opts: { prompt: string; seed?: number }): Pr
     width: 896,
     height: 1152,
     format: "webp",
-    safe_mode: veniceSafeMode,
+    safe_mode: venicePortraitSafeMode,
     hide_watermark: true,
     variants: 1,
     ...(opts.seed !== undefined ? { seed: opts.seed } : {}),

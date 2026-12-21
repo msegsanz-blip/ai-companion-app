@@ -1,5 +1,21 @@
 # Resultados de pruebas
 
+## 2026-12-21 · Retrato coherente con el chat (alternativa A) — solo simulado, sin coste
+- Unitarias: `npm test` 497/0. `portrait-descriptions` comprueba:
+  - la descripción íntegra, sin sustituciones;
+  - la regla de ropa del retrato;
+  - la ropa de las fotos del chat según la escena, también con prompts recortados a 1.500 caracteres;
+  - `safe_mode` del retrato igual al del chat fuera de Producción, y sin cambios en Producción.
+- `tsc` · `eslint` · `build` correctos.
+- mod-e2e 140/140:
+  - 8 descripciones adultas, entre ellas «sin ropa», «desnuda» y «sin camiseta», llegan íntegras al clasificador y al
+    generador;
+  - los casos prohibidos de menores siguen bloqueados y se devuelve el intento;
+  - foto del chat con descripción «sin ropa»: el prompt de edición lleva la descripción íntegra y la regla de ropa por
+    escena.
+- Resto de E2E simuladas: errors 72 · chat-mobile 86 · identity-voice 60 · voice-billing 41 · voice-incident 31.
+- No se ha validado con Venice real (pendiente de autorización y presupuesto).
+
 ## 2026-12-21 · Retratos reales tras la recarga de Venice — gasto real 0,2422 $ (tope 0,25 $)
 Interfaz móvil real (`/crear`, 390×844), Venice real (`seedream-v5-5`, safe mode activo, y `qwen3-6-35b-a3b`),
 Supabase simulado. El gasto se mide con el saldo de `rate_limits`: 10,09838592 $ → 9,85618302 $.

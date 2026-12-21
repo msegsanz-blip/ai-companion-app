@@ -2,14 +2,16 @@
  * Incidente 73d39dbc (2026-12-21): retratos y descripciones físicas.
  * - Las descripciones físicas de adultos ficticios, también coloquiales, sensuales o sexuales («tetas», «culo», «sexy»),
  *   no se bloquean por vocabulario; los indicios de menores siguen bloqueando.
- * - El retrato pide a la persona vestida: la descripción va íntegra y el generador no dibuja un torso desnudo que el
- *   filtro del proveedor difuminaría.
+ * - Alternativa A (2026-12-21, solo Preview): la descripción va ÍNTEGRA al generador (sin sustituir atributos físicos);
+ *   la ropa o desnudez del retrato la decide el usuario; en las fotos del chat la ropa depende de la escena; fuera de
+ *   Producción el safe_mode del retrato sigue al de las fotos del chat.
  * - El aviso de «servicio no disponible» (saldo del proveedor agotado) llega tal cual al usuario, sin el texto genérico.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { scanText } from "../../src/lib/safety/moderation.ts";
-import { imageAppearance, portraitPrompt, PORTRAIT_DRESSED } from "../../src/lib/persona.ts";
+import { photoPrompt, portraitPrompt, PORTRAIT_CLOTHING, SCENE_CLOTHING } from "../../src/lib/persona.ts";
+import { photoSafeModeFor, portraitSafeModeFor } from "../../src/lib/venice/safe-mode.ts";
 import { publicText, statusMessage } from "../../src/lib/kascai/errors.ts";
 
 const ADULT = [
@@ -39,25 +41,48 @@ test("retrato: los indicios de menores siguen bloqueando aunque la descripción 
   }
 });
 
-test("retrato: el prompt de imagen expresa el cuerpo como figura y pide a la persona vestida", () => {
-  const p = portraitPrompt("Lucy", "Mujer morena con tetas grandes y culo respingón", 30);
-  assert.ok(p.includes("Mujer morena con a curvy, full-figured silhouette y curvy hips"), p);
-  assert.doesNotMatch(p, /tetas|culo/);
-  assert.ok(p.includes(PORTRAIT_DRESSED));
-  assert.match(PORTRAIT_DRESSED, /dressed.*cover the chest.*no cleavage, lingerie, swimwear or nudity/);
+test("retrato: la descripción original va íntegra al generador, sin sustituir atributos físicos", () => {
+  for (const d of [
+    "Mujer morena con tetas grandes y culo respingón",
+    "Rubia sexy con buen culo, piernas largas y escote generoso",
+    "Pelirroja tetona, sin ropa, tumbada en la cama",
+    "Mujer de pelo castaño ondulado, ojos verdes, pecas y sonrisa dulce",
+  ]) {
+    const p = portraitPrompt("Lucy", d, 30);
+    assert.ok(p.includes(d), p);
+    assert.ok(p.includes(PORTRAIT_CLOTHING));
+    assert.doesNotMatch(p, /curvy|full-figured|attractive|elegant neckline|modest neckline|no cleavage|no nudity/i);
+  }
 });
 
-test("retrato: suavizado solo de términos corporales, el resto de la descripción intacto", () => {
-  const cases: [string, string][] = [
-    ["Mulata pelo afro sexy", "Mulata pelo afro attractive"],
-    ["Mujer morena con pechos grandes, labios carnosos y mirada pícara", "Mujer morena con a curvy, full-figured silhouette, labios carnosos y mirada pícara"],
-    ["Rubia sexy con buen culo, piernas largas y escote generoso", "Rubia attractive con curvy hips, piernas largas y an elegant neckline"],
-    ["Pelirroja tetona y culona, con pecas", "Pelirroja curvy, full-figured y curvy hips, con pecas"],
-    ["Mujer de pelo castaño ondulado, ojos verdes, pecas y sonrisa dulce", "Mujer de pelo castaño ondulado, ojos verdes, pecas y sonrisa dulce"],
-    ["Hombre con pecho ancho y barba", "Hombre con pecho ancho y barba"],
-    ["Sexysima no es palabra; Tetas Grandes sí", "Sexysima no es palabra; a curvy, full-figured silhouette sí"],
-  ];
-  for (const [input, out] of cases) assert.equal(imageAppearance(input), out, input);
+test("retrato: la ropa o la desnudez las decide la descripción; sin indicación, ropa acorde (sin restricciones añadidas)", () => {
+  assert.match(PORTRAIT_CLOTHING, /follow exactly what the description says about clothing, outfit or nudity/);
+  assert.match(PORTRAIT_CLOTHING, /If it says nothing about clothing, choose an outfit that suits the description/);
+  // Las protecciones de edad del prompt siguen presentes.
+  assert.match(portraitPrompt("Lucy", "sin ropa", 18), /looks 25 years old/);
+});
+
+test("fotos del chat: identidad física de la descripción íntegra; la ropa depende de la escena, no del retrato", () => {
+  const appearance = "Pelirroja tetona, sin ropa";
+  const p = photoPrompt("una foto en la cocina preparando café", appearance, 10000, 30);
+  assert.ok(p.includes(appearance));
+  assert.ok(p.includes(SCENE_CLOTHING));
+  assert.match(SCENE_CLOTHING, /only from the new photo's scene, not from the reference image or the description/);
+  assert.ok(p.indexOf(SCENE_CLOTHING) < p.indexOf("New photo:"));
+  // Con límite de longitud (modelos de 1.500 caracteres) la regla de ropa no se recorta.
+  assert.ok(photoPrompt("x ".repeat(900), "y ".repeat(900), 1500, 30).includes(SCENE_CLOTHING));
+});
+
+test("safe_mode: fuera de Producción el retrato sigue al de las fotos del chat; en Producción no cambia", () => {
+  const preview = { VERCEL_ENV: "preview", VENICE_PHOTO_SAFE_MODE: "false" };
+  assert.equal(photoSafeModeFor(preview), false);
+  assert.equal(portraitSafeModeFor(preview), false);
+  assert.equal(portraitSafeModeFor({ VERCEL_ENV: "preview" }), true);
+  assert.equal(portraitSafeModeFor({ VERCEL_ENV: "preview", VENICE_SAFE_MODE: "false", VENICE_PHOTO_SAFE_MODE: "true" }), true);
+  assert.equal(portraitSafeModeFor({ VENICE_PHOTO_SAFE_MODE: "false" }), false);
+  // Producción: el retrato sigue VENICE_SAFE_MODE (por defecto activado), aunque las fotos del chat lo desactiven.
+  assert.equal(portraitSafeModeFor({ VERCEL_ENV: "production", VENICE_PHOTO_SAFE_MODE: "false" }), true);
+  assert.equal(portraitSafeModeFor({ VERCEL_ENV: "production", VENICE_SAFE_MODE: "false" }), false);
 });
 
 test("errores: el servicio no disponible se muestra con su texto; el 402 genérico ya no tapa el saldo del proveedor", () => {
