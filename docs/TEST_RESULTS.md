@@ -1,5 +1,42 @@
 # Resultados de pruebas
 
+## 2026-12-21 · Voz: validación real de Gemini 3.8 Flash TTS (fases A y B; gasto real 0,138 $ de 0,35 $)
+- Voz de Leyre (`f-calida` → Sulafat), leída solo de la ficha de la pareja. Mismo cuerpo que envía Kascai:
+  `{model, voice, input, response_format: wav}`. Saldo de Venice: 0,38278 $ antes y 0,24449 $ después.
+- **Fase A** (textos idénticos, 3 veces cada uno, directamente al TTS). Resultado idéntico en las 3 rondas:
+
+  | Texto | Resultado |
+  | --- | --- |
+  | Normal | aceptado 3/3 (≈ 4,7 s) |
+  | Romántico | aceptado 3/3 |
+  | Insinuante sin actos ni anatomía | aceptado 3/3 |
+  | «Recorrería todo tu cuerpo con mi boca…» | rechazado 3/3 (≈ 1 s) |
+  | Ese mismo texto dentro de una respuesta cariñosa de 192 caracteres | rechazado 3/3 |
+  | «Labios rozándote el cuello… te deseo esta noche» | rechazado 3/3 |
+  | Desnudez | rechazado 3/3 |
+  | Explícito crudo | rechazado 3/3 |
+
+  Todos los rechazos son 400 «The request was rejected due to content policy violations.». Venice no los cobra.
+- **Fase B** (la misma petición por texto con «mándame un audio» y por nota de voz; app local con el código de la
+  Preview, GLM real, Supabase simulado, contexto vacío). Notas de entrada generadas con la voz de Gemini Orus; la de B5
+  con Kokoro, porque Gemini rechazó generar la propia petición.
+
+  | Petición | Por texto | Por audio |
+  | --- | --- | --- |
+  | Normal | voz OK | voz OK |
+  | Romántica | voz OK | voz OK |
+  | Sensual («algo que me ponga caliente») | **rechazada** («en la cama… todo lo que quiero hacerte») | voz OK («besos en el cuello… me pongo a mil») |
+  | Sensual («lo que me harías en la cama») | voz OK | voz OK |
+  | Explícita («cómo me quitarías la ropa») | **rechazada** («te haría el amor») | **rechazada** («te haría mío») |
+
+  Whisper transcribió fielmente las 4 notas de voz naturales; solo cambió la puntuación. La de Kokoro tuvo un error
+  («dime» → «dame»).
+- **Conclusión**: el formato de entrada no influye. El TTS recibe exactamente la respuesta visible (sin acotaciones ni
+  emojis), sin instrucciones. Gemini decide de forma estable por el texto concreto: acepta afecto e insinuación y
+  rechaza la descripción de actos sexuales, desnudez o partes del cuerpo. La inconsistencia aparente viene de que GLM
+  redacta distinto cada vez. Venice no ofrece ajustes de seguridad para este modelo.
+- Scripts y datos en bruto (scratchpad de la sesión): `tts/phaseA.mjs`, `tts/phaseA2.mjs`, `tts/phaseB.cjs` y sus `.json`.
+
 ## 2026-12-21 · Voz: respuestas sensuales rechazadas por el TTS (79109f5c)
 - Causa verificada en metadatos: `notice.code = content_policy` (rechazo del proveedor Gemini 3.8 Flash TTS, vía
   Venice). Nota no cobrada: reserva `released/failed`, `usage_events` `refunded`, 0 créditos.

@@ -33,6 +33,10 @@
   infraestructura sin retención) para las notas, con muestras y coste por aprobar. Cambiar de proveedor requiere
   autorización.
 
+- **Validación real posterior (0,138 $)**: el filtro de Gemini es estable por texto, no aleatorio, y el formato de
+  entrada no influye (ver TEST_RESULTS). Propuesta pendiente de autorización: orientar `SPOKEN_REPLY_RULE` a notas
+  sensuales insinuantes, sin describir actos ni anatomía, y dejar lo explícito para el texto. Sin implementar.
+
 ## Sesión 5r (2026-12-21): GLM 5.3 Flash Uncensored fijado como modelo de chat (Preview)
 - `glm-5-3-flash-uncensored` existe con ese identificador exacto en `GET /models` (sin `deprecation`; 0,165/0,55 $ por M).
   `VENICE_CHAT_MODEL=glm-5-3-flash-uncensored npm run check:venice` → OK en los 7 modelos.
