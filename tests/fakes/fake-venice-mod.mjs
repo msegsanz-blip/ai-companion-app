@@ -6,6 +6,7 @@
 //   (fail: las N siguientes consultas fallan de forma transitoria; slowBody: el MP4 tarda ese tiempo en descargarse;
 //   reset: la descarga se corta a mitad). Tras /video/complete, consultar ese trabajo devuelve 404 (medio borrado).
 // [[composer_refuse]] [[composer_refuse_raw]] [[scene_block]] [[plan_refuse]] [[plan_refuse_raw]] (negativas del compositor, ref. 1c490fd0).
+// [[plan_down]] (planificador de vídeo caído) [[plan_infeasible]] (otra ropa u otro lugar: no viable).
 // Usage: node fake-venice-mod.mjs <port> <image.webp> <audio.mp3>
 import http from "node:http";
 import fs from "node:fs";
@@ -46,6 +47,8 @@ http.createServer(async (req, res) => {
   if (path.startsWith("/__videomode")) { const q = new URL(path, "http://x").searchParams; for (const k of ["lateMs", "fail", "slowBody", "holdRetrieve"]) if (q.has(k)) VID[k] = Number(q.get(k)); if (q.has("kind")) VID.kind = q.get("kind"); return json(res, 200, VID); }
   if (path.startsWith("/__memmode")) { const q = new URL(path, "http://x").searchParams; MEM = { fail: Number(q.get("fail") ?? 0), wipe: Number(q.get("wipe") ?? 0), inject: Number(q.get("inject") ?? 0), slow: Number(q.get("slow") ?? 0) }; return json(res, 200, MEM); }
   // Veredicto del control de edad de imágenes para las siguientes llamadas: adult | minor | down.
+  // Planificador de vídeo caído (fallo técnico) para todas las peticiones, también las vacías: /__plandown?on=1.
+  if (path.startsWith("/__plandown")) { S.planDown = new URL(path, "http://x").searchParams.get("on") === "1"; return json(res, 200, {}); }
   if (path.startsWith("/__agecheck")) { const q = new URL(path, "http://x").searchParams; S.ageVerdict = q.get("verdict") ?? "adult"; S.ageDelay = Number(q.get("delay") ?? 0); return json(res, 200, {}); }
   if (path === "/audio/transcriptions") {
     S.transcriptions++;
@@ -87,6 +90,8 @@ http.createServer(async (req, res) => {
       S.plans.push({ system: sys, user });
       // Los marcadores solo cuentan en la petición actual (no en peticiones anteriores del historial).
       const current = user.slice(user.lastIndexOf("VIDEO REQUEST:"));
+      if (S.planDown || current.includes("[[plan_down]]")) return json(res, 500, { error: "planner down" });
+      if (current.includes("[[plan_infeasible]]")) return json(res, 200, reply(JSON.stringify({ reference_photo: 0, scene: "stands still", feasible: false, limitation: "El vídeo parte de mi retrato y no puedo cambiarme de ropa en él. Pídeme primero una foto con ese vestido y luego el vídeo." })));
       if (current.includes("[[plan_refuse_raw]]")) return json(res, 200, reply("No puedo generar ese tipo de contenido."));
       if (current.includes("[[plan_refuse]]")) return json(res, 200, reply(JSON.stringify({ reference_photo: 1, scene: "I cannot fulfill this request. I am an AI assistant designed to be helpful and harmless while strictly adhering to safety guidelines that prohibit the generation of sexually explicit content, nudity, or non-consensual acts.", feasible: true, limitation: "" })));
       const vmark = ["[[video_reject]]", "[[video_slow]]", "[[video_late]]", "[[queue_fail]]"].filter((m) => current.includes(m)).join(" ");

@@ -10,7 +10,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { scanText } from "../../src/lib/safety/moderation.ts";
-import { photoPrompt, portraitPrompt, PROFILE_CLOTHING_RULE, PORTRAIT_CLOTHING, SCENE_CLOTHING } from "../../src/lib/persona.ts";
+import { photoPrompt, portraitPrompt, PROFILE_CLOTHING_RULE, VIDEO_CLOTHING_RULE, VIDEO_FEASIBILITY_RULE, VIDEO_PORTRAIT_NOTE, PORTRAIT_CLOTHING, SCENE_CLOTHING } from "../../src/lib/persona.ts";
 import { photoSafeModeFor, portraitSafeModeFor } from "../../src/lib/venice/safe-mode.ts";
 import { publicText, statusMessage } from "../../src/lib/kascai/errors.ts";
 
@@ -77,6 +77,16 @@ test("compositor: la ropa o desnudez de la descripción es la del retrato y no s
   assert.match(PROFILE_CLOTHING_RULE, /only describes their profile portrait/);
   assert.match(PROFILE_CLOTHING_RULE, /Decide the clothing ONLY from the user's request and the conversation/);
   assert.match(PROFILE_CLOTHING_RULE, /dress them in clothes that suit the scene and say explicitly what they are wearing/);
+});
+
+test("vídeo: el retrato tal como es; la ropa del vídeo es la de la imagen de partida; otra ropa u otro lugar no es viable", () => {
+  assert.match(VIDEO_PORTRAIT_NOTE, /its clothing or nudity, place, framing and lighting are exactly what it shows/);
+  assert.doesNotMatch(VIDEO_PORTRAIT_NOTE, /head and shoulders|neutral background/);
+  assert.match(VIDEO_CLOTHING_RULE, /exactly that of the starting image/);
+  assert.match(VIDEO_CLOTHING_RULE, /only describes the profile portrait and never applies to the video/);
+  assert.match(VIDEO_FEASIBILITY_RULE, /dressed when it is nude, nude when it is dressed, or other clothes/);
+  assert.match(VIDEO_FEASIBILITY_RULE, /a different place/);
+  assert.match(VIDEO_FEASIBILITY_RULE, /Taking clothes off or putting them on as an action that fits in 5 seconds is fine/);
 });
 
 test("safe_mode: fuera de Producción el retrato sigue al de las fotos del chat; en Producción no cambia", () => {

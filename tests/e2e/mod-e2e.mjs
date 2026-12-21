@@ -382,7 +382,31 @@ let vr = await videoReq("muévete despacio en la cama [[plan_refuse]]");
 check("video: planner refusal (JSON) -> composition stage, nothing moderated or queued", vr.status === 422 && vr.data.stage === "composition" && vr.data.rule === "composer_refusal_plan" && NOT_MODERATION.test(vr.data.error) && vr.s.classifier.length === 0 && vr.s.queue.length === 0, `${vr.status} ${vr.data.stage} ${vr.data.rule}`);
 vr = await videoReq("muévete despacio en la cama [[plan_refuse_raw]]");
 check("video: planner refusal (plain text) -> NOT replaced by the literal request; nothing queued", vr.status === 422 && vr.data.rule === "composer_refusal_raw" && vr.s.queue.length === 0, `${vr.status} ${vr.data.rule}`);
+// Vídeo y ropa (2026-12-21): la ropa es la de la imagen de partida; otra ropa u otro lugar -> pedir antes una foto;
+// si el planificador falla con una petición concreta, no se anima ninguna imagen (y no se cobra).
+vr = await videoReq("un vídeo con un vestido rojo en la playa [[plan_infeasible]]");
+check("video: otra ropa/lugar -> no viable: aviso de pedir antes una foto; nada moderado, reservado ni encolado",
+  vr.status === 422 && vr.data.stage === "composition" && /Pídeme primero una foto/.test(vr.data.error) && vr.s.queue.length === 0 && vr.s.classifier.length === 0,
+  `${vr.status} ${vr.data.error ?? ""}`);
+vr = await videoReq("un vídeo en la cocina [[plan_down]]");
+check("video: planificador caído con petición concreta -> 503 reintentar, sin animar ninguna imagen ni moderar",
+  vr.status === 503 && vr.data.rule === "plan_failed" && /No se han descontado créditos/.test(vr.data.error) && vr.s.queue.length === 0 && vr.s.classifier.length === 0,
+  `${vr.status} ${vr.data.rule ?? ""} ${vr.data.error ?? ""}`);
+{
+  await reset();
+  await fetch(`${FAKE}/__plandown?on=1`);
+  const r = await post("/api/chat/video", { character: character(19), history: [photoMsg(19)], memory: [], photos: photoPayload(19), request: "", fromChat: true });
+  vr = { ...r, s: await state() };
+  await fetch(`${FAKE}/__plandown?on=0`);
+}
+check("video: planificador caído sin petición concreta -> se anima la imagen más reciente (cualquiera sirve)",
+  vr.s.queue.length === 1, `${vr.status} ${vr.data.error ?? ""}`);
 vr = await videoReq("sonríe y saluda");
+const planSys = vr.s.plans.at(-1)?.system ?? "";
+check("video: el planificador recibe el retrato real (ropa/desnudez, lugar y encuadre que muestra), la regla de ropa de la imagen de partida y la de viabilidad",
+  /profile portrait the user chose when creating the character \(waist-up; its clothing or nudity, place, framing and lighting are exactly what it shows\)/.test(planSys) &&
+  /clothing \(or nudity\) in the video is exactly that of the starting image/.test(planSys) &&
+  /a different outfit or state of dress than in the starting image/.test(planSys) && !/head and shoulders, neutral background/.test(planSys));
 check("video: normal plan still works (queued once)", vr.s.queue.length === 1 && vr.s.classifier.length === 1, `${vr.status} ${vr.data.error ?? ""}`);
 p = await photoReq("una foto en el sofá");
 check("photo: normal request still works (generated once)", p.status === 200 && p.s.edits.length === 1);

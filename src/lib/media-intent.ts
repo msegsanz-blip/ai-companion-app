@@ -1,7 +1,7 @@
 import "server-only";
 import { chatCompletion } from "@/lib/venice/client";
 import { veniceModels } from "@/lib/venice/config";
-import { PROFILE_CLOTHING_RULE, visualReferenceAge } from "@/lib/persona";
+import { PROFILE_CLOTHING_RULE, VIDEO_CLOTHING_RULE, VIDEO_FEASIBILITY_RULE, VIDEO_PORTRAIT_NOTE, visualReferenceAge } from "@/lib/persona";
 import { sanitizeScene } from "@/lib/safety/scene";
 import { ComposerRefusalError, looksLikeModelRefusal } from "@/lib/safety/refusal";
 import type { ChatMessage } from "@/lib/types";
@@ -239,13 +239,14 @@ export async function composeVideoPlan(opts: {
 Character's original physical description: ${opts.character.appearance}${visualLine(opts.character.age)}
 Photos the character already sent in the chat (oldest first):
 ${list}
-#0 is the profile portrait (head and shoulders, neutral background), used only if there are no photos.
+${VIDEO_PORTRAIT_NOTE}
 Fields:
 - reference_photo: the photo number the user refers to ("la primera", "la de la cafetería", "esa foto del vestido rojo"…). If the user does not refer to a specific photo, the MOST RECENT photo. 0 only if there are no photos.
 - scene: in plain English, max 50 words, ONLY the motion and expression that continue from that photo, keeping the same outfit, place, framing and lighting. Include every action the user asks for, exactly as asked; never replace, soften or omit it. Do not describe the face, hair or body.
 ${ADULT_WORDING_RULES}
-- feasible: false if the request needs something the starting photo cannot provide: a different place, different clothes, other people or objects not in it, a different framing, or an action that cannot happen in 5 seconds. Otherwise true.
-- limitation: if feasible is false, one short sentence in Spanish for the user explaining what cannot be done and suggesting to ask first for a photo like that (e.g. "El vídeo parte de tu última foto, en la cafetería, y no puede cambiar a la playa. Pídeme primero una foto en la playa y luego el vídeo."). Empty string if feasible.
+${VIDEO_CLOTHING_RULE}
+${VIDEO_FEASIBILITY_RULE}
+- limitation: if feasible is false, one short sentence in Spanish for the user explaining what cannot be done and suggesting to ask first for a photo like that (e.g. "El vídeo parte de tu última foto, en la cafetería, y no puede cambiar a la playa. Pídeme primero una foto en la playa y luego el vídeo." or "El vídeo parte de mi retrato y no puedo cambiarme de ropa en él. Pídeme primero una foto con ese vestido y luego el vídeo."). Empty string if feasible.
 Respond only with JSON.`,
       },
       { role: "user", content: `Conversation:\n${transcript(opts.history, 12)}\n\nVIDEO REQUEST: ${opts.request || "(no details: a short natural moment that fits the conversation)"}` },

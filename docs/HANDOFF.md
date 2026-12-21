@@ -2,6 +2,22 @@
 
 **Última sesión:** 2026-12-15 (ver 5n) · Anterior: 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
 
+## Sesión 5w (2026-12-21): vídeo — ropa de la imagen de partida (opción A, solo Preview, solo simulado)
+- `safe_mode` real de la Preview: no verificable desde aquí. Vercel Authentication protege la Preview y el token de
+  Vercel no es válido. El titular puede comprobarlo en `/api/status` (`safeMode`) o en las variables de Vercel.
+- Miniatura del retrato: se mantiene como la eligió el usuario, en la ficha y en la cabecera (decisión del titular).
+- Planificador de vídeo (`composeVideoPlan`):
+  - `VIDEO_PORTRAIT_NOTE`: el retrato es el que eligió el usuario, con su ropa o desnudez, lugar y encuadre reales.
+    Sustituye a «head and shoulders, neutral background».
+  - `VIDEO_CLOTHING_RULE`: la ropa o desnudez del vídeo es la de la imagen de partida, nunca la de la descripción.
+  - `VIDEO_FEASIBILITY_RULE`: otra ropa u otro estado (vestida ↔ desnuda) u otro lugar se marca como no viable, con
+    aviso de pedir antes una foto así y sin cobro. Quitarse o ponerse ropa como acción de 5 s sí es viable.
+- Fallo técnico del planificador: con una petición concreta ya no se anima la última imagen; responde 503 «No se pudo
+  preparar el vídeo. No se han descontado créditos», antes de reservar. Sin petición concreta se anima la imagen más
+  reciente, como antes.
+- Sin cambios en modelos, precios, consumo de créditos ni protecciones. Identidad: el vídeo parte de una imagen del
+  personaje.
+
 ## Sesión 5v (2026-12-21): retrato coherente con el chat — alternativa A (solo Preview, solo simulado)
 - **Diagnóstico**: retrato y fotos del chat comparten la moderación (reglas locales + clasificador) y el control visual
   de edad. Diferían en tres puntos: `safe_mode` (retrato con `VENICE_SAFE_MODE`, activado; chat con

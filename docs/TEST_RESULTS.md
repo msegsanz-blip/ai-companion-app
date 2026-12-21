@@ -1,5 +1,16 @@
 # Resultados de pruebas
 
+## 2026-12-21 · Vídeo: ropa de la imagen de partida y fallo del planificador — solo simulado, sin coste
+- `npm test` 499/0 (prueba nueva: reglas del retrato, ropa y viabilidad del planificador) · `tsc` · `eslint` · `build`.
+- mod-e2e 144/144, con las comprobaciones nuevas:
+  - otra ropa u otro lugar: 422 con «Pídeme primero una foto…», sin moderar, reservar ni encolar;
+  - planificador caído con petición concreta: 503 `plan_failed`, sin animar ninguna imagen;
+  - planificador caído sin petición: se anima la más reciente;
+  - el planificador recibe la nota real del retrato y las reglas de ropa y viabilidad.
+- Regresión: errors 72 · chat-mobile 86 · identity-voice 60 · voice-billing 41 · voice-incident 31.
+- `video-ref-test.mjs` (antigua) no se ejecutó: necesita fixtures `convo/` y un simulador en 3902 que ya no existen.
+- Sin validación con Venice real (no autorizada).
+
 ## 2026-12-21 · Alternativa A con Venice real — gasto real 0,2489 $ (tope 0,25 $)
 Entorno: app local (`next start`) con Venice real y Supabase simulado. `/api/status` confirmó
 `safeMode.portrait: false` y `chatPhotos: false`, con `VENICE_PHOTO_SAFE_MODE=false`, el valor recomendado para

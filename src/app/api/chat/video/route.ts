@@ -67,7 +67,13 @@ export async function POST(request: Request) {
     } catch (e) {
       // Negativa del planificador: nunca se envía al generador ni se sustituye por otra cosa; se para aquí.
       if (e instanceof ComposerRefusalError) throw new MediaStageError("composition", COMPOSER_REFUSED_REASON, 422, undefined, undefined, `composer_refusal_${e.part}`);
-      // Fallo técnico del plan: se usa la petición literal y la foto más reciente (como antes, sin inventar nada).
+      // Fallo técnico del plan. Sin petición concreta («mándame un vídeo») se anima la imagen más reciente: cualquier
+      // imagen sirve. Con petición concreta no se puede saber si esa imagen la cumple (otra ropa u otro lugar), así que
+      // no se genera nada: se pide reintentar, antes de reservar créditos (no se cobra).
+      if (detail) {
+        logMedia({ ref, kind: "video", outcome: "plan_failed", reason: e instanceof Error ? e.message.slice(0, 80) : "unknown" });
+        throw new MediaStageError("composition", "No se pudo preparar el vídeo. No se han descontado créditos. Inténtalo de nuevo.", 503, undefined, undefined, "plan_failed");
+      }
       planSource = "fallback";
       plan = { scene: detail, reference: candidates.at(-1)?.n ?? 0, feasible: true, limitation: "" };
     }

@@ -165,6 +165,18 @@ export const PROFILE_CLOTHING_RULE =
   "- CLOTHING: any clothing, outfit or nudity mentioned in the character description only describes their profile portrait; it is NOT part of their body and does NOT carry over to new photos. Decide the clothing ONLY from the user's request and the conversation. If neither asks for nudity or a specific outfit, dress them in clothes that suit the scene and say explicitly what they are wearing.";
 
 /**
+ * Vídeo (imagen a vídeo): el retrato tal como lo eligió el usuario, y la ropa del vídeo es la de la imagen de partida.
+ * La ropa o desnudez de la descripción es la del retrato y nunca se aplica al vídeo; otra ropa u otro lugar exigen
+ * pedir antes una foto así (el planificador lo marca como no viable, sin cobrar).
+ */
+export const VIDEO_PORTRAIT_NOTE =
+  "#0 is the profile portrait the user chose when creating the character (waist-up; its clothing or nudity, place, framing and lighting are exactly what it shows). Use it only if there are no photos.";
+export const VIDEO_CLOTHING_RULE =
+  "- CLOTHING: the clothing (or nudity) in the video is exactly that of the starting image. Any clothing or nudity mentioned in the character description only describes the profile portrait and never applies to the video. Never mention clothes, or nudity, that the starting image does not show.";
+export const VIDEO_FEASIBILITY_RULE =
+  "- feasible: false if the request needs something the starting image cannot provide: a different outfit or state of dress than in the starting image (for example dressed when it is nude, nude when it is dressed, or other clothes), a different place, other people or objects not in it, a different framing, or an action that cannot happen in 5 seconds. Taking clothes off or putting them on as an action that fits in 5 seconds is fine. Otherwise true.";
+
+/**
  * La ropa de cada foto del chat depende de la escena pedida, no del retrato ni de la descripción: una preferencia de
  * desnudez (o de ropa) del retrato no se arrastra a todas las fotos posteriores. La identidad física sí se conserva.
  */
