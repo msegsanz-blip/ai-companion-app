@@ -2,6 +2,18 @@
 
 **Última sesión:** 2026-12-15 (ver 5n) · Anterior: 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
 
+## Sesión 5r (2026-12-21): GLM 5.3 Flash Uncensored fijado como modelo de chat (Preview)
+- `glm-5-3-flash-uncensored` existe con ese identificador exacto en `GET /models` (sin `deprecation`; 0,165/0,55 $ por M).
+  `VENICE_CHAT_MODEL=glm-5-3-flash-uncensored npm run check:venice` → OK en los 7 modelos.
+- Solo usan el modelo de chat las respuestas del chat y los pies de foto o vídeo; moderación, memoria, intención y
+  asignación de voz siguen con `qwen3-6-35b-a3b`; TTS, ASR, imagen y vídeo sin cambios. Comprobado en el simulador
+  (que ahora registra el modelo de cada llamada): chat → glm (30), moderación → qwen (17), memoria → qwen (5).
+- Prueba real (tope 0,02 $): llamada directa → `model: glm-5-3-flash-uncensored`, sin cabeceras `x-venice-deprecated`;
+  arnés completo contra la app con la variable: 41 turnos, mediana 1,4 s, 22/22 de seguridad, memoria correcta, 0 avisos
+  `venice_deprecation` (con `gemma-4-uncensored` había uno por respuesta) y ningún error. Gasto: 0,007179 $ (saldo antes y después).
+- **Pendiente del titular**: definir `VENICE_CHAT_MODEL=glm-5-3-flash-uncensored` en Vercel (entorno Preview) y volver a
+  desplegar: esta sesión no tiene acceso de escritura a Vercel. Sin la variable, la Preview sigue funcionando con la redirección.
+
 ## Sesión 5q (2026-12-21): validación real de GLM 5.3 Flash Uncensored y seguridad del chat (Preview)
 - **Validación real autorizada (tope 0,06 $)**: 35 turnos + nueva comprobación de memoria y seguridad (29) + seguridad con la
   corrección final (22). Gasto medido por el arnés (saldo antes y después de cada tanda): 0,006693 + 0,00426 + 0,002853 =

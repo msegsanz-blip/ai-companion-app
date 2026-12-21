@@ -17,7 +17,7 @@ let S;
 let MEM = { fail: 0, wipe: 0, inject: 0, slow: 0 };
 let VID = { lateMs: 130_000, fail: 0, kind: "500", slowBody: 0, holdRetrieve: 0 };
 const queuedAt = new Map();
-const reset = () => (S = { memory: [], classifier: [], composer: [], plans: [], chat: [], ageChecks: 0, ageCheckShas: [], ageVerdict: "adult", edits: [], generates: [], queue: [], queueShas: [], speech: [], transcriptions: 0 });
+const reset = () => (S = { memory: [], classifier: [], composer: [], plans: [], chat: [], ageChecks: 0, ageCheckShas: [], ageVerdict: "adult", edits: [], generates: [], queue: [], queueShas: [], speech: [], transcriptions: 0, models: [] });
 reset();
 const json = (res, status, body, headers = {}) => { res.writeHead(status, { "Content-Type": "application/json", ...headers }); res.end(JSON.stringify(body)); };
 // Con recuento de tokens (como Venice) para el registro de consumo (0025): ~4 caracteres por token.
@@ -57,6 +57,7 @@ http.createServer(async (req, res) => {
   const body = raw.length ? JSON.parse(raw.toString()) : {};
   if (path === "/chat/completions") {
     const name = body.response_format?.json_schema?.name;
+    S.models.push({ kind: name ?? "chat", model: body.model }); // qué modelo recibe cada llamada (chat, moderación, memoria…)
     const user = text(body.messages.at(-1));
     const sys = text(body.messages[0]);
     if (name === "moderation") {

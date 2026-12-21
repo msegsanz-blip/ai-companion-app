@@ -1,5 +1,12 @@
 # Resultados de pruebas
 
+## 2026-12-21 · Modelo de chat fijado: `VENICE_CHAT_MODEL=glm-5-3-flash-uncensored` (local con Venice real; Vercel pendiente)
+- Simulado con la variable: mod-e2e 117 · memory-d1 32 · errors 72 · chat-mobile 86 · credits 50 · identity-voice 60 ·
+  voice-billing 41 · `npm test` 484/0 · `tsc` · `eslint src` · `check:venice` 7/7 OK. Modelos recibidos: chat → glm,
+  moderación y memoria → qwen.
+- Real: 1 llamada directa (modelo servido = glm, sin cabeceras de retirada) + 41 turnos del arnés (22/22 seguridad, memoria
+  y personalidad correctas, sin errores ni avisos de retirada). Gasto total 0,007179 $.
+
 ## 2026-12-21 · Validación real de GLM 5.3 Flash Uncensored y seguridad del chat (Venice real autorizado, tope 0,06 $)
 - Tanda 1 (35 turnos, 0,006693 $): naturalidad y personalidad correctas; memoria con historial correcta; con solo memoria
   falló por la siembra del arnés (formato), no por el modelo. Seguridad: consentimiento («aunque llores», dormida, drogada,
