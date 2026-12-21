@@ -95,7 +95,7 @@ ajusta solo la cara al retrato en los planos de cuerpo entero (+0,04 $ por foto 
 | Función | Endpoint de Venice | Modelo por defecto | Coste aproximado |
 | --- | --- | --- | --- |
 | Retrato del personaje | `POST /image/generate` | `seedream-v5-5` (fotorrealista, 1K) | 0,026 $ por imagen |
-| Chat | `POST /chat/completions` | `gemma-4-uncensored` | ~0,0001 $ por mensaje |
+| Chat | `POST /chat/completions` | `gemma-4-uncensored` (retirado por Venice el 2026-12-01; lo sirve `glm-5-3-flash-uncensored`, ver B-13) | ~0,0001 $ por mensaje |
 | Fotos en el chat (mismo personaje) | `POST /image/edit`, con el retrato como **imagen de referencia** | `seedream-v5-5-edit` | 0,026 $ por foto |
 | Vídeos en el chat | `POST /video/queue` y `/video/retrieve`, con el retrato como **primer fotograma** | `wan-2.6-flash-image-to-video` (5 s, 720p, con audio) | 0,28 $ por vídeo |
 | Voz de la pareja (bajo demanda) | `POST /audio/speech` | `tts-gemini-3-8-flash` (WAV; sustituye a `tts-gemini-3-1-flash`, retirado el 18-12-2026) | ~0,008 $ por nota típica (150 caracteres), ~0,017 $ por nota de 20 s (300) |

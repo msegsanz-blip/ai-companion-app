@@ -83,6 +83,13 @@ test("retiradas: comprobación del catálogo (lo que habría detectado el 18-12-
   assert.match(levels({ ...GEMINI_38, model_spec: { ...spec, offline: true } })[0], /^error:fuera de servicio/);
   assert.match(levels({ ...GEMINI_38, model_spec: { ...spec, voices: spec.voices!.filter((v) => v !== "Sulafat") } })[0], /^error:faltan voces: Sulafat/);
   assert.match(levels({ ...GEMINI_38, model_spec: { ...spec, supported_formats: ["mp3"] } })[0], /^error:no admite wav/);
-  assert.match(checkModels([], { chat: "gemma-4-uncensored" }, { unlisted: ["gemma-4-uncensored"] })[0].level, /^warn$/);
+  // gemma-4-uncensored: retirado el 2026-12-01 y servido por GLM 5.3 Flash Uncensored. Aviso (decisión pendiente), y
+  // error si el modelo que lo sirve también desaparece.
+  const glm: CatalogModel = { id: "glm-5-3-flash-uncensored", model_spec: {} };
+  const routed = checkModels([glm], { chat: "gemma-4-uncensored" })[0];
+  assert.equal(routed.level, "warn");
+  assert.match(routed.message, /retirado el 2026-12-01; Venice lo sirve con glm-5-3-flash-uncensored/);
+  assert.equal(checkModels([], { chat: "gemma-4-uncensored" })[0].level, "error");
+  assert.equal(resolveModel("gemma-4-uncensored").model, "gemma-4-uncensored", "no se cambia el modelo de conversación sin autorización");
   assert.match(checkModels([], { chat: "otro" })[0].message, /no existe/);
 });

@@ -34,6 +34,17 @@ export const RETIRED_MODELS: Record<string, { replacement: string; retired: stri
   "tts-gemini-3-1-flash": { replacement: "tts-gemini-3-8-flash", retired: "2026-12-18" },
 };
 
+/**
+ * Modelos retirados que Venice sigue sirviendo con otro modelo (redirección tras la retirada) y que Kascai mantiene
+ * configurados A SABIENDAS, pendientes de una decisión del titular: no se sustituyen automáticamente (cambiar el modelo
+ * de conversación cambia el comportamiento de las parejas y exige revalidar la seguridad).
+ * - gemma-4-uncensored: retirado el 2026-12-01; Venice lo sirve con glm-5-3-flash-uncensored (comprobado el 2026-12-21:
+ *   campo `model` de la respuesta y cabeceras x-venice-deprecated).
+ */
+export const ROUTED_RETIRED_MODELS: Record<string, { servedBy: string; retired: string }> = {
+  "gemma-4-uncensored": { servedBy: "glm-5-3-flash-uncensored", retired: "2026-12-01" },
+};
+
 /** Modelo efectivo para un identificador configurado (el sustituto si está retirado). */
 export function resolveModel(id: string): { model: string; retiredFrom: string | null } {
   const r = RETIRED_MODELS[id];
@@ -111,7 +122,11 @@ export function checkModels(
     const m = byId.get(model);
     if (!m) {
       const retired = RETIRED_MODELS[model];
-      if (opts.unlisted?.includes(model)) out.push({ role, model, level: "warn", message: "no figura en el catálogo público de Venice (conocido; comprobar en uso real)" });
+      const routed = ROUTED_RETIRED_MODELS[model];
+      if (routed) {
+        const served = byId.get(routed.servedBy);
+        out.push({ role, model, level: served && !served.model_spec?.offline ? "warn" : "error", message: `retirado el ${routed.retired}; Venice lo sirve con ${routed.servedBy}${served ? "" : " (que tampoco figura ya en el catálogo)"}. Decisión pendiente: no se cambia sin autorización` });
+      } else if (opts.unlisted?.includes(model)) out.push({ role, model, level: "warn", message: "no figura en el catálogo público de Venice (conocido; comprobar en uso real)" });
       else out.push({ role, model, level: "error", message: retired ? `retirado el ${retired.retired}; sustituto: ${retired.replacement}` : "no existe en el catálogo de Venice (¿retirado?)" });
       continue;
     }

@@ -6,14 +6,15 @@
  *   18-12-2026): 187,50 $, solo para registros antiguos. Whisper: 0,0001 $ por segundo.
  * - wan-2.6-flash (imagen a vídeo, 5 s, 720p): 0,28 $.
  * - qwen3-6-35b-a3b: 0,10 $ / 1,00 $ por millón de tokens (entrada / salida).
- * - gemma-4-uncensored no figura en el catálogo público: se usa como referencia e2ee-gemma-4-26b-a4b-uncensored-p
- *   (0,19 $ / 0,88 $ por millón). Es una estimación, no una tarifa confirmada.
+ * - gemma-4-uncensored: retirado por Venice el 2026-12-01; desde entonces lo sirve (y factura) glm-5-3-flash-uncensored,
+ *   0,165 $ / 0,55 $ por millón (comprobado el 2026-12-21 en la respuesta real de Venice).
  * Un modelo sin tarifa conocida devuelve null (no se inventa un coste).
  * Puro: sin dependencias de servidor, con pruebas unitarias.
  */
 
 const TOKENS_USD_PER_M: Record<string, { in: number; out: number }> = {
-  "gemma-4-uncensored": { in: 0.19, out: 0.88 },
+  "gemma-4-uncensored": { in: 0.165, out: 0.55 }, // servido por glm-5-3-flash-uncensored
+  "glm-5-3-flash-uncensored": { in: 0.165, out: 0.55 },
   "e2ee-gemma-4-26b-a4b-uncensored-p": { in: 0.19, out: 0.88 },
   "qwen3-6-35b-a3b": { in: 0.1, out: 1.0 },
 };

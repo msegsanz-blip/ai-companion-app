@@ -6,7 +6,7 @@
 // - Por defecto solo muestra el plan y el coste estimado. Con --apply genera las que faltan (--force: todas).
 // - Tope de gasto (--max-usd, por defecto 0,20): no se hace ninguna llamada que pudiera superarlo.
 // - Duración esperada 4–7 s (ffprobe); si una queda fuera, se repite UNA vez como máximo, dentro del tope.
-// Uso: VENICE_API_KEY=... node scripts/generate-voice-samples.mjs [--apply] [--force] [--max-usd 0.20]
+// Uso: VENICE_API_KEY=... node scripts/generate-voice-samples.mjs [--apply] [--force] [--max-usd 0.20] [--out <dir>]
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
@@ -23,7 +23,8 @@ const USD_PER_CHAR = 56.25 / 1e6;
 const BASE = process.env.VENICE_BASE_URL ?? "https://api.venice.ai/api/v1";
 const MODEL = process.env.VENICE_TTS_MODEL ?? "tts-gemini-3-8-flash";
 const FORMAT = MODEL === "tts-gemini-3-8-flash" ? "wav" : "mp3";
-const OUT = path.join(root, "public/voices");
+// --out <dir>: genera en otra carpeta (p. ej. para revisarlas antes de sustituir las de public/voices).
+const OUT = args.includes("--out") ? path.resolve(args[args.indexOf("--out") + 1]) : path.join(root, "public/voices");
 if (!TEXT || !voices.length) throw new Error("No se encontró la frase o las voces en el catálogo.");
 
 const perCall = TEXT.length * USD_PER_CHAR;

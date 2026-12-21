@@ -13,7 +13,7 @@ Estado: **análisis inicial, pendiente de aprobación**. Ningún precio está ac
 | Vídeo 5 s 720p | `wan-2.6-flash-image-to-video` | 0,28 $ | `POST /video/quote` (2-12-2026 y 9-12-2026). **Medido 9-12-2026:** un vídeo real completo (plan, 2 moderaciones, texto del mensaje y vídeo) costó **0,28075 $** según el saldo de Venice |
 | Nota de voz de la pareja | `tts-gemini-3-8-flash` (desde el 21-12-2026) | 56,25 $ / millón de caracteres | `/models` de Venice (2026-12-21): 150 caracteres ≈ 0,0084 $; 300 ≈ 0,0169 $. Antes: `tts-gemini-3-1-flash`, 187,50 $/M (retirado el 18-12-2026). Precios de Kascai sin cambios |
 | Transcripción | `openai/whisper-large-v3` | 0,0001 $ / segundo | `/models` de Venice |
-| Respuesta de chat | `gemma-4-uncensored` | ≈ 0,0001 $ | Medición de las primeras pruebas (pendiente de re-medir con historial largo) |
+| Respuesta de chat | `gemma-4-uncensored` (retirado el 2026-12-01; lo sirve y factura `glm-5-3-flash-uncensored`, 0,165 $ / 0,55 $ por millón) | ≈ 0,0001 $ | Medición de las primeras pruebas con Gemma (pendiente de re-medir con GLM e historial largo) |
 
 Coste completo estimado por unidad (incluye comprobaciones): **foto ≈ 0,027 $**, **vídeo ≈ 0,281 $**,
 **nota de voz típica (150-250 caracteres) ≈ 0,03-0,05 $** (máximo permitido: 1.200 caracteres ≈ 0,23 $),

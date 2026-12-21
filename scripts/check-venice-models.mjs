@@ -10,8 +10,6 @@ import { DEFAULT_MODELS, checkModels, resolveModel } from "../src/lib/venice/mod
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
 const BASE = process.env.VENICE_PUBLIC_BASE_URL ?? "https://api.venice.ai/api/v1";
 const ENV = { chat: "VENICE_CHAT_MODEL", moderation: "VENICE_MODERATION_MODEL", image: "VENICE_IMAGE_MODEL", imageEdit: "VENICE_IMAGE_EDIT_MODEL", tts: "VENICE_TTS_MODEL", asr: "VENICE_ASR_MODEL", video: "VENICE_VIDEO_MODEL" };
-// Modelo de conversación: Venice no lo publica en su catálogo, pero funciona (conversaciones reales). Solo aviso.
-const UNLISTED = ["gemma-4-uncensored"];
 
 const configured = {};
 for (const [role, fallback] of Object.entries(DEFAULT_MODELS)) {
@@ -29,8 +27,9 @@ if (!res.ok) {
   process.exit(2);
 }
 const { data } = await res.json();
-const results = checkModels(data, configured, { voices, unlisted: UNLISTED });
+const results = checkModels(data, configured, { voices });
 for (const r of results) console.log(`${r.level.toUpperCase().padEnd(5)} ${r.role.padEnd(10)} ${r.model}: ${r.message}`);
 const errors = results.filter((r) => r.level === "error");
-console.log(errors.length ? `\n${errors.length} problema(s): revisa src/lib/venice/models.ts` : "\nTodos los modelos configurados están disponibles.");
+const warns = results.filter((r) => r.level === "warn");
+console.log(errors.length ? `\n${errors.length} problema(s): revisa src/lib/venice/models.ts` : `\nNingún modelo configurado ha dejado de funcionar${warns.length ? `; ${warns.length} aviso(s) que revisar` : ""}.`);
 process.exit(errors.length ? 1 : 0);

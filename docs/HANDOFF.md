@@ -18,8 +18,17 @@
 - Pruebas: `tests/unit/venice-models.test.ts`, `tests/e2e/tts-retirement-e2e.js` (3 instancias: normal, variable con
   el modelo retirado, modelo que desaparece → 0 créditos). Fakes de Venice: 404 para el retirado y 400 si se pide MP3
   a Gemini 3.8.
-- **Pendiente con autorización**: una nota real mínima con Gemini 3.8 (≈ 0,01 $) para confirmar calidad en español y
-  formato; opcional, regenerar las 8 muestras de `public/voices` con el modelo nuevo (≈ 0,03 $).
+- **Prueba real (autorizada, tope 0,05 $; gasto medido por saldo: 0,046447 $)**:
+  - Nota de 138 caracteres (voz Sulafat): 200, WAV PCM 24 kHz mono, 7,14 s (el analizador coincide con ffprobe),
+    4,7 s de latencia, 0,00776 $. Whisper la transcribe palabra por palabra.
+  - 8 muestras regeneradas (9 llamadas: Charon se repitió una vez por quedar en 3,96 s), convertidas a MP3 96 kbps y
+    revisadas antes de sustituir `public/voices`: Whisper las transcribe todas sin errores; tono (YIN) igual en 5
+    voces (±2,2 semitonos) y más grave en Vindemiatrix (−8), Achird (−6,7) y Charon (−7): Gemini 3.8 interpreta así
+    esas voces, y las muestras deben sonar como las notas reales.
+  - 1 llamada mínima al chat (22 tokens): ver B-13.
+- **Modelo de conversación (B-13)**: `gemma-4-uncensored` fue retirado el 2026-12-01 y Venice lo sirve con
+  `glm-5-3-flash-uncensored` (respuesta real: `model` y cabeceras de retirada). No se ha cambiado (requiere tu
+  decisión); `check:venice` lo muestra como aviso y el coste estimado usa ya la tarifa de GLM.
 
 ## Sesión 5o (2026-12-18): textos legales de Kascai (rama `claude/kascai-diseno`, Preview)
 

@@ -11,7 +11,7 @@ import { ACTIVITY_WINDOW_MS, HEARTBEAT_MS, shouldBeat } from "../../src/lib/clie
 test("costes: tarifas de la auditoría; modelo desconocido → null (no se inventa)", () => {
   assert.equal(tokensCost("qwen3-6-35b-a3b", { in: 1_000_000, out: 0 }), 0.1);
   assert.equal(tokensCost("qwen3-6-35b-a3b", { in: 2000, out: 300 }), 0.0005);
-  assert.equal(tokensCost("gemma-4-uncensored", { in: 1_000_000, out: 1_000_000 }), 1.07);
+  assert.equal(tokensCost("gemma-4-uncensored", { in: 1_000_000, out: 1_000_000 }), 0.715); // lo factura glm-5-3-flash-uncensored
   assert.equal(tokensCost("modelo-nuevo", { in: 10, out: 10 }), null);
   assert.equal(tokensCost("qwen3-6-35b-a3b", { in: Number.NaN, out: 1 }), null);
   assert.equal(imageCost("seedream-v5-5"), 0.03);
@@ -62,8 +62,8 @@ test("duración MP3: las muestras reales de voz se miden y caben en 20 s", () =>
     const s = mp3DurationSeconds(new Uint8Array(readFileSync(new URL(f, dir))));
     assert.ok(s !== null && s > 0.5 && s < 20, `${f}: ${s}`);
   }
-  // Comparación con ffprobe (medido el 2026-12-14): ±0,1 s.
-  for (const [f, ref] of [["achird.mp3", 5.376], ["algieba.mp3", 5.328], ["autonoe.mp3", 6.096]] as const) {
+  // Comparación con ffprobe (muestras regeneradas con Gemini 3.8 Flash TTS, medidas el 2026-12-21): ±0,1 s.
+  for (const [f, ref] of [["achird.mp3", 4.08], ["algieba.mp3", 4.224], ["autonoe.mp3", 5.16]] as const) {
     const s = mp3DurationSeconds(new Uint8Array(readFileSync(new URL(f, dir))))!;
     assert.ok(Math.abs(s - ref) < 0.1, `${f}: ${s} frente a ${ref}`);
   }
