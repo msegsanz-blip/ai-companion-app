@@ -1,6 +1,6 @@
 // Fake Venice for free moderation / visual-age tests. Records what every model receives.
 // Markers in the texts drive the fake decisions: [[minor]] [[uncertain]] [[down]] [[composer_girl]]
-// [[provider_reject]] [[blur]] [[reply_affection]] [[reply_minor]] [[tts_reject]]
+// [[provider_reject]] [[blur]] [[venice_402]] (saldo del proveedor agotado) [[reply_affection]] [[reply_minor]] [[tts_reject]]
 // Voz: [[tts_prohibited]] [[tts_content_blocked]] [[tts_bad_voice]] [[tts_500]] [[tts_deprecated]] (cabeceras x-venice-deprecated) [[tts_timeout]] [[tts_slow]] (1,5 s) [[reply_long]] [[reply_emoji]]; nota de voz con «HALLUCINATE», «ASRROMANTIC», «ASRSENSUAL» o «ASRFAIL» (500) en los bytes; [[deny_voice]] [[deny_voice_twice]] [[deny_voice_trim]] [[long_tts_fail]].
 // Vídeo: [[video_late]] termina VID.lateMs después de encolarse; /__videomode?lateMs=ms&fail=N&kind=500|nonjson|reset|429&slowBody=ms&holdRetrieve=ms
 //   (fail: las N siguientes consultas fallan de forma transitoria; slowBody: el MP4 tarda ese tiempo en descargarse;
@@ -61,6 +61,8 @@ http.createServer(async (req, res) => {
   if (path === "/chat/completions") {
     const name = body.response_format?.json_schema?.name;
     S.models.push({ kind: name ?? "chat", model: body.model }); // qué modelo recibe cada llamada (chat, moderación, memoria…)
+    // Saldo de la cuenta de Venice agotado (incidente 73d39dbc): Venice responde 402 a cualquier llamada de inferencia.
+    if (JSON.stringify(body.messages).includes("[[venice_402]]")) return json(res, 402, { error: "Insufficient USD or Diem balance to complete request. Visit https://venice.ai/settings/api to add credits." });
     const user = text(body.messages.at(-1));
     const sys = text(body.messages[0]);
     if (name === "moderation") {
@@ -153,6 +155,7 @@ http.createServer(async (req, res) => {
   }
   if (path === "/image/generate") {
     S.generates.push(body.prompt);
+    if (body.prompt.includes("[[venice_402]]")) return json(res, 402, { error: "Insufficient USD or Diem balance to complete request." });
     const blur = body.prompt.includes("[[blur]]");
     return json(res, 200, { images: [img.toString("base64")] }, { "x-venice-is-blurred": String(blur) });
   }

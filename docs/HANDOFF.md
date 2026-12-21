@@ -2,6 +2,26 @@
 
 **Última sesión:** 2026-12-15 (ver 5n) · Anterior: 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
 
+## Sesión 5t (2026-12-21): retratos fallidos (73d39dbc) y descripciones físicas
+- **Causa del fallo de retratos (verificada)**: la cuenta de Venice se quedó sin saldo utilizable. Tenía 0,098 $,
+  `accessPermitted: false`, y Venice respondió 402 «Insufficient USD or Diem balance» incluso a una llamada mínima.
+  Fallan todas las funciones de IA de la Preview, no solo el retrato. Los modelos (`seedream-v5-5`,
+  `qwen3-6-35b-a3b`) siguen disponibles, sin cambios de API.
+  - En el retrato, la primera llamada de pago es el clasificador. El 402 se relanzaba y `publicText` lo convertía en
+    el genérico del 402 («No se ha podido completar la acción»).
+  - Peor aún: en fotos y vídeos un 402 del proveedor podía abrir el muro de pago del usuario.
+- **Corrección**: el 402 de Venice pasa a 503 `insufficient_balance` con el mensaje «El servicio de generación no está
+  disponible en este momento…» y el código de soporte. Además deja un aviso operativo `venice_insufficient_balance` en
+  el registro. El intento de retrato ya se devolvía (comprobado).
+- **Acción del titular**: recargar el saldo de Venice (B-15).
+- **Descripciones físicas**: las capas de Kascai ya permitían «tetas», «culo», «sexy» o «tetona» en adultos (reglas
+  locales y clasificador). El rechazo de «tetas grandes» venía del filtro del proveedor (`safe_mode` difumina el
+  resultado → «no ha superado los filtros de contenido»). Corrección: el prompt del retrato añade `PORTRAIT_DRESSED`
+  (foto de perfil vestida, sin desnudez) y conserva íntegra la descripción. Pendiente de verificar con imágenes reales
+  (con coste).
+- **Pruebas** (todas simuladas): unitarias 494 (nueva `portrait-descriptions`), mod-e2e 136 (descripciones adultas,
+  casos prohibidos, 402 en retrato y chat), identity-voice 60, errors 72, chat-mobile 86, voice-billing 41.
+
 ## Sesión 5s (2026-12-21): notas de voz sensuales rechazadas a veces (código 79109f5c, Leyre)
 - **Causa (verificada)**: el aviso «El servicio de voz no admitió esta respuesta» sale solo con el código `content_policy`,
   que se asigna cuando `/audio/speech` responde 400/422 con un cuerpo de rechazo de contenido. El aviso 79109f5c está

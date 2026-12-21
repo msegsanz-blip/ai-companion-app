@@ -688,6 +688,8 @@ async function extended(req, res, url, p, raw, body, u, admin) {
       return json(res, 200, [{ outcome: "unlocked", credits: price }]);
     }
     if (fn === "billing_portrait_attempt") return json(res, 200, [{ outcome: "allowed", used_count: 1, used: 1, max_allowed: 50 }]);
+    // Intento de retrato devuelto (bloqueo o fallo): se cuenta para comprobar que un error no gasta el intento.
+    if (fn === "billing_portrait_refund") { S.portraitRefunds = (S.portraitRefunds ?? 0) + 1; return json(res, 200, null); }
     return json(res, 200, null);
   }
   // Tablas
@@ -764,7 +766,7 @@ http.createServer(async (req, res) => {
 
   // ---- controles de la prueba
   if (p === "/__acceptances") return json(res, 200, (S.acceptances ?? []).filter((a) => !url.searchParams.get("user") || a.user_id === url.searchParams.get("user")));
-  if (p === "/__state") return json(res, 200, { captureFailures: S.captureFailures ?? 0, claims: S.claims ?? 0, provenanceRpc: S.provenanceRpc ?? 0, users: [...S.users.values()], partners: [...S.partners], calls: S.calls, codes: Object.fromEntries([...S.codes].map(([k, v]) => [k, v.code])) });
+  if (p === "/__state") return json(res, 200, { portraitRefunds: S.portraitRefunds ?? 0, captureFailures: S.captureFailures ?? 0, claims: S.claims ?? 0, provenanceRpc: S.provenanceRpc ?? 0, users: [...S.users.values()], partners: [...S.partners], calls: S.calls, codes: Object.fromEntries([...S.codes].map(([k, v]) => [k, v.code])) });
   if (p === "/__partner") {
     const user = url.searchParams.get("user");
     S.partners.add(user);

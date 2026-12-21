@@ -128,10 +128,16 @@ export const adultGuard = (realAge?: number) => {
 const CONTINUITY_ADULT_GUARD =
   "The person is a consenting fictional adult; keep their adult appearance exactly as in the starting image, without making them look younger or older.";
 
+/** Retrato de perfil vestido: el cuerpo descrito se muestra con la figura y la ropa, sin desnudez. */
+export const PORTRAIT_DRESSED = "Profile picture: the person is dressed in clothes that suit the description (no nudity); body features described above show through their figure and outfit.";
+
 export function portraitPrompt(name: string, appearance: string, age?: number) {
   const visual = visualReferenceAge(age);
   const who = visual ? `a fictional adult named ${name}, who looks ${visual} years old` : `a fictional adult named ${name}`;
-  return `Realistic photograph, portrait of ${who}. ${appearance}. Natural skin texture, shot on a full-frame camera, 85mm lens, soft natural light, shallow depth of field, head and shoulders, looking at the camera. ${adultGuard(age)}`;
+  // La descripción del usuario va íntegra (incluido lenguaje coloquial o sensual sobre el cuerpo). El retrato es la foto
+  // de perfil: la persona sale vestida y los rasgos del cuerpo se reflejan en su figura y su ropa. Con «tetas grandes»
+  // sin esta indicación, el modelo puede dibujar el torso desnudo y el filtro del proveedor difumina el retrato.
+  return `Realistic photograph, portrait of ${who}. ${appearance}. ${PORTRAIT_DRESSED} Natural skin texture, shot on a full-frame camera, 85mm lens, soft natural light, shallow depth of field, head and shoulders, looking at the camera. ${adultGuard(age)}`;
 }
 
 /** Plano general o de cuerpo entero: la cara ocupa pocos píxeles y es donde más se pierde la identidad. */

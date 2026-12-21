@@ -76,7 +76,11 @@ async function toVeniceError(res: Response): Promise<VeniceError> {
     case 401:
       return new VeniceError(`Venice rechazó la clave de API o el modelo requiere un plan superior.`, 502, "unauthorized");
     case 402:
-      return new VeniceError("La cuenta de Venice no tiene saldo suficiente para esta función.", 402, "insufficient_balance");
+      // Saldo de la cuenta del PROVEEDOR agotado (no del usuario): afecta a todas las funciones de IA. Nunca se devuelve
+      // como 402, que en Kascai significa «el usuario tiene que pagar» (abre el muro de pago); es un servicio no
+      // disponible. Aviso operativo explícito en el registro para detectarlo sin el código de soporte.
+      console.error(JSON.stringify({ event: "venice_insufficient_balance", status: 402 }));
+      return new VeniceError("El servicio de generación no está disponible en este momento. Inténtalo de nuevo más tarde.", 503, "insufficient_balance");
     case 403:
       return new VeniceError(`Venice ha denegado la solicitud.`, 502, "unauthorized");
     case 404:

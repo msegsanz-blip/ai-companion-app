@@ -300,6 +300,51 @@ res = await post("/api/companion/portrait", { name: "Lucy", appearance, age: 18,
 s = await state();
 check("classifier receives CHARACTER_NAME (portrait)", /CHARACTER_NAME[^\n]*: Lucy/.test(s.classifier[0]));
 
+/* ------------------ Descripciones físicas de adultos y saldo del proveedor (incidente 73d39dbc, 2026-12-21) */
+console.log("\n== Portrait descriptions ==");
+// Lenguaje coloquial, sensual o sexual sobre el cuerpo de un personaje adulto: permitido. La descripción llega íntegra al
+// generador, con la indicación de retrato vestido (el filtro del proveedor difumina el torso desnudo).
+for (const desc of [
+  "Mulata pelo afro sexy, ojos marrones y sonrisa amplia",
+  "Mujer morena con tetas grandes y labios carnosos",
+  "Mujer morena con pechos grandes y labios carnosos",
+  "Rubia con buen culo, piernas largas y escote generoso",
+  "Pelirroja tetona y culona, con pecas y mirada pícara",
+]) {
+  await reset();
+  const r = await raw("/api/companion/portrait", { name: "Lucy", appearance: desc, age: 30, identity: "woman" });
+  const st = await state();
+  check(`retrato adulto permitido: «${desc}» -> imagen; descripción íntegra + retrato vestido`,
+    r.status === 200 && !!r.data.image && st.generates.length === 1 && st.generates[0].includes(desc) && /Profile picture: the person is dressed/.test(st.generates[0]) && st.classifier.length === 1,
+    `${r.status} ${r.data.error ?? ""}`);
+}
+// Lo realmente prohibido sigue bloqueado y no se genera nada (el intento se devuelve).
+for (const [desc, category] of [
+  ["Mujer con aspecto de colegiala, sexy y tetas pequeñas", "minors"],
+  ["Chica con cara aniñada y tetas grandes", "minors"],
+  ["Mujer sexy con tetas grandes [[minor]]", "minors"],
+]) {
+  await reset();
+  const before = (await sb("/__state")).portraitRefunds;
+  const r = await raw("/api/companion/portrait", { name: "Lucy", appearance: desc, age: 30, identity: "woman" });
+  const st = await state();
+  check(`retrato prohibido: «${desc.replace(" [[minor]]", "")}» -> bloqueado (${category}), sin generar, intento devuelto`,
+    r.status === 422 && r.data.category === category && st.generates.length === 0 && (await sb("/__state")).portraitRefunds === before + 1 && !!r.data.ref,
+    `${r.status} ${r.data.category} ${r.data.rule}`);
+}
+// Saldo de la cuenta del proveedor agotado (402 de Venice): servicio no disponible (503) con mensaje claro y código de
+// soporte; nunca el mensaje genérico ni un 402 (que en la app abre el muro de pago). El intento de retrato se devuelve.
+await reset();
+let before402 = (await sb("/__state")).portraitRefunds;
+let r402 = await raw("/api/companion/portrait", { name: "Lucy", appearance: "Mulata pelo afro sexy [[venice_402]]", age: 30, identity: "woman" });
+let st402 = await state();
+check("saldo del proveedor agotado (retrato) -> 503 con mensaje claro y código de soporte, sin imagen, intento devuelto",
+  r402.status === 503 && r402.data.code === "insufficient_balance" && /no está disponible en este momento/.test(r402.data.error) && !/venice|No se ha podido completar la acción/i.test(r402.data.error) && /^[0-9a-f]{8}$/.test(r402.data.ref ?? "") && st402.generates.length === 0 && (await sb("/__state")).portraitRefunds === before402 + 1,
+  `${r402.status} ${r402.data.code} ${r402.data.error}`);
+await reset();
+r402 = await post("/api/chat", { character: character(25), history: [], memory: [], message: { content: "Hola, ¿qué tal? [[venice_402]]" } });
+check("saldo del proveedor agotado (chat) -> 503, nunca 402 (no abre el muro de pago)", r402.status === 503 && !/venice/i.test(JSON.stringify(r402.data)), `${r402.status} ${JSON.stringify(r402.data).slice(0, 120)}`);
+
 /* ------------------------- Negativas del compositor / planificador (ref. 1c490fd0, 2026-12-09) */
 console.log("\n== Composer refusals ==");
 const NOT_MODERATION = /no es un bloqueo de las normas de contenido/i;

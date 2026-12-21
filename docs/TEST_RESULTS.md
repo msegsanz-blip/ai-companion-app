@@ -1,5 +1,12 @@
 # Resultados de pruebas
 
+## 2026-12-21 · Retratos (73d39dbc) y descripciones físicas — solo simulado
+- Diagnóstico real gratuito: el catálogo de Venice mantiene `seedream-v5-5` y `qwen3-6-35b-a3b`; `rate_limits` muestra
+  0,098 $ y `accessPermitted: false`. Una llamada mínima de chat respondió 402, sin coste.
+- Simulado: `npm test` 494/0 · `tsc` · `eslint` · `build` · mod-e2e 136 · identity-voice 60 · errors 72 ·
+  chat-mobile 86 · voice-billing 41.
+- Sin imágenes reales: falta recargar saldo y que el titular autorice el presupuesto.
+
 ## 2026-12-21 · Voz: nueva regla de notas sensuales (`SPOKEN_REPLY_RULE`), validación real (0,0686 $ de 0,08 $)
 - Cambio: solo la instrucción de las respuestas habladas. En un momento íntimo, transmitir deseo, cercanía,
   complicidad y anticipación; insinuar en lugar de detallar actos sexuales, desnudez o recorridos por el cuerpo. El chat
