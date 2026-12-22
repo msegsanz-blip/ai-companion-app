@@ -1,5 +1,18 @@
 # Resultados de pruebas
 
+## 2026-12-22 · Ventanas «Fotos», «Vídeos» y «Notas de voz» sin saldo — solo simulado, sin coste
+- Unitarias `npm test` 514/514 (nueva `feature-offer.test.ts`: títulos, coste, faltan, planes que mejoran, Premium sin
+  «Ver planes», aviso de voz 24 h, petición conservada). `tsc`, `eslint src` y `next build` sin errores.
+- Nueva `feature-sheet-e2e.js` **49/49** (Supabase, Venice y Stripe simulados; iPhone 13, 320×568, 375×667, 430×932 y
+  horizontal): sin plan y sin créditos (Fotos, Vídeos, Notas de voz), plan activo sin prestaciones (Basic y Premium),
+  compra de créditos (abono simulado + confirmación respondida en el navegador, «Volver al chat», petición
+  restaurada, confirmación 10 → 9), compra en otra pestaña («Continuar»), cambio de plan Basic → Premium (al volver,
+  el vídeo usa la cuota sin recargar), cierre y reaparición del aviso de voz, enlaces y botones ≥ 44 px.
+- E2E actualizadas al nuevo diseño y en verde: credits 54 · locked-photo 17 · voice-billing 42 · chat-mobile 86.
+- Regresión sin cambios: video-new-scene 31 · video-provenance 26 · video-lifecycle 59 · errors 72 · quotas 82 ·
+  offer-conversion 55 · f3-interface 23 · voice-incident 31 · mod 145.
+- No probado: pago real con Stripe TEST de extremo a extremo desde la ventana (se simula el abono), iPhone físico.
+
 ## 2026-12-21 · Vídeos reales de escena nueva — gasto real 1,3101 $ (tope 1,50 $)
 | Prueba | Imagen de partida | Identidad | POST | Hasta listo | Créditos | Coste |
 |---|---|---|---|---|---|---|

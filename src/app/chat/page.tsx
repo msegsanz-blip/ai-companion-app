@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
-import { VOICE_CREDITS_LABEL } from "@/components/kascai/voice-credits-toggle";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/kascai/icons";
 import { AccountMenu } from "@/components/kascai/account-menu";
@@ -21,10 +20,12 @@ import { composerMaxHeight, noticeQueue } from "@/lib/kascai/chat-ui";
 import { InfoSheet, useChatScroll, useKeyboardViewport } from "@/components/kascai/chat/layout";
 import { useConfirmSheet } from "@/components/kascai/sheet";
 import { VideoSheet } from "@/components/kascai/chat/video-sheet";
+import { FeatureSheet } from "@/components/kascai/chat/feature-sheet";
+import { featureView, MEDIA_DRAFT_KEY, readDraft, VOICE_HINT_KEY, voiceHintAllowed, voiceHintDismissal, type Feature } from "@/lib/kascai/feature-offer";
 import { messageFor, publicText, supportCodeFrom } from "@/lib/kascai/errors";
 import { classifyVideoPoll, startVideoPolling, VIDEO_POLL_TIMEOUT_MS } from "@/lib/kascai/video-poll";
 import { ErrorScreen } from "@/components/kascai/error-screen";
-import { latestPartnerPhoto, quote, snapshotFromSummary, unlockLabel, voicePriceText, type BillingSnapshot } from "@/lib/kascai/credits";
+import { latestPartnerPhoto, quote, snapshotFromSummary, unlockLabel, type BillingSnapshot } from "@/lib/kascai/credits";
 
 type Pending = null | "text" | "image" | "video" | "voice";
 /** Audio de la respuesta, decidido y generado en el servidor (una sola vez). */
@@ -41,7 +42,6 @@ const browserTimeZone = () => {
 };
 
 type Sent = { messages: ChatMessage[]; memory?: string[]; memoryCursor?: string; media?: { kind: "image" | "video"; request: string }; audio?: SpokenAudio; voice?: VoiceOffer; time?: unknown };
-const VOICE_OFFER_DISMISSED = "kascai.voiceOfferDismissed";
 /** Con cuentas (Supabase configurado), el chat solo se abre con una pareja indicada (/chat?p=<id>): nunca la última. */
 const ACCOUNTS = Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL);
 
@@ -89,6 +89,19 @@ export default function ChatPage() {
   const [billing, setBilling] = useState<BillingSnapshot | null>(null);
   const [billingLoading, setBillingLoading] = useState(false);
   const [videoAsk, setVideoAsk] = useState<{ detail: string } | null>(null);
+  /**
+   * Ventana común «Fotos» / «Vídeos» / «Notas de voz» (sin prestaciones incluidas ni créditos suficientes). `price` y
+   * `balance` son los del 402 hasta que llega el saldo actualizado; `retry` repite la petición si ya hay saldo.
+   */
+  const [featureAsk, setFeatureAsk] = useState<{
+    feature: Feature;
+    noCharge: boolean;
+    price?: number;
+    balance?: number | null;
+    reason?: string;
+    retry?: { kind: "image" | "video"; request: string; fromChat: boolean };
+  } | null>(null);
+  const [voiceSheet, setVoiceSheet] = useState(false);
   // Varias parejas (con cuenta): lista para el selector y pareja sin acceso al chat (conservada o pendiente de elegir).
   const [partners, setPartners] = useState<PartnerSummary[]>([]);
   const [canCreate, setCanCreate] = useState(false);
@@ -184,6 +197,8 @@ export default function ChatPage() {
     try {
       const snap = snapshotFromSummary(await api<unknown>("/api/billing/summary"));
       setBilling(snap);
+      // La ventana «Fotos»/«Vídeos» abierta pasa a mostrar el saldo recién leído (p. ej., tras comprar en otra pestaña).
+      if (snap) setFeatureAsk((a) => (a && a.balance !== undefined ? { ...a, balance: undefined } : a));
       return snap;
     } catch {
       return null; // sin estado: la interfaz no muestra precios y el servidor sigue pidiendo confirmación
@@ -197,9 +212,29 @@ export default function ChatPage() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void refreshBilling();
     const onVisible = () => document.visibilityState === "visible" && void refreshBilling();
+    // Al volver de /planes con «Atrás» (caché del navegador, sin recargar) también se actualizan saldo y plan.
+    const onShow = (e: PageTransitionEvent) => e.persisted && void refreshBilling();
     document.addEventListener("visibilitychange", onVisible);
-    return () => document.removeEventListener("visibilitychange", onVisible);
+    window.addEventListener("pageshow", onShow);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("pageshow", onShow);
+    };
   }, [mode, refreshBilling]);
+
+  // Petición conservada al ir a comprar créditos o ver planes: vuelve al cuadro de texto de la misma pareja.
+  const partnerId = character?.id ?? null;
+  useEffect(() => {
+    if (!partnerId) return;
+    let draft = null;
+    try {
+      draft = readDraft(sessionStorage.getItem(MEDIA_DRAFT_KEY), partnerId, Date.now());
+      if (draft) sessionStorage.removeItem(MEDIA_DRAFT_KEY);
+    } catch {}
+    // Solo al abrir la pareja: no sustituye lo que el usuario ya esté escribiendo.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (draft?.text) setInput((v) => v || draft.text);
+  }, [partnerId]);
 
   // Modo local: persistir en IndexedDB cada cambio.
   useEffect(() => {
@@ -542,8 +577,14 @@ export default function ChatPage() {
         setPending(null);
         const price = Number(data.credits) || 0;
         const balance = typeof data.balance === "number" ? data.balance : null;
-        // Con créditos (o sin bastantes): diálogo propio con el contenido, el coste y el saldo (antes window.confirm).
-        if (price > 0 && (data.code === "confirm_credits" || data.reason === "insufficient_credits")) {
+        // Sin prestaciones incluidas ni créditos suficientes: ventana común «Fotos»/«Vídeos» (no se ha cobrado nada).
+        if (data.code === "payment_required" && (data.reason === "insufficient_credits" || data.reason === "limit_reached")) {
+          if (mode === "supabase") void refreshBilling();
+          setFeatureAsk({ feature: kind === "image" ? "photo" : "video", noCharge: true, price: price || undefined, balance, reason: String(data.reason), retry: { kind, request, fromChat: opts.fromChat } });
+          return false;
+        }
+        // Con créditos suficientes: diálogo propio con el contenido, el coste y el saldo (antes window.confirm).
+        if (price > 0 && data.code === "confirm_credits") {
           const ok = await askCredits({
             title: kind === "image" ? "Pedir una foto" : "Pedir un vídeo",
             body:
@@ -551,10 +592,10 @@ export default function ChatPage() {
                 ? `${character!.name} te enviará una foto${request ? ` («${request.slice(0, 80)}»)` : ""}.`
                 : `${character!.name} te enviará un vídeo corto (unos 5 s). Tarda unos minutos; puedes seguir conversando.`,
             price,
-            balance: data.code === "confirm_credits" ? balance : (balance ?? 0),
+            balance,
             note: "Solo se cobra si se entrega: si no se puede generar, no se descuenta nada.",
           });
-          if (ok && data.code === "confirm_credits") {
+          if (ok) {
             // «return await»: sin await, el finally de esta llamada quitaría «preparando…» antes de que llegue la foto.
             return await generateMedia(kind, request, { ...opts, idempotencyKey: String(data.idempotencyKey ?? idempotencyKey), confirmCredits: true, expectedCredits: price });
           }
@@ -646,23 +687,32 @@ export default function ChatPage() {
    */
   function showVoiceOffer(v?: VoiceOffer) {
     if (!v || v.reason === "unavailable") return;
+    // Cerrado el aviso, no reaparece por el mismo motivo en 24 h (tampoco al recargar); si ya se ve, no se repite.
     try {
-      if (sessionStorage.getItem(VOICE_OFFER_DISMISSED) === "1") return;
+      if (!voiceHintAllowed(v.reason, localStorage.getItem(VOICE_HINT_KEY), Date.now())) return;
     } catch {}
-    setVoiceOfferState("idle");
-    setVoiceOffer(v);
+    if (mode === "supabase") void refreshBilling();
+    setVoiceOffer((cur) => {
+      if (cur?.reason !== v.reason) setVoiceOfferState("idle");
+      return v;
+    });
   }
   function dismissVoiceOffer() {
     try {
-      sessionStorage.setItem(VOICE_OFFER_DISMISSED, "1");
+      if (voiceOffer) localStorage.setItem(VOICE_HINT_KEY, voiceHintDismissal(voiceOffer.reason, Date.now()));
     } catch {}
     setVoiceOffer(null);
+    setVoiceSheet(false);
   }
   async function activateVoiceCredits() {
     setVoiceOfferState("busy");
     try {
       await api<{ enabled: boolean }>("/api/account/voice-credits", { body: { enabled: true } });
       setVoiceOfferState("done");
+      // Ya no hace falta el aviso: las próximas respuestas podrán llegar como nota de voz.
+      try {
+        localStorage.removeItem(VOICE_HINT_KEY);
+      } catch {}
     } catch {
       setVoiceOfferState("error");
     }
@@ -705,7 +755,13 @@ export default function ChatPage() {
       show((await call(false)).url);
     } catch (e) {
       const data = e instanceof ApiError ? e.data : {};
-      if (e instanceof ApiError && e.status === 402 && (data.code === "confirmation_required" || data.code === "insufficient_credits")) {
+      if (e instanceof ApiError && e.status === 402 && data.code === "insufficient_credits") {
+        setUnlocking(null);
+        void refreshBilling();
+        setFeatureAsk({ feature: "photo", noCharge: true, price: Number(data.credits) || undefined, balance: typeof data.balance === "number" ? data.balance : 0 });
+        return;
+      }
+      if (e instanceof ApiError && e.status === 402 && data.code === "confirmation_required") {
         const price = Number(data.credits) || 0;
         const balance = typeof data.balance === "number" ? data.balance : null;
         setUnlocking(null); // el diálogo es modal: la burbuja vuelve a su estado mientras se decide
@@ -714,7 +770,7 @@ export default function ChatPage() {
           preview: m.mediaUrl ? { src: m.mediaUrl, alt: "Vista previa difuminada" } : undefined,
           body: `Verás la foto original que te envió ${character!.name}, sin difuminar. Queda desbloqueada en esta conversación.`,
           price,
-          balance: data.code === "insufficient_credits" ? (balance ?? 0) : balance,
+          balance,
           note: "La misma foto nunca se cobra dos veces.",
           run: async () => {
             setUnlocking(m.id);
@@ -737,6 +793,14 @@ export default function ChatPage() {
     } finally {
       setUnlocking(null);
     }
+  }
+
+  /** Conserva la petición de foto o vídeo mientras se compran créditos o se cambia de plan (misma pestaña, 2 h). */
+  function saveDraft(feature: Feature, text: string) {
+    if (!character || !text.trim()) return;
+    try {
+      sessionStorage.setItem(MEDIA_DRAFT_KEY, JSON.stringify({ partnerId: character.id, feature, text: text.trim(), at: Date.now() }));
+    } catch {}
   }
 
   async function deletePartner() {
@@ -930,44 +994,19 @@ export default function ChatPage() {
             </div>
           )}
           {notices.top === "voice" && voiceOffer && (
-            <div data-notice="voice" data-testid="voice-offer" className="mb-2 rounded-2xl border border-line bg-cream-2/60 px-3 py-2 text-[13px] leading-snug" role="status">
-              {voiceOfferState === "done" ? (
-                <p className="text-ink">
-                  Notas de voz con créditos activadas: cada nota de voz adicional consume {voicePriceText(billing?.prices, voiceOffer.credits).replace(" por nota", "")}
-                  cuando no te quedan notas incluidas. Puedes desactivarlo cuando quieras en{" "}
-                  <Link href="/cuenta" className="font-semibold underline">Perfil y configuración</Link>.
-                </p>
-              ) : (
-                <p className="text-ink-soft">
-                  {voiceOffer.reason === "needs_activation"
-                    ? `Respuesta por escrito: no te quedan notas de voz incluidas. Si activas «${VOICE_CREDITS_LABEL}»: ${voicePriceText(billing?.prices, voiceOffer.credits)}, sin confirmar cada vez y desactivable cuando quieras.`
-                    : `Respuesta por escrito: te has quedado sin notas de voz incluidas y sin créditos suficientes. Con créditos: ${voicePriceText(billing?.prices, voiceOffer.credits)}.`}
-                </p>
-              )}
-              <div className="mt-2 flex flex-wrap items-center gap-2">
-                {voiceOfferState !== "done" && voiceOffer.reason === "needs_activation" && !voiceOffer.autoEnabled && (
-                  <button
-                    type="button"
-                    onClick={() => void activateVoiceCredits()}
-                    disabled={voiceOfferState === "busy"}
-                    className="inline-flex min-h-9 items-center rounded-full bg-brand px-3 font-semibold text-paper disabled:opacity-60"
-                  >
-                    Activar notas de voz con créditos
-                  </button>
-                )}
-                {voiceOfferState !== "done" && voiceOffer.reason === "no_credits" && (
-                  <Link href="/planes#creditos-h" className="inline-flex min-h-9 items-center rounded-full bg-brand px-3.5 font-semibold text-paper">
-                    Comprar créditos
-                  </Link>
-                )}
-                {voiceOfferState === "error" && <span className="text-brand-deep">No se pudo activar. Inténtalo de nuevo.</span>}
-                <span className="ml-auto flex items-center gap-2">
-                  {more}
-                  <button type="button" onClick={dismissVoiceOffer} className="inline-flex min-h-9 items-center px-1 text-ink-soft underline underline-offset-2">
-                    {voiceOfferState === "done" ? "Cerrar" : "Ahora no"}
-                  </button>
+            // Aviso breve y cerrable (una línea): no tapa el chat. Al tocarlo se abre la ventana «Notas de voz».
+            <div data-notice="voice" data-testid="voice-offer" role="status" className="mb-1.5 flex items-center gap-1 rounded-full border border-line bg-cream-2/60 pl-3 pr-0.5 text-[13px] leading-snug">
+              <button type="button" data-action="voice-sheet" onClick={() => setVoiceSheet(true)} className="flex min-h-9 min-w-0 flex-1 items-center gap-2 text-left text-ink-soft">
+                <Icon name="voice" className="h-4 w-4 shrink-0 text-brand" />
+                <span className="truncate">
+                  {voiceOfferState === "done" ? "Notas de voz activadas" : "Te ha respondido por escrito"} ·{" "}
+                  <span className="font-semibold text-brand-deep underline underline-offset-2">Notas de voz</span>
                 </span>
-              </div>
+              </button>
+              {more}
+              <button type="button" onClick={dismissVoiceOffer} aria-label="Cerrar el aviso" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-ink-soft hover:bg-paper/60">
+                <Icon name="close" className="h-4 w-4" />
+              </button>
             </div>
           )}
           {notices.top === "trial" && timeInfo && (
@@ -1144,7 +1183,45 @@ export default function ChatPage() {
           onDelete={() => void deletePartner()}
         />
       )}
-      {videoAsk && (
+      {videoAsk && mode === "supabase" && quote("video_5s", billing)?.mode === "insufficient" && (
+        // Sin vídeos incluidos ni créditos suficientes: ventana común «Vídeos» en lugar del diálogo de pedir.
+        <FeatureSheet
+          view={featureView("video", billing)}
+          onClose={() => setVideoAsk(null)}
+          onLeave={() => saveDraft("video", videoAsk.detail)}
+        />
+      )}
+      {featureAsk && (
+        <FeatureSheet
+          view={featureView(featureAsk.feature, billing, { price: featureAsk.price, balance: featureAsk.balance, reason: featureAsk.reason })}
+          noCharge={featureAsk.noCharge}
+          onClose={() => setFeatureAsk(null)}
+          onLeave={() => featureAsk.retry && saveDraft(featureAsk.feature, featureAsk.retry.request)}
+          onContinue={
+            featureAsk.retry
+              ? () => {
+                  const r = featureAsk.retry!;
+                  setFeatureAsk(null);
+                  if (r.fromChat) void generateMedia(r.kind, r.request, { fromChat: true, list: messages });
+                  else void requestMedia(r.kind);
+                }
+              : undefined
+          }
+        />
+      )}
+      {voiceSheet && voiceOffer && (
+        <FeatureSheet
+          view={featureView("voice", billing, { price: voiceOffer.credits || undefined })}
+          writtenNote
+          activation={voiceOffer.reason === "needs_activation" && !voiceOffer.autoEnabled ? { state: voiceOfferState, onActivate: () => void activateVoiceCredits() } : undefined}
+          onClose={() => {
+            setVoiceSheet(false);
+            // Ya activadas: el aviso deja de tener sentido.
+            if (voiceOfferState === "done") setVoiceOffer(null);
+          }}
+        />
+      )}
+      {videoAsk && !(mode === "supabase" && quote("video_5s", billing)?.mode === "insufficient") && (
         <VideoSheet
           name={character.name}
           detail={videoAsk.detail}

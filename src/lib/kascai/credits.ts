@@ -13,7 +13,11 @@ export type BillingSnapshot = {
   available: number;
   prices: Partial<Record<"photo" | "audio" | "video_5s" | "chat_hour", number>>;
   plan: { id: string; photos: number; videos: number; audio: number; used: Partial<Record<"photo" | "video" | "audio", number>> } | null;
+  /** Planes activos del catálogo, con lo que incluyen al mes (para no ofrecer un plan que no incluye lo que falta). */
+  plans?: CatalogPlan[];
 };
+
+export type CatalogPlan = { id: string; name: string; photos: number; audio: number; videos: number };
 
 export type Quote =
   | { mode: "plan"; left: number; total: number }
@@ -28,6 +32,7 @@ export function snapshotFromSummary(json: unknown): BillingSnapshot | null {
     wallet?: { available?: unknown };
     contentPrices?: { kind?: unknown; credits?: unknown }[];
     activePlan?: { id?: unknown; photos?: unknown; videos?: unknown; audio?: unknown; usage?: { kind?: unknown; used?: unknown }[] } | null;
+    plans?: { id?: unknown; name?: unknown; monthly_photos?: unknown; monthly_audio?: unknown; monthly_videos?: unknown }[];
   } | null;
   if (!j || typeof j.wallet?.available !== "number" || !Array.isArray(j.contentPrices)) return null;
   const prices: BillingSnapshot["prices"] = {};
@@ -45,7 +50,10 @@ export function snapshotFromSummary(json: unknown): BillingSnapshot | null {
           used: Object.fromEntries((a.usage ?? []).filter((u) => typeof u.kind === "string" && typeof u.used === "number").map((u) => [u.kind as string, u.used as number])),
         }
       : null;
-  return { available: Math.max(0, j.wallet.available), prices, plan };
+  const plans: CatalogPlan[] = (Array.isArray(j.plans) ? j.plans : [])
+    .filter((x) => typeof x?.id === "string" && typeof x?.name === "string")
+    .map((x) => ({ id: x.id as string, name: x.name as string, photos: Number(x.monthly_photos) || 0, audio: Number(x.monthly_audio) || 0, videos: Number(x.monthly_videos) || 0 }));
+  return { available: Math.max(0, j.wallet.available), prices, plan, plans };
 }
 
 /**

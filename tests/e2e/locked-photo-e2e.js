@@ -60,10 +60,11 @@ const chatPath = async (req, base = "") => `/chat?p=${(await (await req.get(base
 
   // 3. Desbloquear sin créditos: se informa en el diálogo de Kascai (sin cobrar nada). Fase 4 UX: sin window.confirm.
   const sheet = p.getByTestId("credit-sheet");
+  const feat = p.getByTestId("feature-sheet");
   await p.locator("main button", { hasText: /^Desbloquear/ }).click();
-  await sheet.waitFor();
-  check("desbloquear sin créditos: diálogo con coste y «Comprar créditos»", /te falta 1 crédito/.test(await sheet.innerText()) && (await sheet.getByRole("link", { name: "Comprar créditos" }).count()) === 1 && (await sb(`/__billing?user=${user.id}`)).balance === 0);
-  await sheet.getByRole("button", { name: "Ahora no" }).click();
+  await feat.waitFor();
+  check("desbloquear sin créditos: ventana «Fotos» con coste, lo que falta y «Comprar créditos»", /Te faltan\s*1 crédito/.test(await feat.innerText()) && (await feat.getByRole("link", { name: "Comprar créditos" }).count()) === 1 && (await sb(`/__billing?user=${user.id}`)).balance === 0);
+  await feat.getByRole("button", { name: "Cerrar" }).click();
 
   // 4. Con créditos: confirmar coste → se muestra el original exacto
   await fetch(`${SB}/__credits?user=${user.id}&n=2`);
@@ -96,7 +97,7 @@ const chatPath = async (req, base = "") => `/chat?p=${(await (await req.get(base
   const blurred = (await sb(`/__billing?user=${user.id}`)).blurred;
   const generatedBefore = (await sb("/__objects")).length;
   await askPhoto();
-  check("tras 3 difuminadas: límite alcanzado, aviso y NINGUNA generación más", blurred === 3 && (await p.locator("text=Has usado las fotos de la prueba gratuita").count()) === 1 && (await sb("/__objects")).length === generatedBefore);
+  check("tras 3 difuminadas: límite alcanzado, aviso y NINGUNA generación más", blurred === 3 && (await p.getByTestId("feature-sheet").locator("text=Has usado las fotos de la prueba gratuita").count()) === 1 && (await sb("/__objects")).length === generatedBefore);
 
   // 7. Persistencia: tras recargar, las bloqueadas siguen bloqueadas y la desbloqueada visible
   await p.reload();

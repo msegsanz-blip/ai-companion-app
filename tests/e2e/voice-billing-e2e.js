@@ -299,16 +299,22 @@ const wallet = async (uid) => { const b = await sb(`/__billing?user=${uid}`); re
   await offer.waitFor({ timeout: 20000 }).catch(() => {});
   const visible = await offer.isVisible();
   const bubbles = await page.locator("main").innerText();
-  check("chat: aviso discreto visible con el botón «Activar notas de voz con créditos»",
-    visible && (await offer.getByRole("button", { name: "Activar notas de voz con créditos" }).isVisible()), String(visible));
+  const oneLine = visible && (await offer.boundingBox()).height <= 44;
+  check("chat: aviso breve de una línea, cerrable, que abre «Notas de voz»",
+    oneLine && (await offer.getByRole("button", { name: "Cerrar el aviso" }).isVisible()) && (await offer.getByRole("button", { name: /Notas de voz/ }).isVisible()), String(visible));
   check("chat: la respuesta de la pareja no menciona créditos", !/Activar notas de voz|créditos/.test(bubbles));
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/voice-offer-iphone.png` });
-  await offer.getByRole("button", { name: "Activar notas de voz con créditos" }).click();
-  await page.getByText("Notas de voz con créditos activadas").waitFor({ timeout: 10000 }).catch(() => {});
+  await offer.getByRole("button", { name: /Notas de voz/ }).click();
+  const vs = page.getByTestId("feature-sheet");
+  await vs.waitFor({ timeout: 5000 });
+  check("chat: la ventana «Notas de voz» ofrece usar los créditos y recuerda que se puede seguir por escrito",
+    /^Notas de voz/.test(await vs.innerText()) && /Puedes seguir conversando por escrito/.test(await vs.innerText()) && (await vs.getByRole("button", { name: "Usar mis créditos" }).isVisible()));
+  await vs.getByRole("button", { name: "Usar mis créditos" }).click();
+  await vs.getByRole("button", { name: "Entendido" }).waitFor({ timeout: 10000 }).catch(() => {});
   check("chat: un clic activa la autorización en el servidor", (await sb(`/__billing?user=${U.uid}`)).voiceAuto === true);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/voice-offer-activated.png` });
   await fetch(`${VEN}/__reset`);
-  await page.getByRole("button", { name: "Cerrar" }).click();
+  await vs.getByRole("button", { name: "Entendido" }).click();
   await page.getByLabel("Mensaje para Lucy").fill("Mándame otro audio [[reply_emoji]]");
   await page.getByRole("button", { name: "Enviar" }).click();
   await page.waitForFunction(() => document.querySelectorAll("audio").length > 0, null, { timeout: 20000 }).catch(() => {});

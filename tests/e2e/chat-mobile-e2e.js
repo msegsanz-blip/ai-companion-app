@@ -172,7 +172,10 @@ const shot = async (p, name) => { if (SHOTS) await p.screenshot({ path: `${SHOTS
   await pA.locator("[data-chips]").getByRole("button", { name: /Pedir foto/ }).click();
   await idle(pA);
   await pA.waitForTimeout(300);
-  const paywallShown = await pA.getByText(/Ver planes|Comprar créditos/).first().isVisible().catch(() => false);
+  // Sin fotos ni créditos: ventana común «Fotos» (no un aviso más en el pie); se cierra y quedan los avisos breves.
+  const featureShown = await pA.getByTestId("feature-sheet").isVisible().catch(() => false);
+  await pA.getByTestId("feature-sheet").getByRole("button", { name: "Cerrar" }).click().catch(() => {});
+  await pA.waitForTimeout(250);
   for (const [w, h] of VIEWPORTS) {
     const tag = `${w}x${h}`;
     await pA.setViewportSize({ width: w, height: h });
@@ -182,12 +185,12 @@ const shot = async (p, name) => { if (SHOTS) await p.screenshot({ path: `${SHOTS
     const m = await metrics(pA);
     await shot(pA, `avisos-${tag}`);
     console.log(`AVISOS ${tag} ${JSON.stringify({ notices: m.notices, ratio: m.ratio })}`);
-    if (!BEFORE) check(`${tag}: con oferta de voz, aviso de pago, error y contador a la vez solo se ve UN aviso`, m.notices === 1, `${m.notices} avisos · mensajes ${m.ratio} %`);
+    if (!BEFORE) check(`${tag}: con oferta de voz, error y contador a la vez solo se ve UN aviso`, m.notices === 1, `${m.notices} avisos · mensajes ${m.ratio} %`);
   }
   if (!BEFORE) {
-    check("hay varios avisos pendientes (oferta de voz y pago) para la prueba de prioridad", offer && paywallShown, JSON.stringify({ offer, paywallShown }));
+    check("hay varios avisos pendientes (oferta de voz) y la foto sin saldo abrió «Fotos»", offer && featureShown, JSON.stringify({ offer, featureShown }));
     await pA.setViewportSize({ width: 390, height: 844 });
-    // Prioridad: error > pago > oferta de voz > contador; al cerrar uno aparece el siguiente.
+    // Prioridad: error > (pago) > oferta de voz > contador; al cerrar uno aparece el siguiente.
     await pA.getByRole("button", { name: "Grabar nota de voz" }).click();
     await pA.waitForSelector("[data-notice=error]", { timeout: 5000 });
     const order = [];
@@ -202,7 +205,7 @@ const shot = async (p, name) => { if (SHOTS) await p.screenshot({ path: `${SHOTS
       await close.first().click();
       await pA.waitForTimeout(150);
     }
-    check("orden de prioridad: error → pago → oferta de voz → contador de prueba", order.join(",") === "error,paywall,voice,trial", order.join(","));
+    check("orden de prioridad: error → oferta de voz → contador de prueba", order.join(",") === "error,voice,trial", order.join(","));
   }
 
   if (!BEFORE) {

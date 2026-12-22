@@ -18,6 +18,7 @@ import { VoiceCreditsToggle } from "@/components/kascai/voice-credits-toggle";
 import { DowngradeSheet } from "@/components/kascai/downgrade-sheet";
 import type { PartnersResponse } from "@/lib/client/api";
 import { PURCHASE_CONSENT } from "@/lib/legal/consent";
+import { MEDIA_DRAFT_KEY, readDraft } from "@/lib/kascai/feature-offer";
 
 type Plan = OfferPlan;
 type Pack = OfferPack;
@@ -614,6 +615,15 @@ function PurchaseConsent({ testId, text, checked, onChange }: { testId: string; 
 }
 
 function PaymentBanner({ state, busy, onCheck }: { state: PaymentReturnState | "checking"; busy: boolean; onCheck?: () => void }) {
+  // Vino del chat con una foto o un vídeo pendiente: tras pagar, vuelve a esa pareja con la petición en el cuadro.
+  const [back, setBack] = useState<string | null>(null);
+  useEffect(() => {
+    try {
+      const d = readDraft(sessionStorage.getItem(MEDIA_DRAFT_KEY), null, Date.now());
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      if (d) setBack(`/chat?p=${encodeURIComponent(d.partnerId)}`);
+    } catch {}
+  }, []);
   const tone = state === "confirmed" ? "border-emerald-600/30 bg-emerald-50" : state === "unconfirmed" ? "border-brand/30 bg-brand-soft" : "border-line bg-cream-2";
   return (
     <div role="status" aria-live="polite" data-testid="payment-state" data-state={state} className={`mt-5 rounded-2xl border px-4 py-3 text-sm text-ink ${tone}`}>
@@ -623,8 +633,8 @@ function PaymentBanner({ state, busy, onCheck }: { state: PaymentReturnState | "
           {state === "confirmed" ? "Tu compra ya está disponible." : PAYMENT_RETURN_TEXT[state]}
         </p>
         {state === "confirmed" && (
-          <Link href="/parejas" className={`${btn.base} ${btn.brand} ${btn.size.md}`}>
-            Ir a Mis parejas
+          <Link href={back ?? "/parejas"} data-action={back ? "back-to-chat" : undefined} className={`${btn.base} ${btn.brand} ${btn.size.md}`}>
+            {back ? "Volver al chat" : "Ir a Mis parejas"}
           </Link>
         )}
         {(state === "pending" || state === "unconfirmed") && onCheck && (

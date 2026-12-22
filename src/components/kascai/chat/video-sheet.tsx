@@ -1,15 +1,14 @@
 "use client";
 
-import Link from "next/link";
 import { useRef, useState } from "react";
 import { CostBox, primaryButton, secondaryButton, Sheet } from "@/components/kascai/sheet";
 import { balanceLine, mentionsSpecificPhoto, spendLabel, type Quote } from "@/lib/kascai/credits";
 
 /**
- * Antes de pedir un vídeo (fase 4 UX, UX-017): de qué imagen parte, cuánto dura, cuánto tarda y qué cuesta (cuota
- * del plan o créditos, con el saldo resultante). Si la última foto de la pareja sigue bloqueada, se dice ANTES y se
- * ofrece desbloquearla, en lugar de cobrar, fallar y devolver. Las reglas de procedencia no cambian: el servidor solo
- * anima el retrato o fotos que haya generado Kascai, nunca fotos del usuario.
+ * Antes de pedir un vídeo (fase 4 UX, UX-017): qué se va a recibir, cuánto dura, cuánto tarda y qué cuesta (cuota del
+ * plan o créditos, con el saldo resultante). Sin saldo suficiente, el chat muestra en su lugar la ventana común
+ * «Vídeos» (FeatureSheet). Si el usuario pide expresamente animar una foto que sigue bloqueada, se dice ANTES y se
+ * ofrece desbloquearla. Las reglas de procedencia no cambian (las aplica el servidor).
  */
 export function VideoSheet({
   name,
@@ -37,10 +36,10 @@ export function VideoSheet({
 }) {
   const sent = useRef(false); // doble pulsación: una sola petición
   const [requested, setRequested] = useState(false);
-  const lockedLatest = Boolean(latest?.locked) && !mentionsSpecificPhoto(detail);
-  const source = latest ? "la última foto que te ha enviado" : "su retrato";
-  const preview = latest?.mediaUrl ?? portraitUrl;
-  const short = quote?.mode === "insufficient";
+  // Sin escena descrita (se reutilizaría la última foto) o pidiendo «esta foto», con la última foto aún bloqueada: se
+  // avisa antes. Con una escena nueva descrita no hace falta ninguna foto previa.
+  const lockedLatest = Boolean(latest?.locked) && !mentionsSpecificPhoto(detail) && (!detail.trim() || /\b(esta|esa|la|última|ultima)\s+foto\b/i.test(detail));
+  const preview = lockedLatest ? (latest?.mediaUrl ?? portraitUrl) : portraitUrl;
   const confirm = () => {
     if (sent.current) return;
     sent.current = true;
@@ -58,17 +57,6 @@ export function VideoSheet({
         <button type="button" data-autofocus onClick={onUnlock} className={primaryButton}>
           Desbloquear foto
         </button>
-      </>
-    );
-  } else if (short) {
-    actions = (
-      <>
-        <Link href="/planes" className={secondaryButton}>
-          Ver planes
-        </Link>
-        <Link href="/planes#creditos-h" data-autofocus className={primaryButton}>
-          Comprar créditos
-        </Link>
       </>
     );
   } else {
@@ -90,21 +78,17 @@ export function VideoSheet({
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src={preview}
-          alt={latest ? "Última foto de la conversación" : `Retrato de ${name}`}
+          alt={lockedLatest ? "Foto bloqueada de la conversación" : `Retrato de ${name}`}
           className={`h-24 w-[4.5rem] shrink-0 rounded-xl object-cover [@media(max-height:500px)]:h-16 [@media(max-height:500px)]:w-12 ${lockedLatest ? "blur-[2px]" : ""}`}
         />
         <div className="min-w-0 text-ink-soft">
           <p>
-            <strong className="text-ink">Vídeo corto, de unos 5 segundos,</strong> animando {source}
-            {detail ? <> con lo que has escrito: «{detail.slice(0, 80)}»</> : null}.
+            <strong className="text-ink">{name} te enviará un vídeo personalizado de unos 5 segundos</strong>
+            {detail ? <>: «{detail.slice(0, 80)}»</> : <>. Describe la escena que quieras en el cuadro de texto.</>}
           </p>
           <p className="mt-1">Tarda unos minutos; puedes seguir conversando mientras tanto.</p>
         </div>
       </div>
-      <p className="mt-2 text-xs text-ink-soft">
-        Puedes pedir otra foto suya escribiéndolo (por ejemplo, «la primera foto»). Solo se animan su retrato y fotos que te haya enviado {name},
-        nunca fotos tuyas.
-      </p>
 
       {lockedLatest ? (
         <p data-video-blocked className="mt-3 rounded-2xl border border-gold/50 bg-gold/10 px-4 py-3 text-ink">
@@ -118,7 +102,7 @@ export function VideoSheet({
         <>
           <CostBox price={quote.price} balance={quote.balance} />
           <p className="mt-2 text-xs text-ink-soft">
-            {short ? "No se ha cobrado nada." : "Solo se cobra si el vídeo se entrega: si no se puede generar, se devuelve la reserva."}
+            Solo se cobra si el vídeo se entrega: si no se puede generar, se devuelve la reserva.
           </p>
         </>
       ) : (

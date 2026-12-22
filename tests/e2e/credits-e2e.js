@@ -104,19 +104,20 @@ async function sweep(p, name, views) {
   }
   await p.setViewportSize({ width: 390, height: 844 });
 
-  // --- Saldo 0: desbloquear → diálogo con coste, saldo y «Comprar créditos»; nada se cobra
+  // --- Saldo 0: desbloquear → ventana común «Fotos» con coste, saldo, lo que falta y «Comprar créditos»; nada se cobra
   await unlockBtn.first().click();
   const credit = p.getByTestId("credit-sheet");
-  await credit.waitFor({ timeout: 10000 });
+  const feat = p.getByTestId("feature-sheet");
+  await feat.waitFor({ timeout: 10000 });
   let g = await sheetBox(p);
-  check("saldo 0: diálogo propio con coste y saldo (sin window.confirm)", /Coste\s*1 crédito/.test(g.text) && /0 créditos/.test(g.text) && /te falta 1 crédito/.test(g.text), g.text.replace(/\n/g, " / "));
-  check("saldo 0: ofrece comprar créditos", (await credit.getByRole("link", { name: "Comprar créditos" }).getAttribute("href")) === "/planes#creditos-h");
+  check("saldo 0: ventana «Fotos» con coste, saldo y créditos que faltan (sin window.confirm)", /^Fotos/.test(g.text) && /Coste\s*1 crédito por foto/.test(g.text) && /Tu saldo\s*0 créditos/.test(g.text) && /Te faltan\s*1 crédito/.test(g.text) && /No se ha realizado ningún cargo/.test(g.text), g.text.replace(/\n/g, " / "));
+  check("saldo 0: «Comprar créditos» principal y «Ver planes» (hay planes con fotos)", (await feat.getByRole("link", { name: "Comprar créditos" }).getAttribute("href")) === "/planes#creditos-h" && (await feat.getByRole("link", { name: "Ver planes" }).getAttribute("href")) === "/planes" && /¿Prefieres tener fotos incluidas en tu suscripción\?/.test(g.text));
   check("saldo 0: el foco entra en el diálogo", g.focusInside);
   let bad = await sweep(p, "desbloquear-sin-saldo", ["320x568", "390x844", "568x320"]);
   check("saldo 0: diálogo completo y pulsable en 320, 390 y horizontal", bad.length === 0, bad.join(" "));
   await p.keyboard.press("Escape");
   await p.waitForTimeout(300);
-  check("Escape cierra el diálogo y el foco vuelve al botón", (await credit.count()) === 0 && (await p.evaluate(() => /Desbloquear/.test(document.activeElement?.textContent ?? ""))));
+  check("Escape cierra el diálogo y el foco vuelve al botón", (await feat.count()) === 0 && (await p.evaluate(() => /Desbloquear/.test(document.activeElement?.textContent ?? ""))));
   check("saldo 0: no se cobra nada y la foto sigue protegida", (await wallet(uid)).balance === 0 && (await p.locator("img[alt='Foto bloqueada']").count()) === 1);
 
   // --- Teclado abierto (simulado, iOS): escribiendo, se toca «Desbloquear» en la burbuja → el diálogo cabe en lo visible
@@ -136,34 +137,37 @@ async function sweep(p, name, views) {
   await pK.evaluate(() => window.__kb(480));
   await pK.waitForTimeout(500);
   await pK.locator("main button", { hasText: /^Desbloquear/ }).first().click();
-  const ck = pK.getByTestId("credit-sheet");
+  const ck = pK.getByTestId("feature-sheet");
   await ck.waitFor({ timeout: 5000 }).catch(() => {});
   await pK.waitForTimeout(400);
   const gk = await sheetBox(pK);
   check("teclado abierto: el diálogo cabe en los 480 px visibles y el foco sale del cuadro", Boolean(gk?.inView && gk.actionsInView && gk.focusInside), JSON.stringify(gk && { inView: gk.inView, actions: gk.actionsInView, focus: gk.focusInside }));
   await shot(pK, "desbloquear-teclado-simulado-390x844");
-  await ck.getByRole("button", { name: "Ahora no" }).click().catch(() => {});
+  await ck.getByRole("button", { name: "Cerrar" }).click().catch(() => {});
   check("teclado: cerrar el diálogo conserva el texto escrito", (await pK.locator("textarea").inputValue()) === "una en la playa");
   await ctxK.close();
 
-  // --- Vídeo con la última foto bloqueada: se explica ANTES, sin pedir nada al servidor (UX-017)
+  // --- Vídeo sin plan ni créditos: ventana común «Vídeos» (5 créditos), sin pedir nada al servidor
   const chipVideo = () => p.locator("[data-chips]").getByRole("button", { name: /Pedir vídeo/ });
   const videoSheet = p.getByTestId("video-sheet");
   const videosBefore = count("/api/chat/video");
   await chipVideo().click();
-  await videoSheet.waitFor();
+  await feat.waitFor();
+  await p.waitForTimeout(300);
   g = await sheetBox(p);
-  check("vídeo: explica origen, duración y tiempo de espera", /unos 5 segundos/.test(g.text) && /última foto que te ha enviado/.test(g.text) && /nunca fotos tuyas/.test(g.text) && /unos minutos/.test(g.text), g.text.replace(/\n/g, " / "));
-  check("vídeo: avisa de que la última foto está bloqueada y ofrece desbloquearla", (await p.locator("[data-video-blocked]").count()) === 1 && (await videoSheet.getByRole("button", { name: "Desbloquear foto" }).count()) === 1);
-  bad = await sweep(p, "video-foto-bloqueada", ["320x568", "390x844", "844x390"]);
-  check("vídeo bloqueado: diálogo completo y pulsable en 320, 390 y horizontal", bad.length === 0, bad.join(" "));
-  await videoSheet.getByRole("button", { name: "Cancelar" }).click();
-  check("vídeo bloqueado: ninguna petición al servidor ni cobro", count("/api/chat/video") === videosBefore && (await wallet(uid)).balance === 0);
+  check("vídeo sin saldo: «Vídeos» con beneficio, 5 créditos por vídeo, saldo y faltan", /^Vídeos/.test(g.text) && /vídeos personalizados de unos 5 segundos, con la escena que tú elijas/.test(g.text) && /Coste\s*5 créditos por vídeo/.test(g.text) && /Tu saldo\s*0 créditos/.test(g.text) && /Te faltan\s*5 créditos/.test(g.text), g.text.replace(/\n/g, " / "));
+  check("vídeo sin saldo: sin textos de «solo la última foto» ni detalles internos", !/última foto|anima|modelo|referencia/i.test(g.text));
+  check("vídeo sin saldo: «Ver planes» (Basic y Premium incluyen vídeos)", (await feat.getByRole("link", { name: "Ver planes" }).count()) === 1 && /¿Prefieres tener vídeos incluidos en tu suscripción\?/.test(g.text));
+  bad = await sweep(p, "video-sin-saldo", ["320x568", "390x844", "844x390"]);
+  check("vídeo sin saldo: diálogo completo y pulsable en 320, 390 y horizontal", bad.length === 0, bad.join(" "));
+  await feat.getByRole("button", { name: "Cerrar" }).click();
+  check("vídeo sin saldo: ninguna petición al servidor ni cobro", count("/api/chat/video") === videosBefore && (await wallet(uid)).balance === 0);
 
   // --- Saldo 10: desde el vídeo → desbloquear la foto → confirmar con saldo 10 → 9
   await sb(`/__credits?user=${uid}&n=10`);
   await chipVideo().click();
   await videoSheet.waitFor();
+  check("vídeo sin escena con la última foto bloqueada: lo avisa antes y ofrece desbloquearla", (await p.locator("[data-video-blocked]").count()) === 1);
   await videoSheet.getByRole("button", { name: "Desbloquear foto" }).click();
   await credit.waitFor();
   g = await sheetBox(p);
@@ -281,7 +285,7 @@ async function sweep(p, name, views) {
   await vP.waitFor();
   await pP.waitForFunction(() => /Incluido en tu plan/.test(document.querySelector("[data-sheet]")?.textContent ?? ""), null, { timeout: 10000 }).catch(() => {});
   g = await sheetBox(pP);
-  check("Premium: el vídeo muestra la cuota del plan (5 de 5)", /te quedan 5 de 5 este mes/.test(g.text) && /última foto que te ha enviado/.test(g.text), g.text.replace(/\n/g, " / "));
+  check("Premium: el vídeo muestra la cuota del plan (5 de 5)", /te quedan 5 de 5 este mes/.test(g.text) && !/última foto que te ha enviado/.test(g.text), g.text.replace(/\n/g, " / "));
   bad = await sweep(pP, "video-plan", ["320x568", "390x844"]);
   check("Premium: diálogo completo en 320 y 390", bad.length === 0, bad.join(" "));
   const pv0 = count("/api/chat/video");
@@ -313,14 +317,19 @@ async function sweep(p, name, views) {
   watch(pB);
   await pB.goto(`${BASE}/chat?p=${eva}`);
   await pB.locator("textarea").waitFor();
+  await pB.locator("textarea").fill("en la playa");
+  await pB.locator("textarea").blur();
+  await pB.waitForTimeout(300);
   await pB.locator("[data-chips]").getByRole("button", { name: /Pedir foto/ }).click();
-  const cB = pB.getByTestId("credit-sheet");
-  await cB.waitFor();
+  const fB = pB.getByTestId("feature-sheet");
+  await fB.waitFor();
   await pB.waitForTimeout(400);
   g = await sheetBox(pB);
-  check("Basic sin fotos ni créditos: diálogo con coste, saldo 0 y «Comprar créditos»", /Coste\s*1 crédito/.test(g.text) && /te falta 1 crédito/.test(g.text) && (await cB.getByRole("link", { name: "Comprar créditos" }).count()) === 1, g.text.replace(/\n/g, " / "));
+  check("Basic sin fotos ni créditos: «Fotos» con lo usado, coste, saldo 0, faltan y solo Premium como mejora", /Has usado las 30 fotos incluidas en tu plan este mes/.test(g.text) && /Coste\s*1 crédito por foto/.test(g.text) && /Te faltan\s*1 crédito/.test(g.text) && (await fB.getByRole("link", { name: "Comprar créditos" }).count()) === 1 && (await fB.getByRole("link", { name: "Ver planes" }).count()) === 1 && /No se ha realizado ningún cargo/.test(g.text), g.text.replace(/\n/g, " / "));
+  check("Basic sin fotos: el texto escrito se conserva en el cuadro", (await pB.locator("textarea").inputValue()) === "en la playa");
   await shot(pB, "foto-sin-saldo-320x568");
-  await cB.getByRole("button", { name: "Ahora no" }).click();
+  await fB.getByRole("button", { name: "Cerrar" }).click();
+  const cB = pB.getByTestId("credit-sheet");
   await sb(`/__credits?user=${uB}&n=1`);
   await pB.locator("[data-chips]").getByRole("button", { name: /Pedir foto/ }).click();
   await cB.waitFor();
@@ -343,18 +352,28 @@ async function sweep(p, name, views) {
   const say = async (t) => { await box.fill(t); await pV.click("[aria-label=Enviar]"); await idle(pV); await pV.waitForTimeout(400); };
   await say("Mándame una nota de voz, porfa");
   const offer = pV.locator("[data-notice=voice]");
+  const fV = pV.getByTestId("feature-sheet");
   const t0 = await offer.innerText().catch(() => "");
-  check("voz con 0 créditos: «Comprar créditos» y no se ofrece activar sin saldo (UX-019)", /sin créditos suficientes\. Con créditos: 1 crédito por nota\./.test(t0) && /1 crédito por nota/.test(t0) && !/larga/.test(t0) && (await offer.getByRole("link", { name: "Comprar créditos" }).count()) === 1 && (await offer.getByRole("button", { name: /Activar/ }).count()) === 0, t0.replace(/\n/g, " / "));
+  check("voz con 0 créditos: aviso breve de una línea, sin bloquear el chat", /Notas de voz/.test(t0) && (await offer.boundingBox()).height <= 44 && (await box.isEditable()), t0.replace(/\n/g, " / "));
+  await offer.getByRole("button", { name: /Notas de voz/ }).click();
+  await fV.waitFor();
+  const s0 = await fV.innerText();
+  check("voz con 0 créditos: «Notas de voz» con coste, saldo, faltan, «Comprar créditos» y sin activar (UX-019)", /Coste\s*1 crédito por nota/.test(s0) && /Te faltan\s*1 crédito/.test(s0) && /Puedes seguir conversando por escrito/.test(s0) && !/larga/.test(s0) && (await fV.getByRole("link", { name: "Comprar créditos" }).count()) === 1 && (await fV.getByRole("button", { name: /Usar mis créditos|Activar/ }).count()) === 0, s0.replace(/\n/g, " / "));
   for (const v of ["320x568", "390x844"]) { const [w, h] = VIEWS[v]; await pV.setViewportSize({ width: w, height: h }); await pV.waitForTimeout(250); await shot(pV, `voz-sin-saldo-${v}`); }
   await pV.setViewportSize({ width: 390, height: 844 });
+  await fV.getByRole("button", { name: "Cerrar" }).click();
   await sb(`/__credits?user=${uV}&n=3`);
   await say("Mándame otra nota de voz");
-  const t1 = await offer.innerText().catch(() => "");
-  check("voz con créditos sin autorizar: precio del catálogo y «Activar»", /1 crédito por nota, sin confirmar cada vez/.test(t1) && (await offer.getByRole("button", { name: /Activar notas de voz con créditos/ }).count()) === 1, t1.replace(/\n/g, " / "));
+  await offer.getByRole("button", { name: /Notas de voz/ }).click();
+  await fV.waitFor();
+  await pV.waitForFunction(() => /Tu saldo\s*3 créditos/.test(document.querySelector("[data-testid=feature-sheet]")?.textContent ?? ""), null, { timeout: 5000 }).catch(() => {});
+  const t1 = await fV.innerText().catch(() => "");
+  check("voz con créditos sin autorizar: precio del catálogo, saldo y «Usar mis créditos»", /1 crédito por nota/.test(t1) && /Tu saldo\s*3 créditos/.test(t1) && !/Te faltan/.test(t1) && (await fV.getByRole("button", { name: "Usar mis créditos" }).count()) === 1, t1.replace(/\n/g, " / "));
   await shot(pV, "voz-activar-390x844");
-  await offer.getByRole("button", { name: /Activar notas de voz con créditos/ }).click();
+  await fV.getByRole("button", { name: "Usar mis créditos" }).click();
   await pV.waitForTimeout(500);
-  await offer.getByRole("button", { name: "Cerrar" }).click().catch(() => {});
+  await fV.getByRole("button", { name: "Entendido" }).click().catch(() => {});
+  await offer.getByRole("button", { name: "Cerrar el aviso" }).click().catch(() => {});
   await say("Mándame un audio, porfa");
   const wv = await wallet(uV);
   check("voz autorizada: la nota se cobra sin ninguna confirmación por nota", wv.balance === 2 && (await pV.getByTestId("credit-sheet").count()) === 0 && (await pV.locator("main audio, main [data-voice-note], main button[aria-label*='Reproducir']").count()) >= 1, JSON.stringify(wv));

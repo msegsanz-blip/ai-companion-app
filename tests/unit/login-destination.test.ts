@@ -53,6 +53,9 @@ test("los botones que iban a «/chat» sin pareja ahora dicen «Ir a Mis parejas
   assert.match(nf, /href="\/parejas"[^>]*>\s*Ir a Mis parejas\s*</);
   assert.doesNotMatch(nf, /Ir a mi chat|href="\/chat"/);
   const planes = src("src/app/planes/plans-client.tsx");
-  assert.equal((planes.match(/href="\/parejas"[^>]*>\s*Ir a Mis parejas\s*</g) ?? []).length, 2);
-  assert.doesNotMatch(planes, /Volver al chat|Seguir conversando|href="\/chat"/);
+  assert.equal((planes.match(/href="\/parejas"[^>]*>\s*Ir a Mis parejas\s*</g) ?? []).length, 1);
+  // Tras pagar: «Volver al chat» solo con una petición guardada, y siempre a esa pareja (?p=), nunca a /chat a secas.
+  assert.match(planes, /href=\{back \?\? "\/parejas"\}/);
+  assert.match(planes, /setBack\(`\/chat\?p=\$\{encodeURIComponent\(d\.partnerId\)\}`\)/);
+  assert.doesNotMatch(planes, /Seguir conversando|href="\/chat"/);
 });

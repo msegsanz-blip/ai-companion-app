@@ -2,6 +2,27 @@
 
 **Última sesión:** 2026-12-15 (ver 5n) · Anterior: 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
 
+## Sesión 5z (2026-12-22): ventanas comunes «Fotos», «Vídeos» y «Notas de voz» sin saldo (solo Preview, simulado)
+- **Qué**: una sola ventana compacta (`src/components/kascai/chat/feature-sheet.tsx`, sobre `Sheet`) cuando no quedan
+  prestaciones incluidas ni créditos: beneficio, coste real por unidad, saldo, «Te faltan», «Comprar créditos»
+  (`/planes#creditos-h`), «¿Prefieres tener … incluidos en tu suscripción?» + «Ver planes» y «No se ha realizado ningún
+  cargo» tras un intento bloqueado. Lógica pura y probada en `src/lib/kascai/feature-offer.ts`.
+- **Planes reales**: `snapshotFromSummary` lee ahora `plans` de `/api/billing/summary` (catálogo de la BD). «Ver planes»
+  solo aparece si algún plan incluye MÁS de esa prestación que el actual (Premium agotado → sin «Ver planes»).
+  Precios: los de `content_prices` (foto 1, nota 1, vídeo 5); servidor, planes, cuotas y cobros sin cambios.
+- **Dónde se abre**: 402 `payment_required` de foto/vídeo (`insufficient_credits` o `limit_reached`), desbloqueo sin
+  créditos, el chip «Pedir vídeo» sin saldo (ya no se pide nada al servidor) y el aviso de voz. Con créditos
+  suficientes sigue el diálogo de confirmación de siempre (`credit-sheet`).
+- **Voz**: el aviso grande sobre el cuadro pasa a una línea cerrable («Te ha respondido por escrito · Notas de voz»);
+  al tocarlo abre «Notas de voz» (con «Usar mis créditos» si hay saldo sin autorizar, o «Comprar créditos»). Cerrado,
+  no reaparece por el mismo motivo en 24 h (`localStorage kascai.voiceHint`, añadido a la política de cookies).
+- **Vídeo**: fuera los textos «animando la última foto» / «Solo se animan su retrato…». El aviso de foto bloqueada
+  solo sale si no se describe escena (se reutilizaría esa foto) o se pide «esta foto».
+- **Continuidad**: la petición se guarda al ir a Planes (`sessionStorage kascai.mediaDraft`, 2 h, misma pareja) y vuelve
+  al cuadro; tras pagar, «Volver al chat» (a `/chat?p=`). Saldo y plan se releen al volver a la pestaña y en `pageshow`
+  (Atrás); con saldo suficiente la ventana ofrece «Continuar».
+- Pruebas: `feature-sheet-e2e.js` 49/49 (nueva) y E2E existentes actualizadas al nuevo diseño. Detalle en TEST_RESULTS.
+
 ## Sesión 5y (2026-12-21): vídeos reales de escena nueva (Preview local, gasto 1,3101 $ de 1,50 $ autorizados)
 - App local con Venice real y Supabase simulado; modelos sin cambios. 4 vídeos, todos entregados y reproducidos en el
   chat móvil (390×844): V1 playa con vestido blanco (desde un retrato vestido en otra escena), V2 desnuda en la ducha

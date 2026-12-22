@@ -67,7 +67,7 @@ test("créditos: estado del servidor (/api/billing/summary)", () => {
     contentPrices: [{ kind: "photo", credits: 1 }, { kind: "video_5s", credits: 5 }, { kind: "video_10s", credits: 10 }],
     activePlan: { id: "premium", photos: 60, audio: 30, videos: 5, usage: [{ kind: "video", used: 2 }] },
   });
-  assert.deepEqual(s, { available: 7, prices: { photo: 1, video_5s: 5 }, plan: { id: "premium", photos: 60, videos: 5, audio: 30, used: { video: 2 } } });
+  assert.deepEqual(s, { available: 7, prices: { photo: 1, video_5s: 5 }, plan: { id: "premium", photos: 60, videos: 5, audio: 30, used: { video: 2 } }, plans: [] });
   assert.equal(snapshotFromSummary({ error: "x" }), null);
   assert.equal(snapshotFromSummary(null), null);
 });
