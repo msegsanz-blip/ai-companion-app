@@ -2,7 +2,7 @@
 
 **Última sesión:** 2026-12-15 (ver 5n) · Anterior: 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
 
-## Sesión 6a (2026-12-22): «Usar mis créditos automáticamente» — fotos, vídeos y notas de voz (local; 0029 SIN aplicar)
+## Sesión 6a (2026-12-22): «Usar mis créditos automáticamente» — fotos, vídeos y notas de voz (0029 aplicada en Preview)
 - **Antes**: la única autorización era `wallets.voice_auto_credits` (0022), solo para voz, en `/cuenta`, `/planes` y el chat.
   Fotos y vídeos siempre pedían confirmación desde el navegador (`confirmCredits` + `expectedCredits`).
 - **Migración 0029** (`supabase/migrations/0029_auto_credits.sql`, aditiva, sin UPDATE de datos): columna
@@ -17,8 +17,12 @@
 - **UI**: interruptor `AutoCreditsToggle` solo en `/planes` (`#uso-automatico`); `/cuenta` solo enlaza. VideoSheet con
   uso automático: «Pedir vídeo» + «Uso automático de créditos activado». La ventana «Notas de voz» enlaza a Planes
   («Activar en Planes y créditos»); ya no activa nada en el chat. FAQ, oferta y condiciones de contratación actualizadas.
-- **Pendiente (requiere autorización)**: aplicar 0029 al Supabase de Preview y publicar en Preview. NO hacer push antes
-  de aplicar 0029: el código nuevo llama a `billing_reserve_media` y lee `media_auto_credits`.
+- **Activación**: el usuario aplicó 0029 desde el editor SQL (paquete de una transacción con comprobaciones previas y
+  posteriores; probado en réplica local): 2 monederos, 0 con permiso solo de voz, 0 con autorización general. Después,
+  push de `fa102cf` → Vercel «Deployment has completed» (Preview). `main` sigue en `27ce0fb` (30-11); sin merge.
+- **Sin verificar desde esta sesión** (sin credenciales de Vercel/Supabase y Preview protegida por Vercel Authentication;
+  Producción no accesible desde esta red): pruebas de humo en la Preview real y comprobación directa de Producción. 0029
+  solo añade columna y funciones; el código de `main` no las usa (compatibilidad probada en `migration-0029.test.sh`).
 
 ## Sesión 5z (2026-12-22): ventanas comunes «Fotos», «Vídeos» y «Notas de voz» sin saldo (solo Preview, simulado)
 - **Qué**: una sola ventana compacta (`src/components/kascai/chat/feature-sheet.tsx`, sobre `Sheet`) cuando no quedan
