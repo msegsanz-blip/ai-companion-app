@@ -179,7 +179,7 @@ async function extended(req, res, url, p, raw, body, u, admin) {
   }
   if (p === "/__credits") { bill(url.searchParams.get("user")).balance += Number(url.searchParams.get("n")); return json(res, 200, bill(url.searchParams.get("user"))); }
   // Bloque C: notas de voz incluidas (Premium) restantes y límite de mensajes de la prueba.
-  if (p === "/__voice") { const b = bill(url.searchParams.get("user")); if (url.searchParams.has("plan")) { b.audioPlan = Number(url.searchParams.get("plan")); b.audioPlanSet = true; } if (url.searchParams.has("auto")) b.voiceAuto = url.searchParams.get("auto") === "1"; return json(res, 200, { ...b, holds: [...b.holds.values()] }); }
+  if (p === "/__voice") { const b = bill(url.searchParams.get("user")); if (url.searchParams.has("plan")) { b.audioPlan = Number(url.searchParams.get("plan")); b.audioPlanSet = true; } if (url.searchParams.has("auto")) b.voiceAuto = url.searchParams.get("auto") === "1"; if (url.searchParams.has("media")) b.mediaAuto = url.searchParams.get("media") === "1"; return json(res, 200, { ...b, holds: [...b.holds.values()] }); }
   // Reserva de voz huérfana (petición anterior cortada antes de guardar): la clave queda «en curso» hasta caducar.
   if (p === "/__hold") { const b = bill(url.searchParams.get("user")); const h = { id: crypto.randomUUID(), key: url.searchParams.get("key"), kind: "audio", source: "credits", credits: 1, status: "reserved" }; b.holds.set(h.key, h); return json(res, 200, h); }
   // Fase 2 UX: plan activo del usuario (none | basic | premium), mensajes de prueba usados y catálogo caído.
@@ -605,7 +605,13 @@ async function extended(req, res, url, p, raw, body, u, admin) {
     if (!admin) return json(res, 401, { message: "permission denied" });
     const b = bill(body.p_user);
     const fn = rpc[1];
-    if (fn === "billing_reserve") {
+    // 0029: foto/vídeo con la autorización general comprobada en el servidor (misma lógica que billing_reserve).
+    if (fn === "billing_reserve_media") {
+      if (!(body.p_kind === "photo" || String(body.p_kind).startsWith("video_"))) return json(res, 400, { message: "invalid_kind" });
+      body.p_confirm_credits = body.p_confirm_credits === true || b.mediaAuto === true;
+      body.__auto = b.mediaAuto === true;
+    }
+    if (fn === "billing_reserve" || fn === "billing_reserve_media") {
       const prev = b.holds.get(body.p_idempotency_key);
       // Como la migración 0015: una clave usada nunca autoriza otra generación.
       if (prev) {
@@ -659,6 +665,7 @@ async function extended(req, res, url, p, raw, body, u, admin) {
       } else return json(res, 200, [{ outcome: "insufficient_credits", hold_id: null, source: null, credits: price, kind, auto_enabled: b.voiceAuto }]);
       return json(res, 200, [{ outcome: "reserved", hold_id: h.id, source: h.source, credits: h.credits, kind, auto_enabled: b.voiceAuto }]);
     }
+    if (fn === "billing_set_auto_credits") { b.mediaAuto = body.p_enabled === true; b.voiceAuto = b.mediaAuto; S.autoCalls = (S.autoCalls ?? 0) + 1; return json(res, 200, [{ media_enabled: b.mediaAuto, voice_enabled: b.voiceAuto }]); }
     if (fn === "billing_set_voice_auto") { b.voiceAuto = body.p_enabled === true; return json(res, 200, b.voiceAuto); }
     if (fn === "billing_current_plan") {
       const pl = CATALOG.plans.find((x) => x.id === b.plan);
@@ -736,7 +743,7 @@ async function extended(req, res, url, p, raw, body, u, admin) {
     return json(res, 200, filterRows(admin ? rows : rows.filter((r) => r.user_id === uid), url).map(({ kind, used }) => ({ kind, used })));
   }
   if (p === "/rest/v1/wallets" && req.method === "GET") {
-    const rows = [...B.entries()].map(([user_id, b]) => ({ user_id, balance: b.balance, reserved: b.reserved, voice_auto_credits: b.voiceAuto }));
+    const rows = [...B.entries()].map(([user_id, b]) => ({ user_id, balance: b.balance, reserved: b.reserved, voice_auto_credits: b.voiceAuto, media_auto_credits: b.mediaAuto === true }));
     return json(res, 200, filterRows(admin ? rows : rows.filter((r) => r.user_id === uid), url));
   }
   const tm = p.match(/^\/rest\/v1\/(characters|conversations|messages|media_items)$/);

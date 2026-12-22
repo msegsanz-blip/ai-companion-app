@@ -42,7 +42,7 @@ let userId = null;
       nv.status() === 200 && !nvj.audio && nvj.voice?.reason === "no_credits" && (await fake("/__state")).speech.length === 0, `${nv.status()} ${JSON.stringify(nvj.voice)}`);
     // Créditos de PRUEBA (sin pago: movimiento interno en la cartera de esta cuenta temporal) y autorización única.
     await admin("/rest/v1/rpc/billing_log", { method: "POST", body: JSON.stringify({ p_user: userId, p_type: "adjustment", p_bal: 10, p_res: 0, p_desc: "e2e: saldo de prueba" }) });
-    const auth = await api.post("/api/account/voice-credits", { data: { enabled: true } });
+    const auth = await api.post("/api/account/auto-credits", { data: { enabled: true } });
     check("bloque C: autorización única guardada", auth.status() === 200 && (await auth.json()).enabled === true && (await wallet())?.balance === 10, JSON.stringify(await wallet()));
 
     // 1. Conversación normal: solo texto

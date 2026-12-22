@@ -2,6 +2,24 @@
 
 **Última sesión:** 2026-12-15 (ver 5n) · Anterior: 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
 
+## Sesión 6a (2026-12-22): «Usar mis créditos automáticamente» — fotos, vídeos y notas de voz (local; 0029 SIN aplicar)
+- **Antes**: la única autorización era `wallets.voice_auto_credits` (0022), solo para voz, en `/cuenta`, `/planes` y el chat.
+  Fotos y vídeos siempre pedían confirmación desde el navegador (`confirmCredits` + `expectedCredits`).
+- **Migración 0029** (`supabase/migrations/0029_auto_credits.sql`, aditiva, sin UPDATE de datos): columna
+  `wallets.media_auto_credits` (false por defecto) + `media_auto_updated_at`; `billing_set_auto_credits` (activa o retira
+  fotos, vídeos y voz a la vez) y `billing_reserve_media` (foto o `video_*`; lee la autorización en la base de datos y
+  llama a `billing_reserve`: prueba → plan → créditos). Solo `service_role`. Reversión `supabase/rollback/0029_rollback.sql`.
+- **Permisos existentes**: quien tenía `voice_auto_credits = true` lo conserva SOLO para voz (`media_auto_credits` nace en
+  false). No se amplía nada sin consentimiento. En Planes ve «Ahora mismo tienes autorizado… solo para notas de voz» con
+  «Retirar». `/api/account/voice-credits` ya solo retira (enabled:true → 400 `use_auto_credits`).
+- **Ámbito**: no se aplica a `chat_buy_hour` (horas), a `billing_unlock` (desbloqueo de fotos difuminadas) ni a otros consumos.
+- **Servidor**: `reserveMedia` en las rutas de foto y vídeo; `/api/account/auto-credits`; el resumen expone `autoCredits`.
+- **UI**: interruptor `AutoCreditsToggle` solo en `/planes` (`#uso-automatico`); `/cuenta` solo enlaza. VideoSheet con
+  uso automático: «Pedir vídeo» + «Uso automático de créditos activado». La ventana «Notas de voz» enlaza a Planes
+  («Activar en Planes y créditos»); ya no activa nada en el chat. FAQ, oferta y condiciones de contratación actualizadas.
+- **Pendiente (requiere autorización)**: aplicar 0029 al Supabase de Preview y publicar en Preview. NO hacer push antes
+  de aplicar 0029: el código nuevo llama a `billing_reserve_media` y lee `media_auto_credits`.
+
 ## Sesión 5z (2026-12-22): ventanas comunes «Fotos», «Vídeos» y «Notas de voz» sin saldo (solo Preview, simulado)
 - **Qué**: una sola ventana compacta (`src/components/kascai/chat/feature-sheet.tsx`, sobre `Sheet`) cuando no quedan
   prestaciones incluidas ni créditos: beneficio, coste real por unidad, saldo, «Te faltan», «Comprar créditos»

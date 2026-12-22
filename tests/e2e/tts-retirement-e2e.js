@@ -31,7 +31,7 @@ async function account(base) {
   const gen = await (await api.post("/api/companion/portrait", { data: character })).json();
   const cj = await (await api.post("/api/companion", { data: { ...character, portrait: gen.image, token: gen.token, voiceId: gen.voice?.id } })).json();
   await fetch(`${SB}/__credits?user=${uid}&n=5`);
-  await api.post("/api/account/voice-credits", { data: { enabled: true } });
+  await api.post("/api/account/auto-credits", { data: { enabled: true } });
   const send = (content) => api.post("/api/chat", { data: { partnerId: cj.partnerId, message: { id: crypto.randomUUID(), content } } });
   const wallet = async () => { const b = await sb(`/__billing?user=${uid}`); return `${b.balance}/${b.reserved}`; };
   const holds = async () => (await sb(`/__billing?user=${uid}`)).holds.filter((h) => h.kind?.startsWith("audio"));

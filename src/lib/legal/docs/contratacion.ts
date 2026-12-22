@@ -120,7 +120,7 @@ export function contratacion(offer: Offer | null): LegalDoc {
         title: "8. Kascai Credits",
         blocks: [
           ...c.packs,
-          "Primero se usa lo incluido en tu plan y, después, los créditos. **Siempre te pedimos confirmación antes de gastar créditos**, salvo en las notas de voz adicionales si activas expresamente esa opción en «Cuenta» (puedes desactivarla cuando quieras).",
+          "Primero se usa lo incluido en tu plan y, después, los créditos. **Siempre te pedimos confirmación antes de gastar créditos**, salvo en fotos, vídeos y notas de voz si activas expresamente «Usar mis créditos automáticamente» en «Planes y créditos» (puedes desactivarlo cuando quieras). Esta opción no se aplica a las horas de conversación adicionales ni a otros consumos.",
           "Los créditos se reservan al pedir una foto, una nota de voz o un vídeo, y solo se cobran si se entregan: si la generación falla, se devuelven.",
           "Los créditos **no caducan** mientras tu cuenta exista y se conservan si cancelas tu suscripción. Son personales, no se pueden transferir ni canjear por dinero y **se pierden si eliminas tu cuenta**.",
         ],

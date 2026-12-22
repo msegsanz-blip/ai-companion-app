@@ -13,7 +13,7 @@ import { usageBegin, usageFinish, usageLimitResponse } from "@/lib/server/quotas
 import { getMessage, insertMessages } from "@/lib/server/store";
 import { ensureValidated, loadVerifiedImage, PROVENANCE_MESSAGES, ProvenanceError, provenanceForVideo, type ProvenanceRow } from "@/lib/server/provenance";
 import { refersToUserPhoto } from "@/lib/video-source";
-import { deliveredMessageId, paymentMessage, release, reserve, reusedKeyMessage, type Reservation, availableCredits, creditsConfirmed } from "@/lib/server/billing";
+import { deliveredMessageId, paymentMessage, release, reserveMedia, reusedKeyMessage, type Reservation, availableCredits, creditsConfirmed } from "@/lib/server/billing";
 import { imageCost } from "@/lib/server/costs";
 import type { ChatMessage, MediaStage } from "@/lib/types";
 
@@ -147,7 +147,7 @@ export async function POST(request: Request) {
       const begun = await usageBegin(ctx.session, "video", `video-${videoMsgId}`, ctx.character.id);
       if (begun === "rate_limited" || begun === "cost_blocked") return usageLimitResponse(begun, ref);
       if (begun === "ok") usageKey = `video-${videoMsgId}`;
-      const r = await reserve(ctx.session, "video_5s", key, await creditsConfirmed(ctx.session, "video_5s", body?.confirmCredits, body?.expectedCredits));
+      const r = await reserveMedia(ctx.session, "video_5s", key, await creditsConfirmed(ctx.session, "video_5s", body?.confirmCredits, body?.expectedCredits));
       if (r.outcome === "completed" || r.outcome === "in_progress" || r.outcome === "released" || r.outcome === "key_conflict") {
         logMedia({ ref, kind: "video", outcome: "reused_key", reason: r.outcome });
         if (usageKey) await usageFinish(ctx.session, usageKey, { outcome: "blocked", source: "none" });

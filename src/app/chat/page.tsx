@@ -82,7 +82,6 @@ export default function ChatPage() {
   }, []);
   const markActive = useActivityHeartbeat(mode === "supabase" && character !== null, updateTime);
   const [voiceOffer, setVoiceOffer] = useState<VoiceOffer | null>(null);
-  const [voiceOfferState, setVoiceOfferState] = useState<"idle" | "busy" | "done" | "error">("idle");
   const [unlocking, setUnlocking] = useState<string | null>(null);
   // Fase 4 UX: diálogos propios (sin window.confirm) y estado de facturación del servidor (precios, saldo, cuota).
   const { askCredits, confirm: askConfirm, dialog } = useConfirmSheet();
@@ -517,7 +516,9 @@ export default function ChatPage() {
     setMessages(list);
     applyMemory(res.memory, res.memoryCursor);
     setPending(null);
-    showVoiceOffer(res.voice);
+    // Ya llega con nota de voz (p. ej., tras activar el uso automático en Planes): el aviso deja de tener sentido.
+    if (res.audio) setVoiceOffer(null);
+    else showVoiceOffer(res.voice);
 
     // El mensaje pedía una foto o un vídeo: se genera directamente en el chat.
     if (res.media) await generateMedia(res.media.kind, res.media.request, { fromChat: true, list });
@@ -676,13 +677,14 @@ export default function ChatPage() {
     setMessages(list);
     applyMemory(res.memory, res.memoryCursor);
     setPending(null);
-    showVoiceOffer(res.voice);
+    if (res.audio) setVoiceOffer(null);
+    else showVoiceOffer(res.voice);
     if (res.media) await generateMedia(res.media.kind, res.media.request, { fromChat: true, list });
   }
 
   /**
    * La respuesta pedía voz pero no hay notas incluidas ni créditos autorizados: la pareja responde por escrito y la app
-   * lo dice con un aviso discreto (con la opción de autorizar los créditos una sola vez). Si se cierra, no se repite en
+   * lo dice con un aviso discreto (la autorización de créditos se activa en «Planes y créditos»). Si se cierra, no se repite en
    * esta sesión del navegador.
    */
   function showVoiceOffer(v?: VoiceOffer) {
@@ -692,10 +694,7 @@ export default function ChatPage() {
       if (!voiceHintAllowed(v.reason, localStorage.getItem(VOICE_HINT_KEY), Date.now())) return;
     } catch {}
     if (mode === "supabase") void refreshBilling();
-    setVoiceOffer((cur) => {
-      if (cur?.reason !== v.reason) setVoiceOfferState("idle");
-      return v;
-    });
+    setVoiceOffer(v);
   }
   function dismissVoiceOffer() {
     try {
@@ -704,20 +703,6 @@ export default function ChatPage() {
     setVoiceOffer(null);
     setVoiceSheet(false);
   }
-  async function activateVoiceCredits() {
-    setVoiceOfferState("busy");
-    try {
-      await api<{ enabled: boolean }>("/api/account/voice-credits", { body: { enabled: true } });
-      setVoiceOfferState("done");
-      // Ya no hace falta el aviso: las próximas respuestas podrán llegar como nota de voz.
-      try {
-        localStorage.removeItem(VOICE_HINT_KEY);
-      } catch {}
-    } catch {
-      setVoiceOfferState("error");
-    }
-  }
-
   /**
    * Respuesta hablada que ha generado el servidor: se adjunta al mensaje (que conserva su texto) y
    * se reproduce sola si el navegador lo permite. Si falló, solo queda el texto con un aviso discreto.
@@ -999,7 +984,7 @@ export default function ChatPage() {
               <button type="button" data-action="voice-sheet" onClick={() => setVoiceSheet(true)} className="flex min-h-9 min-w-0 flex-1 items-center gap-2 text-left text-ink-soft">
                 <Icon name="voice" className="h-4 w-4 shrink-0 text-brand" />
                 <span className="truncate">
-                  {voiceOfferState === "done" ? "Notas de voz activadas" : "Te ha respondido por escrito"} ·{" "}
+                  Te ha respondido por escrito ·{" "}
                   <span className="font-semibold text-brand-deep underline underline-offset-2">Notas de voz</span>
                 </span>
               </button>
@@ -1213,12 +1198,8 @@ export default function ChatPage() {
         <FeatureSheet
           view={featureView("voice", billing, { price: voiceOffer.credits || undefined })}
           writtenNote
-          activation={voiceOffer.reason === "needs_activation" && !voiceOffer.autoEnabled ? { state: voiceOfferState, onActivate: () => void activateVoiceCredits() } : undefined}
-          onClose={() => {
-            setVoiceSheet(false);
-            // Ya activadas: el aviso deja de tener sentido.
-            if (voiceOfferState === "done") setVoiceOffer(null);
-          }}
+          autoHint={voiceOffer.reason === "needs_activation" && !voiceOffer.autoEnabled}
+          onClose={() => setVoiceSheet(false)}
         />
       )}
       {videoAsk && !(mode === "supabase" && quote("video_5s", billing)?.mode === "insufficient") && (
@@ -1238,7 +1219,8 @@ export default function ChatPage() {
           onConfirm={(q) => {
             // El diálogo sigue visible un instante («Pidiendo…»): un segundo toque no cae sobre el cuadro de texto.
             setTimeout(() => setVideoAsk(null), 350);
-            void requestMedia("video", q?.mode === "credits" ? { confirmCredits: true, expectedCredits: q.price } : { confirmCredits: false });
+            // Uso automático activado: el servidor lo comprueba y no hace falta confirmar.
+            void requestMedia("video", q?.mode === "credits" && !q.auto ? { confirmCredits: true, expectedCredits: q.price } : { confirmCredits: false });
           }}
         />
       )}

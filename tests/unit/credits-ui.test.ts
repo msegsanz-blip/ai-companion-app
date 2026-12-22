@@ -67,7 +67,8 @@ test("créditos: estado del servidor (/api/billing/summary)", () => {
     contentPrices: [{ kind: "photo", credits: 1 }, { kind: "video_5s", credits: 5 }, { kind: "video_10s", credits: 10 }],
     activePlan: { id: "premium", photos: 60, audio: 30, videos: 5, usage: [{ kind: "video", used: 2 }] },
   });
-  assert.deepEqual(s, { available: 7, prices: { photo: 1, video_5s: 5 }, plan: { id: "premium", photos: 60, videos: 5, audio: 30, used: { video: 2 } }, plans: [] });
+  assert.deepEqual(s, { available: 7, prices: { photo: 1, video_5s: 5 }, plan: { id: "premium", photos: 60, videos: 5, audio: 30, used: { video: 2 } }, plans: [], auto: false });
+  assert.equal(snapshotFromSummary({ wallet: { available: 3 }, contentPrices: [], autoCredits: true })?.auto, true);
   assert.equal(snapshotFromSummary({ error: "x" }), null);
   assert.equal(snapshotFromSummary(null), null);
 });
@@ -91,4 +92,13 @@ test("voz: precio de las notas desde el catálogo", () => {
   assert.equal(voicePriceText(prices, 1), "1 crédito por nota");
   assert.equal(voicePriceText(undefined, 1), "1 crédito por nota");
   assert.equal(voicePriceText({ audio: 2 }, 1), "2 créditos por nota");
+});
+
+test("uso automático de créditos (0029): el presupuesto lo indica solo cuando se pagaría con créditos", () => {
+  const base = { available: 9, prices, plan: null, auto: true };
+  assert.deepEqual(quote("video_5s", base), { mode: "credits", price: 5, balance: 9, after: 4, auto: true });
+  assert.equal(quote("video_5s", { ...base, available: 2 })?.mode, "insufficient");
+  assert.equal((quote("video_5s", { ...base, auto: false }) as { auto?: boolean }).auto, undefined);
+  const plan = { id: "basic", photos: 30, videos: 1, audio: 10, used: {} };
+  assert.equal(quote("video_5s", { ...base, plan })?.mode, "plan");
 });

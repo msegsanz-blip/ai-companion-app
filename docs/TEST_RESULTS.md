@@ -1,5 +1,17 @@
 # Resultados de pruebas
 
+## 2026-12-22 · «Usar mis créditos automáticamente» (0029) — solo simulado, sin coste
+- PostgreSQL 16 local: `npm run test:db` 688 PASS / 0 FAIL, con `auto-credits.test.sql` (23: valores por defecto, permiso
+  solo de voz conservado, privilegios, consentimiento, plan primero, captura, clave repetida, fallo con liberación,
+  insuficientes sin saldo negativo, desactivar, horas y tipos fuera de ámbito) y `migration-0029.test.sh` (6: datos
+  previos, ningún permiso ampliado, código anterior intacto, reversión con esquema idéntico y datos intactos).
+- Unitarias `npm test` 515/515; `tsc`, `eslint src` y `next build` OK.
+- E2E simulados: nuevo `auto-credits-e2e.js` 30/30 (usuario nuevo, existente solo voz, activar/desactivar, cuota agotada,
+  créditos insuficientes, fallo de foto y de vídeo, clave repetida, horas, Planes/Cuenta, UI de vídeo y foto sin diálogo);
+  credits 55, feature-sheet 49, f3-interface 25, voice-billing 43, voice-incident 31, chat-mobile 86, locked 17, quotas 82,
+  offer-conversion 55, errors 72, mod 145, video-lifecycle 59, video-new-scene 31, video-provenance 26.
+- No ejecutados: `tts-retirement-e2e.js` (necesita tres apps; solo cambia la ruta de autorización) y los E2E reales.
+
 ## 2026-12-22 · Ventanas «Fotos», «Vídeos» y «Notas de voz» sin saldo — solo simulado, sin coste
 - Unitarias `npm test` 514/514 (nueva `feature-offer.test.ts`: títulos, coste, faltan, planes que mejoran, Premium sin
   «Ver planes», aviso de voz 24 h, petición conservada). `tsc`, `eslint src` y `next build` sin errores.

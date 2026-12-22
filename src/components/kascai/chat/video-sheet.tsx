@@ -66,7 +66,7 @@ export function VideoSheet({
           Cancelar
         </button>
         <button type="button" data-autofocus onClick={confirm} disabled={(billed && loading) || requested} className={primaryButton}>
-          {requested ? "Pidiendo…" : quote?.mode === "credits" ? spendLabel(quote.price) : "Pedir vídeo"}
+          {requested ? "Pidiendo…" : quote?.mode === "credits" && !quote.auto ? spendLabel(quote.price) : "Pedir vídeo"}
         </button>
       </>
     );
@@ -102,6 +102,11 @@ export function VideoSheet({
         <>
           <CostBox price={quote.price} balance={quote.balance} />
           <p className="mt-2 text-xs text-ink-soft">
+            {quote.mode === "credits" && quote.auto ? (
+              <span data-auto-credits className="block font-semibold text-ink">
+                Uso automático de créditos activado: no te pediremos confirmarlo.{" "}
+              </span>
+            ) : null}
             Solo se cobra si el vídeo se entrega: si no se puede generar, se devuelve la reserva.
           </p>
         </>

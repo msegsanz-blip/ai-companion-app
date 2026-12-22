@@ -111,7 +111,8 @@ test("correo de soporte: solo si está configurado y es válido", () => {
 test("FAQ (0025/F3/F4): voz con autorización, bajadas con retención y sin textos anteriores", () => {
   // content.ts importa sin extensión (resolución de Next): se comprueba su texto.
   const all = readFileSync("src/lib/kascai/content.ts", "utf8") + nbsp(plansFaqText(OFFER));
-  assert.match(all, /«Utilizar mis créditos para notas de voz adicionales»/);
+  assert.match(all, /«Usar mis créditos automáticamente» en «Planes y créditos»/);
+  assert.doesNotMatch(all, /Utilizar mis créditos para notas de voz adicionales/);
   assert.match(all, /cada nota adicional consume \$\{voiceCredits\(offer\)\}/);
   assert.match(all, /desactivado por defecto/);
   assert.match(all, /si una nota falla, no se descuenta nada/);
@@ -120,6 +121,6 @@ test("FAQ (0025/F3/F4): voz con autorización, bajadas con retención y sin text
   assert.match(all, /no se pueden recuperar/);
   assert.match(all, /Eliminar una pareja es definitivo/);
   assert.doesNotMatch(all, /puedes recuperarlas|podrás recuperar/);
-  assert.match(all, /salvo en las notas de voz adicionales/);
+  assert.match(all, /salvo en fotos, vídeos y notas de voz si has activado «Usar mis créditos automáticamente»/);
   assert.doesNotMatch(all, /quedan bloqueadas|hasta 3 parejas; para crear|no para enviar más mensajes|nota larga/);
 });

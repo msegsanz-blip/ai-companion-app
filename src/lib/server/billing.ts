@@ -48,6 +48,24 @@ export async function reserve(session: Session, kind: ContentKind, idempotencyKe
   if (!r) throw new StoreError("No se pudo reservar la generación.", 503);
   return r;
 }
+/**
+ * Reserva de una foto o un vídeo (0029): mismo orden que `reserve` (prueba → plan → créditos), pero los créditos
+ * también quedan autorizados si el usuario activó «Usar mis créditos automáticamente». La autorización la lee la base
+ * de datos en la misma llamada: el navegador no puede saltársela ni forzarla.
+ */
+export async function reserveMedia(session: Session, kind: "photo" | "video_5s", idempotencyKey: string, confirmCredits: boolean) {
+  await expireHolds(session);
+  const r = first(
+    await rpc<(Reservation & { auto_enabled?: boolean })[]>(session, "billing_reserve_media", {
+      p_kind: kind,
+      p_idempotency_key: idempotencyKey,
+      p_confirm_credits: confirmCredits,
+    }),
+  );
+  if (!r) throw new StoreError("No se pudo reservar la generación.", 503);
+  return r;
+}
+
 /** Confirma el cobro (una sola vez) y guarda el mensaje entregado, para recuperarlo si se repite la clave. */
 export const capture = (session: Session, holdId: string, opts: { mediaId?: string; messageId?: string } = {}) =>
   rpc<string>(session, "billing_capture", { p_hold: holdId, p_media: opts.mediaId ?? null, p_message: opts.messageId ?? null });
@@ -207,8 +225,15 @@ export async function reserveVoice(session: Session, chars: number, idempotencyK
   return r;
 }
 
-/** Autoriza (o retira) el uso automático de créditos para notas de voz. Devuelve el valor guardado. */
+/** Permiso anterior solo de voz (0022). Desde 0029 solo se usa para retirarlo; se concede con setAutoCredits. */
 export const setVoiceAutoCredits = (session: Session, enabled: boolean) => rpc<boolean>(session, "billing_set_voice_auto", { p_enabled: enabled });
+
+/** «Usar mis créditos automáticamente» (0029): fotos, vídeos y notas de voz. Devuelve el estado guardado. */
+export async function setAutoCredits(session: Session, enabled: boolean) {
+  const r = first(await rpc<{ media_enabled: boolean; voice_enabled: boolean }[]>(session, "billing_set_auto_credits", { p_enabled: enabled }));
+  if (!r) throw new StoreError("No se pudo guardar la autorización.", 503);
+  return { enabled: r.media_enabled === true, voice: r.voice_enabled === true };
+}
 
 /** Anota en una reserva de foto el mensaje que va a entregar, antes de guardarlo (0022). */
 export const bindMessage = (session: Session, holdId: string, messageId: string) =>

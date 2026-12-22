@@ -1,5 +1,5 @@
-// E2E (SIMULADO) de F3: autorización voluntaria de notas de voz con créditos en /planes y /cuenta (desactivada por
-// defecto, texto exacto, activar y desactivar), panel de consumo en credits_only y FAQ actualizada. Móvil 390 y 320 px.
+// E2E (SIMULADO) de F3 + 0029: «Usar mis créditos automáticamente», solo en /planes (desactivada por defecto, texto
+// exacto, activar y desactivar; /cuenta solo enlaza), panel de consumo en credits_only y FAQ actualizada. Móvil 390 y 320 px.
 // Supabase y Venice simulados; ninguna llamada de pago. Uso: PORTRAIT=<webp> node tests/e2e/f3-interface-e2e.js [shotsDir]
 const { request, chromium, devices } = require("playwright");
 const fs = require("fs");
@@ -8,7 +8,8 @@ const BASE = process.env.BASE ?? "http://localhost:3100";
 const SB = "http://127.0.0.1:3904";
 const ORIGIN = new URL(BASE).origin;
 const PORTRAIT = fs.readFileSync(process.env.PORTRAIT).toString("base64");
-const LABEL = "Utilizar mis créditos para notas de voz adicionales";
+const LABEL = "Usar mis créditos automáticamente";
+const HELP = "Cuando agotes las prestaciones incluidas en tu plan, podrás seguir utilizando fotos, vídeos y notas de voz con tus créditos, sin confirmar cada uso";
 let pass = 0, fail = 0;
 const check = (label, ok, detail = "") => { ok ? pass++ : fail++; console.log(`${ok ? "PASS" : "FAIL"} ${label}${detail ? `  [${detail}]` : ""}`); };
 const sb = async (path, body) => (await fetch(SB + path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {})).json();
@@ -26,7 +27,7 @@ async function account(label, { plan, closed, partners = ["Lucía"], credits = 0
   if (credits) await sb(`/__credits?user=${uid}&n=${credits}`);
   return { api, uid };
 }
-const auto = async (uid) => (await sb(`/__billing?user=${uid}`)).voiceAuto;
+const auto = async (uid) => { const x = await sb(`/__billing?user=${uid}`); return x.mediaAuto === true && x.voiceAuto === true ? true : x.mediaAuto !== true && x.voiceAuto !== true ? false : "mixto"; };
 
 (async () => {
   const b = await chromium.launch();
@@ -38,30 +39,32 @@ const auto = async (uid) => (await sb(`/__billing?user=${uid}`)).voiceAuto;
     const errs = []; page.on("pageerror", (e) => errs.push(e.message));
 
     await page.goto("/planes");
-    const box = page.getByTestId("voice-credits");
+    const box = page.getByTestId("auto-credits");
     await box.waitFor();
     const text = await box.innerText();
-    check(`${w}px /planes: interruptor con el texto exacto, DESACTIVADO por defecto y en el servidor`,
-      text.includes(LABEL) && (await box.getAttribute("data-enabled")) === "0" && /Desactivada/.test(text) && (await auto(A.uid)) === false, text.replace(/\n/g, " | "));
-    check(`${w}px /planes: explica que cada nota adicional consume 1 crédito, sin confirmar cada vez, desactivable y sin cobro si falla`,
-      /Cada nota de voz adicional consume 1 crédito/.test(text) && /no te pediremos confirmar cada nota/.test(text) && /puedes desactivarla cuando quieras/.test(text) && /Si una nota falla, no se descuenta nada/.test(text));
+    check(`${w}px /planes: interruptor con el título y la descripción exactos, DESACTIVADO por defecto y en el servidor`,
+      text.includes(LABEL) && text.includes(HELP) && (await box.getAttribute("data-enabled")) === "0" && /Desactivado/.test(text) && (await auto(A.uid)) === false, text.replace(/\n/g, " | "));
+    check(`${w}px /planes: muestra el coste de cada uso (foto 1, vídeo 5, nota 1) y que si falla no se descuenta`,
+      /foto, 1 crédito/.test(text) && /vídeo, 5 créditos/.test(text) && /nota de voz, 1 crédito/.test(text) && /Si algo falla, no se descuenta nada/.test(text));
     const panel = await page.getByTestId("usage-panel").innerText();
-    check(`${w}px /planes: panel de consumo con tiempo, fotos, notas de voz, vídeos, créditos y la excepción de voz`,
-      /Tu consumo/.test(panel) && /Créditos/.test(panel) && /salvo notas de voz adicionales autorizadas/.test(panel) && (await page.getByTestId("buy-hour").count()) === 1, panel.slice(0, 240).replace(/\n/g, " | "));
+    check(`${w}px /planes: panel de consumo con tiempo, fotos, notas de voz, vídeos, créditos y la excepción del uso automático`,
+      /Tu consumo/.test(panel) && /Créditos/.test(panel) && /salvo si has activado el uso automático/.test(panel) && (await page.getByTestId("buy-hour").count()) === 1, panel.slice(0, 240).replace(/\n/g, " | "));
     check(`${w}px /planes: sin desbordamiento horizontal`, !(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)));
-    await page.getByTestId("voice-credits-toggle").click();
-    await page.waitForFunction(() => document.querySelector('[data-testid="voice-credits"]')?.getAttribute("data-enabled") === "1");
-    check(`${w}px activar en /planes: guardado en el servidor (voice_auto_credits = true)`, (await auto(A.uid)) === true);
+    await page.getByTestId("auto-credits-toggle").click();
+    await page.waitForFunction(() => document.querySelector('[data-testid="auto-credits"]')?.getAttribute("data-enabled") === "1");
+    check(`${w}px activar en /planes: guardado en el servidor (fotos, vídeos y voz)`, (await auto(A.uid)) === true);
     await box.scrollIntoViewIfNeeded();
-    if (SHOTS) await page.screenshot({ path: `${SHOTS}/f3-planes-voz-${w}.png` });
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/f3-planes-auto-${w}.png` });
     await page.goto("/cuenta");
-    const cbox = page.getByTestId("voice-credits");
-    await cbox.waitFor();
-    check(`${w}px /cuenta: mismo texto y estado activado tras recargar`, (await cbox.innerText()).includes(LABEL) && (await cbox.getAttribute("data-enabled")) === "1");
-    await page.getByTestId("voice-credits-toggle").click();
-    await page.waitForFunction(() => document.querySelector('[data-testid="voice-credits"]')?.getAttribute("data-enabled") === "0");
-    check(`${w}px desactivar en /cuenta: guardado en el servidor (false)`, (await auto(A.uid)) === false);
-    if (SHOTS) { await cbox.scrollIntoViewIfNeeded(); await page.screenshot({ path: `${SHOTS}/f3-cuenta-voz-${w}.png` }); }
+    await page.getByText("Información legal").first().waitFor();
+    check(`${w}px /cuenta: sin interruptor (la opción está solo en Planes y créditos), con enlace`,
+      (await page.getByTestId("auto-credits").count()) === 0 && (await page.getByTestId("voice-credits").count()) === 0 && /uso automático de créditos están en/.test(await page.locator("main").innerText()));
+    await page.goto("/planes");
+    await box.waitFor();
+    check(`${w}px tras recargar (otra sesión o dispositivo lee lo mismo): sigue activado`, (await box.getAttribute("data-enabled")) === "1");
+    await page.getByTestId("auto-credits-toggle").click();
+    await page.waitForFunction(() => document.querySelector('[data-testid="auto-credits"]')?.getAttribute("data-enabled") === "0");
+    check(`${w}px desactivar en /planes: guardado en el servidor (false en los tres)`, (await auto(A.uid)) === false);
     check(`${w}px sin errores de página`, errs.length === 0, errs.join(" | "));
     await ctx.close();
 

@@ -15,7 +15,7 @@ export function FeatureSheet({
   view,
   noCharge,
   writtenNote,
-  activation,
+  autoHint,
   onClose,
   onLeave,
   onContinue,
@@ -26,16 +26,17 @@ export function FeatureSheet({
   /** Notas de voz: «Puedes seguir conversando por escrito». */
   writtenNote?: boolean;
   /**
-   * Notas de voz con créditos suficientes pero sin autorizar su uso: el botón principal lo activa (no se compra nada).
+   * Notas de voz con créditos suficientes pero sin «Usar mis créditos automáticamente»: la opción está solo en «Planes y
+   * créditos», y el botón principal lleva allí (no se compra ni se activa nada desde el chat).
    */
-  activation?: { state: "idle" | "busy" | "done" | "error"; onActivate: () => void };
+  autoHint?: boolean;
   onClose: () => void;
   onLeave?: () => void;
   /** Ya hay saldo suficiente (p. ej., tras comprar en otra pestaña): repetir la petición. */
   onContinue?: () => void;
 }) {
   const short = view.missing !== null && view.missing > 0;
-  const canActivate = activation && !short;
+  const showAuto = autoHint && !short;
   return (
     <Sheet
       title={view.title}
@@ -47,23 +48,10 @@ export function FeatureSheet({
             <button type="button" data-autofocus data-action="continue" onClick={onContinue} className={`${primaryButton} min-h-12 w-full`}>
               Continuar
             </button>
-          ) : canActivate ? (
-            activation.state === "done" ? (
-              <button type="button" data-autofocus onClick={onClose} className={`${primaryButton} min-h-12 w-full`}>
-                Entendido
-              </button>
-            ) : (
-              <button
-                type="button"
-                data-autofocus
-                data-action="activate"
-                onClick={activation.onActivate}
-                disabled={activation.state === "busy"}
-                className={`${primaryButton} min-h-12 w-full`}
-              >
-                {activation.state === "busy" ? "Activando…" : "Usar mis créditos"}
-              </button>
-            )
+          ) : showAuto ? (
+            <Link href="/planes#uso-automatico" data-autofocus data-action="auto" onClick={onLeave} className={`${primaryButton} min-h-12 w-full`}>
+              Activar en Planes y créditos
+            </Link>
           ) : (
             <Link href="/planes#creditos-h" data-autofocus data-action="buy" onClick={onLeave} className={`${primaryButton} min-h-12 w-full`}>
               Comprar créditos
@@ -110,17 +98,9 @@ export function FeatureSheet({
           {view.planLine}
         </p>
       )}
-      {canActivate && activation.state !== "done" && (
-        <p className="mt-2 text-xs text-ink-soft">Se usarán tus créditos solo cuando no te queden notas incluidas. Puedes desactivarlo en tu perfil.</p>
-      )}
-      {canActivate && activation.state === "done" && (
-        <p role="status" className="mt-2 text-xs text-ink">
-          Activado. Las próximas respuestas podrán llegarte como nota de voz.
-        </p>
-      )}
-      {activation?.state === "error" && (
-        <p role="alert" className="mt-2 text-xs text-brand-deep">
-          No se ha podido activar. Inténtalo de nuevo.
+      {showAuto && (
+        <p data-auto-hint className="mt-2 text-xs text-ink-soft">
+          Para recibirlas con tus créditos sin confirmar cada una, activa «Usar mis créditos automáticamente» en Planes y créditos.
         </p>
       )}
       {writtenNote && <p className="mt-2 text-xs text-ink-soft">Puedes seguir conversando por escrito.</p>}

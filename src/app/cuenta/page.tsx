@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { VoiceCreditsToggle } from "@/components/kascai/voice-credits-toggle";
 import { KascaiLogo } from "@/components/kascai/brand";
 import { Icon } from "@/components/kascai/icons";
 import { UserHeaderActions } from "@/components/kascai/user-header-actions";
@@ -20,20 +19,6 @@ export default function AccountPage() {
   const [typed, setTyped] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Autorización voluntaria para usar créditos en notas de voz adicionales (desactivada por defecto, revocable aquí).
-  const [voice, setVoice] = useState<{ enabled: boolean; price: number } | null>(null);
-
-  useEffect(() => {
-    fetch("/api/billing/summary", { cache: "no-store" })
-      .then(async (res) => {
-        if (!res.ok) return;
-        const d = await res.json();
-        const price = (d?.contentPrices as { kind: string; credits: number }[] | undefined)?.find((p) => p.kind === "audio")?.credits ?? 1;
-        setVoice({ enabled: d?.voiceAutoCredits === true, price });
-      })
-      .catch(() => undefined);
-  }, []);
-
   useEffect(() => {
     fetch("/api/auth/me", { cache: "no-store" })
       .then(async (res) => {
@@ -94,18 +79,9 @@ export default function AccountPage() {
             )}
           </p>
           <p className="mt-3 text-sm text-ink-soft">
-            Tu plan, tus créditos y tus movimientos están en <Link href="/planes" className="font-semibold text-ink underline">Planes y créditos</Link>.
+            Tu plan, tus créditos, tus movimientos y el uso automático de créditos están en <Link href="/planes" className="font-semibold text-ink underline">Planes y créditos</Link>.
           </p>
         </section>
-
-        {voice && (
-          <section aria-labelledby="voz" className="mt-6 rounded-[1.75rem] border border-line bg-paper p-6 shadow-soft">
-            <h2 id="voz" className="text-lg font-semibold">Notas de voz adicionales</h2>
-            <div className="mt-3">
-              <VoiceCreditsToggle enabled={voice.enabled} price={voice.price} />
-            </div>
-          </section>
-        )}
 
         <section aria-labelledby="legal" data-testid="account-legal" className="mt-6 rounded-[1.75rem] border border-line bg-paper p-6 shadow-soft">
           <h2 id="legal" className="text-lg font-semibold">Información legal</h2>

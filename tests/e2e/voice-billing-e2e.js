@@ -64,15 +64,17 @@ const wallet = async (uid) => { const b = await sb(`/__billing?user=${uid}`); re
     `${JSON.stringify(j.voice)} ${await wallet(A.uid)}`);
 
   // 3. Autorización única: validación, origen (bloque B) y guardado en el servidor.
-  const bad = await A.api.post("/api/account/voice-credits", { data: { enabled: "sí" } });
+  const bad = await A.api.post("/api/account/auto-credits", { data: { enabled: "sí" } });
   const cookie = (await A.api.storageState()).cookies.map((c) => `${c.name}=${c.value}`).join("; ");
-  const noOrigin = await fetch(`${BASE}/api/account/voice-credits`, { method: "POST", headers: { "Content-Type": "application/json", Cookie: cookie }, body: JSON.stringify({ enabled: true }) });
+  const noOrigin = await fetch(`${BASE}/api/account/auto-credits`, { method: "POST", headers: { "Content-Type": "application/json", Cookie: cookie }, body: JSON.stringify({ enabled: true }) });
   const anon = await request.newContext({ baseURL: BASE, extraHTTPHeaders: { Origin: ORIGIN } });
-  const anonR = await anon.post("/api/account/voice-credits", { data: { enabled: true } });
+  const anonR = await anon.post("/api/account/auto-credits", { data: { enabled: true } });
   check("autorización: valor no válido → 400, sin Origin → 403, sin sesión → 401/403 (puerta de edad); nada cambia",
     bad.status() === 400 && noOrigin.status === 403 && [401, 403].includes(anonR.status()) && (await sb(`/__billing?user=${A.uid}`)).voiceAuto === false,
     `${bad.status()} ${noOrigin.status} ${anonR.status()}`);
-  const on = await A.api.post("/api/account/voice-credits", { data: { enabled: true } });
+  const legacyOn = await A.api.post("/api/account/voice-credits", { data: { enabled: true } });
+  check("0029: la ruta anterior solo de voz ya no concede permisos (400) y nada cambia", legacyOn.status() === 400 && (await sb(`/__billing?user=${A.uid}`)).voiceAuto === false, String(legacyOn.status()));
+  const on = await A.api.post("/api/account/auto-credits", { data: { enabled: true } });
   check("autorización activada y guardada en el servidor", on.status() === 200 && (await on.json()).enabled === true && (await sb(`/__billing?user=${A.uid}`)).voiceAuto === true);
 
   // 4. Con autorización: nota normal = 1 crédito, sin confirmar cada nota; cobro al entregar.
@@ -136,7 +138,7 @@ const wallet = async (uid) => { const b = await sb(`/__billing?user=${uid}`); re
   check("con nota incluida en el plan: se usa la cuota, saldo intacto", r.status() === 200 && j.audio?.status === "ok" && h?.source === "plan" && (await wallet(A.uid)) === "3/1", `${h?.source} ${await wallet(A.uid)}`);
 
   // 10. Retirar la autorización: vuelve a no usarse ningún crédito.
-  await A.api.post("/api/account/voice-credits", { data: { enabled: false } });
+  await A.api.post("/api/account/auto-credits", { data: { enabled: false } });
   await fetch(`${VEN}/__reset`);
   r = await send("Mándame un audio [[reply_emoji]]");
   j = await r.json();
@@ -160,7 +162,7 @@ const wallet = async (uid) => { const b = await sb(`/__billing?user=${uid}`); re
   check("mensaje bloqueado: 422 y el mensaje se devuelve (no cuenta)", r.status() === 422 && a12.turnsOk === b12.turnsOk && a12.turnsNotOk === b12.turnsNotOk + 1, `${r.status()} ${b12.turnsOk}→${a12.turnsOk}`);
 
   // 13. Nota de voz del usuario: cuenta como un mensaje (no gasta créditos ni cuota de audio).
-  await A.api.post("/api/account/voice-credits", { data: { enabled: true } });
+  await A.api.post("/api/account/auto-credits", { data: { enabled: true } });
   await fetch(`${VEN}/__reset`);
   const b13 = await sb(`/__billing?user=${A.uid}`);
   r = await A.api.post("/api/chat", { data: { partnerId: A.pid, message: { id: crypto.randomUUID(), audio } } });
@@ -217,7 +219,7 @@ const wallet = async (uid) => { const b = await sb(`/__billing?user=${uid}`); re
   // respuestas y se cobra una vez; el mensaje cuenta una vez.
   const D = await account(4);
   await fetch(`${SB}/__credits?user=${D.uid}&n=3`);
-  await D.api.post("/api/account/voice-credits", { data: { enabled: true } });
+  await D.api.post("/api/account/auto-credits", { data: { enabled: true } });
   const dsend = (content, id) => D.api.post("/api/chat", { data: { partnerId: D.pid, message: { id, content } } });
   const dstate = async () => (await (await D.api.get(`/api/companion?partner=${D.pid}`)).json()).state?.messages ?? [];
   await fetch(`${VEN}/__reset`);
@@ -307,14 +309,14 @@ const wallet = async (uid) => { const b = await sb(`/__billing?user=${uid}`); re
   await offer.getByRole("button", { name: /Notas de voz/ }).click();
   const vs = page.getByTestId("feature-sheet");
   await vs.waitFor({ timeout: 5000 });
-  check("chat: la ventana «Notas de voz» ofrece usar los créditos y recuerda que se puede seguir por escrito",
-    /^Notas de voz/.test(await vs.innerText()) && /Puedes seguir conversando por escrito/.test(await vs.innerText()) && (await vs.getByRole("button", { name: "Usar mis créditos" }).isVisible()));
-  await vs.getByRole("button", { name: "Usar mis créditos" }).click();
-  await vs.getByRole("button", { name: "Entendido" }).waitFor({ timeout: 10000 }).catch(() => {});
-  check("chat: un clic activa la autorización en el servidor", (await sb(`/__billing?user=${U.uid}`)).voiceAuto === true);
+  check("chat: la ventana «Notas de voz» lleva a «Planes y créditos» (sin activar nada en el chat) y recuerda que se puede seguir por escrito",
+    /^Notas de voz/.test(await vs.innerText()) && /Puedes seguir conversando por escrito/.test(await vs.innerText()) && (await vs.getByRole("link", { name: "Activar en Planes y créditos" }).isVisible()) && (await vs.getByRole("button", { name: /Usar mis créditos/ }).count()) === 0 && (await sb(`/__billing?user=${U.uid}`)).voiceAuto === false);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/voice-offer-activated.png` });
+  // El usuario la activa en «Planes y créditos» (consentimiento expreso) y vuelve al chat.
+  await U.api.post("/api/account/auto-credits", { data: { enabled: true } });
+  check("activada en Planes: autorización guardada en el servidor", (await sb(`/__billing?user=${U.uid}`)).voiceAuto === true);
   await fetch(`${VEN}/__reset`);
-  await vs.getByRole("button", { name: "Entendido" }).click();
+  await vs.getByRole("button", { name: "Cerrar" }).first().click();
   await page.getByLabel("Mensaje para Lucy").fill("Mándame otro audio [[reply_emoji]]");
   await page.getByRole("button", { name: "Enviar" }).click();
   await page.waitForFunction(() => document.querySelectorAll("audio").length > 0, null, { timeout: 20000 }).catch(() => {});

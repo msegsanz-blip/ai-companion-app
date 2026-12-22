@@ -111,7 +111,7 @@ export function faq(offer: Offer | null) {
   },
   {
     q: "¿Cómo funcionan las notas de voz?",
-    a: `Tu pareja puede responderte con notas de voz de hasta 20 segundos. Los planes incluyen un número de notas al mes. Cuando se acaban, te responde por escrito, salvo que actives «Utilizar mis créditos para notas de voz adicionales» en tu perfil: entonces cada nota adicional consume ${voiceCredits(offer)}, sin pedirte confirmación cada vez. Está desactivado por defecto, puedes desactivarlo cuando quieras y, si una nota falla, no se descuenta nada.`,
+    a: `Tu pareja puede responderte con notas de voz de hasta 20 segundos. Los planes incluyen un número de notas al mes. Cuando se acaban, te responde por escrito, salvo que actives «Usar mis créditos automáticamente» en «Planes y créditos»: entonces cada nota adicional consume ${voiceCredits(offer)}, sin pedirte confirmación cada vez (lo mismo con las fotos y los vídeos cuando se acaban los incluidos). Está desactivado por defecto, puedes desactivarlo cuando quieras y, si una nota falla, no se descuenta nada.`,
   },
   ];
 }

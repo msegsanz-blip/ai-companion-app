@@ -14,7 +14,7 @@ import { PAYMENT_RETURN_TEXT, type PaymentReturnState } from "@/lib/payments/ret
 import { COMMON_FEATURES, POPULAR_PLAN_ID, creditPricesLine, euros, planFeatures, trialFeatures, type Offer, type OfferPack, type OfferPlan, type TrialRules } from "@/lib/kascai/offer";
 import { partnersLine, timeStatusFromJson, usageRows, type AccountState } from "@/lib/kascai/quotas";
 import { useConfirmSheet } from "@/components/kascai/sheet";
-import { VoiceCreditsToggle } from "@/components/kascai/voice-credits-toggle";
+import { AutoCreditsToggle } from "@/components/kascai/auto-credits-toggle";
 import { DowngradeSheet } from "@/components/kascai/downgrade-sheet";
 import type { PartnersResponse } from "@/lib/client/api";
 import { PURCHASE_CONSENT } from "@/lib/legal/consent";
@@ -37,8 +37,9 @@ type Summary = {
   time?: unknown;
   trialPhotos?: { used: number; total: number } | null;
   partners?: { state: AccountState; held: number; allowance: number; active: number; selectionRequired: boolean } | null;
-  /** Autorización voluntaria para notas de voz adicionales con créditos (desactivada por defecto). */
+  /** Permiso anterior solo para notas de voz (0022); se conserva hasta que se autorice el uso general. */
   voiceAutoCredits?: boolean;
+  autoCredits?: boolean;
 };
 
 const date = (iso: string) => new Date(iso).toLocaleDateString("es-ES", { day: "numeric", month: "long", year: "numeric" });
@@ -310,8 +311,8 @@ export default function PlansPage({ offer }: { offer: Offer | null }) {
                 <p className="mt-1 font-display text-4xl font-bold" data-testid="balance">{credits(data.wallet.available)}</p>
                 {data.wallet.reserved > 0 && <p className="mt-1 text-xs text-ink-soft">{credits(data.wallet.reserved)} reservados para contenido en preparación.</p>}
                 <p className="mt-3 text-sm text-ink-soft">
-                  Los créditos no caducan y se usan cuando se acaba lo incluido en tu plan. Siempre te pedimos confirmación antes, salvo para
-                  las notas de voz adicionales si has activado esa opción.
+                  Los créditos no caducan y se usan cuando se acaba lo incluido en tu plan. Siempre te pedimos confirmación antes, salvo en fotos,
+                  vídeos y notas de voz si has activado «Usar mis créditos automáticamente».
                 </p>
               </div>
               <div className="rounded-[1.75rem] border border-line bg-paper p-6 shadow-soft">
@@ -413,7 +414,7 @@ export default function PlansPage({ offer }: { offer: Offer | null }) {
                     <span className="font-medium text-ink">Créditos</span>
                     <span className="font-semibold text-ink">{credits(data.wallet.available)}</span>
                   </div>
-                  <p className="mt-1 text-xs text-ink-soft">No caducan. Te pedimos confirmación antes de usarlos (salvo notas de voz adicionales autorizadas).</p>
+                  <p className="mt-1 text-xs text-ink-soft">No caducan. Te pedimos confirmación antes de usarlos (salvo si has activado el uso automático).</p>
                 </li>
                 {partnersText && (
                   <li data-usage="partners">
@@ -439,11 +440,12 @@ export default function PlansPage({ offer }: { offer: Offer | null }) {
                   </button>
                 </div>
               )}
-              {/* Consumo adicional autorizado: solo las notas de voz, y solo si el usuario lo activa. */}
+              {/* Uso automático de créditos (fotos, vídeos y notas de voz): solo si el usuario lo activa aquí. */}
               <div className="mt-5 border-t border-line/70 pt-4">
-                <VoiceCreditsToggle
-                  enabled={data.voiceAutoCredits === true}
-                  price={data.contentPrices.find((p) => p.kind === "audio")?.credits ?? 1}
+                <AutoCreditsToggle
+                  enabled={data.autoCredits === true}
+                  voiceOnly={data.voiceAutoCredits === true}
+                  prices={Object.fromEntries(data.contentPrices.filter((p) => ["photo", "video_5s", "audio"].includes(p.kind)).map((p) => [p.kind, p.credits]))}
                 />
               </div>
             </section>

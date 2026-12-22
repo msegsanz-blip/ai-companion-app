@@ -10,7 +10,7 @@ import { logModeration, moderationContext, resolveChatContext, type ChatContext,
 import { badRequest, photoContext, readJson, signImage, toDataUrl } from "@/lib/server/http";
 import { getMessage, insertMessages, saveLockedPhoto, saveMediaForCharacter } from "@/lib/server/store";
 import { recordProvenance } from "@/lib/server/provenance";
-import { bindMessage, captureDelivered, deliveredMessageId, paymentMessage, release, reserve, reusedKeyMessage, type Reservation, availableCredits, creditsConfirmed } from "@/lib/server/billing";
+import { bindMessage, captureDelivered, deliveredMessageId, paymentMessage, release, reserveMedia, reusedKeyMessage, type Reservation, availableCredits, creditsConfirmed } from "@/lib/server/billing";
 import { makeLockedPreview } from "@/lib/media/locked-preview";
 import { logMedia, mediaFailure, MediaStageError } from "@/lib/server/media-failure";
 import { sourceOf, usageBegin, usageFinish, usageLimitResponse } from "@/lib/server/quotas";
@@ -60,7 +60,7 @@ export async function POST(request: Request) {
       const begun = await usageBegin(ctx.session, "photo", attemptKey, ctx.character.id);
       if (begun === "rate_limited" || begun === "cost_blocked") return usageLimitResponse(begun, ref);
       if (begun === "ok") usageKey = attemptKey;
-      const r = await reserve(ctx.session, "photo", key, await creditsConfirmed(ctx.session, "photo", body?.confirmCredits, body?.expectedCredits));
+      const r = await reserveMedia(ctx.session, "photo", key, await creditsConfirmed(ctx.session, "photo", body?.confirmCredits, body?.expectedCredits));
       // Clave ya usada: nunca se genera otra vez con ella (ni gratis ni cobrando de nuevo).
       if (r.outcome === "completed" || r.outcome === "in_progress" || r.outcome === "released" || r.outcome === "key_conflict") {
         logMedia({ ref, kind: "image", outcome: "reused_key", reason: r.outcome });

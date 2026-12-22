@@ -87,6 +87,8 @@ let userId = null;
         asUser("billing_bind_message", { p_user: userId, p_hold: hs[1].hold_id, p_message: userMsg }),
         asUser("billing_capture", { p_user: userId, p_hold: hs[0].hold_id, p_media: null, p_message: null }),
         asUser("billing_set_voice_auto", { p_user: userId, p_enabled: true }),
+        asUser("billing_set_auto_credits", { p_user: userId, p_enabled: true }),
+        asUser("billing_reserve_media", { p_user: userId, p_kind: "photo", p_idempotency_key: crypto.randomUUID(), p_confirm_credits: true }),
         asUser("billing_reserve_voice", { p_user: userId, p_chars: 10, p_idempotency_key: "e2e-direct-0001", p_message: null }),
       ]);
       const bodies = await Promise.all(rs.map((r) => r.text()));
@@ -116,7 +118,7 @@ let userId = null;
     check("autorización desactivada por defecto en el servidor", (await (await admin(`/rest/v1/wallets?user_id=eq.${userId}&select=voice_auto_credits`)).json())[0].voice_auto_credits === false);
 
     // ── 3. Créditos solo con autorización; sin doble cobro ──
-    const au = await api.post("/api/account/voice-credits", { data: { enabled: true } });
+    const au = await api.post("/api/account/auto-credits", { data: { enabled: true } });
     check("autorización única guardada en el servidor", au.status() === 200 && (await (await admin(`/rest/v1/wallets?user_id=eq.${userId}&select=voice_auto_credits`)).json())[0].voice_auto_credits === true);
     await fake("/__reset");
     const idA = crypto.randomUUID();
@@ -170,7 +172,7 @@ let userId = null;
       const h = (await holds()).at(-1);
       check(`fallo del TTS ${m}: Δ0, reserva devuelta y movimientos netos 0`, x.out === 200 && x.d === 0 && x.reserved === 0 && h.status === "released" && JSON.stringify(await net(h.id)) === "[0,0]", `${x.out} Δ${x.d} ${h.status}`);
     }
-    await api.post("/api/account/voice-credits", { data: { enabled: false } });
+    await api.post("/api/account/auto-credits", { data: { enabled: false } });
     await fake("/__reset");
     x = await step(async () => (await send(B.id, "Mándame un audio [[reply_emoji]]")).json());
     check("revocada desde Cuenta: Δ0, sin TTS y vuelve el aviso", !x.out.audio && x.out.voice?.reason === "needs_activation" && x.d === 0 && (await fake("/__state")).speech.length === 0, `${JSON.stringify(x.out.voice)} Δ${x.d}`);
