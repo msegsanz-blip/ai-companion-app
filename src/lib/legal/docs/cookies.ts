@@ -38,7 +38,6 @@ export function cookies(): LegalDoc {
               head: ["Nombre", "Para qué sirve", "Duración"],
               rows: [
                 ["kascai.partner (localStorage)", "Recuerda cuál fue la última pareja que abriste.", "Hasta que la borres o cierres sesión"],
-                ["kascai.voiceHint (localStorage)", "Recuerda que has cerrado el aviso sobre las notas de voz, para no repetirlo.", "24 horas"],
                 ["kascai.mediaDraft (sessionStorage)", "Conserva la foto o el vídeo que estabas pidiendo mientras compras créditos o ves los planes.", "Hasta 2 horas, o hasta que cierres la pestaña"],
               ],
             },

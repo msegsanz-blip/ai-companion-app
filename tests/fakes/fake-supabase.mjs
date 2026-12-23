@@ -38,7 +38,7 @@ const json = (res, status, body, headers = {}) => { res.writeHead(status, { "Con
 const authError = (res, status, code, msg) => json(res, status, { code: status, error_code: code, msg });
 
 /* ----------------------------------------------- Tablas, Storage y negocio (simulados) */
-const T = { characters: [], conversations: [], messages: [], media_items: [], media_provenance: [] };
+const T = { characters: [], conversations: [], messages: [], media_items: [], media_provenance: [], content_offers: [] };
 const FAIL = new Set(); // fallos simulados: provenance_insert | provenance_rpc | download
 const OBJ = new Map(); // "bucket/path" -> { bytes, mime }
 // Como Supabase Storage: Content-Length y peticiones parciales (Range), que el navegador necesita para reproducir un MP4
@@ -80,6 +80,35 @@ const CATALOG = {
  * la lógica real y su concurrencia están probadas en PostgreSQL: tests/db/plans-quotas.test.sql). */
 const setting = (k) => CATALOG.app_settings.find((x) => x.key === k)?.value;
 const planOf = (b) => CATALOG.plans.find((x) => x.id === b.plan) ?? null;
+/**
+ * 0030 (emulación mínima; la lógica real se prueba en PostgreSQL: tests/db/locked-offers.test.sql): prueba visible →
+ * plan → créditos SOLO con confirmación expresa. Sin fotos difuminadas ni permisos automáticos.
+ */
+function reserveExplicit(b, kind, key, confirm, message = null) {
+  const prev = b.holds.get(key);
+  if (prev) {
+    const outcome = prev.kind !== kind ? "key_conflict" : prev.status === "reserved" ? "in_progress" : prev.status === "captured" ? "completed" : "released";
+    return { outcome, hold_id: prev.id, source: prev.source, credits: prev.credits, locked: false };
+  }
+  if (FAIL.has("reserve")) throw new Error("db down");
+  const price = CATALOG.content_prices.find((x) => x.kind === kind && x.active)?.credits;
+  if (!price) return { outcome: "unavailable", hold_id: null, source: null, credits: 0, locked: false };
+  const counter = kind.startsWith("video") ? "video" : kind;
+  const pl = planOf(b);
+  const mk = (source, credits) => { const h = { id: crypto.randomUUID(), key, kind, counter, source, credits, status: "reserved", pending_message_id: message }; b.holds.set(key, h); return h; };
+  b.used ??= {};
+  const units = counter === "video" ? price / 5 : 1;
+  const allowance = pl ? (counter === "photo" ? pl.monthly_photos : counter === "video" ? pl.monthly_videos : pl.monthly_audio) : 0;
+  let h;
+  if (kind === "photo" && !pl && b.visible < 1) { b.visible++; h = mk("trial_visible", 0); }
+  else if (kind === "audio" && b.audioPlan > 0) { b.audioPlan--; h = mk("plan", 0); h.counter = null; }
+  else if (pl && !(kind === "audio" && b.audioPlanSet === true) && (b.used[counter] ?? 0) + units <= allowance) { b.used[counter] = (b.used[counter] ?? 0) + units; h = mk("plan", 0); }
+  else if (b.balance - b.reserved >= price) {
+    if (!confirm) return { outcome: "confirmation_required", hold_id: null, source: "credits", credits: price, locked: false };
+    b.reserved += price; h = mk("credits", price);
+  } else return { outcome: "insufficient_credits", hold_id: null, source: null, credits: price, locked: false };
+  return { outcome: "reserved", hold_id: h.id, source: h.source, credits: h.credits, locked: false };
+}
 function entitlement(user) {
   const b = bill(user);
   const pl = planOf(b);
@@ -205,6 +234,7 @@ async function extended(req, res, url, p, raw, body, u, admin) {
   if (p === "/__rate") { (S.rate ??= {})[`${url.searchParams.get("user")}:${url.searchParams.get("op")}`] = Number(url.searchParams.get("limit")); return json(res, 200, S.rate); }
   if (p === "/__costblock") { bill(url.searchParams.get("user")).costBlocked = url.searchParams.get("on") === "1"; return json(res, 200, {}); }
   // Mensajes y archivos guardados (solo tipos y recuentos, para comprobar que nada intermedio se guarda).
+  if (p === "/__offers") return json(res, 200, { offers: T.content_offers, calls: S.offerCalls ?? 0 });
   if (p === "/__messages") return json(res, 200, { messages: T.messages.map((m) => ({ id: m.id, role: m.role, kind: m.kind, status: m.status })), media: T.media_items.length, provenance: T.media_provenance.length, objects: typeof OBJ !== "undefined" ? OBJ.size : null });
   if (p === "/__events") return json(res, 200, EVENTS.filter((e) => !url.searchParams.get("user") || e.user === url.searchParams.get("user")));
   if (p === "/__quota-rpc") return json(res, 200, S.quotaRpc ?? []);
@@ -599,6 +629,43 @@ async function extended(req, res, url, p, raw, body, u, admin) {
     (S.purged ??= []).push(c.id);
     return json(res, 200, "purged");
   }
+  // Tarjetas de contenido bloqueado (0030; lógica real en tests/db/locked-offers.test.sql).
+  const orpc = p.match(/^\/rest\/v1\/rpc\/(offer_create|offer_begin|offer_settle)$/);
+  if (orpc) {
+    if (!admin) return json(res, 401, { message: "permission denied" });
+    const b = bill(body.p_user);
+    const fn = orpc[1];
+    S.offerCalls = (S.offerCalls ?? 0) + 1;
+    if (fn === "offer_create") {
+      const m = T.messages.find((x) => x.id === body.p_message);
+      const conv = m && T.conversations.find((c) => c.id === m.conversation_id);
+      if (!m || !conv || conv.user_id !== body.p_user || conv.character_id !== body.p_character || m.role !== "assistant") return json(res, 400, { code: "P0001", message: "not_found" });
+      let o = T.content_offers.find((x) => x.message_id === m.id);
+      if (!o) { o = { id: crypto.randomUUID(), user_id: body.p_user, character_id: body.p_character, message_id: m.id, kind: body.p_kind, request: body.p_request ?? "", status: "open", attempts: 0, current_key: null, created_at: new Date().toISOString() }; T.content_offers.push(o); }
+      return json(res, 200, o.id);
+    }
+    const o = T.content_offers.find((x) => x.id === body.p_offer && x.user_id === body.p_user);
+    const row = (outcome, extra = {}) => [{ outcome, offer_id: o?.id ?? null, message_id: o?.message_id ?? null, character_id: o?.character_id ?? null, kind: o?.kind ?? null, request: o?.request ?? null, hold_id: null, source: null, credits: 0, idempotency_key: null, ...extra }];
+    if (fn === "offer_settle") {
+      if (!o || o.status === "delivered") return json(res, 200, "unchanged");
+      o.status = body.p_delivered ? "delivered" : "open";
+      return json(res, 200, o.status);
+    }
+    // offer_begin: una reserva por intento (la fila de la tarjeta se bloquea en PostgreSQL; aquí el proceso es único).
+    if (!o) return json(res, 200, row("not_found"));
+    if (o.status === "delivered") return json(res, 200, row("completed", { idempotency_key: o.current_key }));
+    if (o.status === "processing" && o.current_key) {
+      const h = b.holds.get(o.current_key);
+      if (h?.status === "reserved") return json(res, 200, row("in_progress", { hold_id: h.id, source: h.source, credits: h.credits, idempotency_key: o.current_key }));
+      if (h?.status === "captured") { o.status = "delivered"; return json(res, 200, row("completed", { hold_id: h.id, idempotency_key: o.current_key })); }
+    }
+    const key = `offer-${o.id}-${o.attempts + 1}`;
+    let r;
+    try { r = reserveExplicit(b, o.kind, key, body.p_confirm === true, o.message_id); } catch { return json(res, 500, { code: "XX000", message: "db down" }); }
+    if (r.outcome !== "reserved") { o.status = "open"; return json(res, 200, row(r.outcome, { source: r.source, credits: r.credits })); }
+    o.status = "processing"; o.attempts++; o.current_key = key;
+    return json(res, 200, row("reserved", { hold_id: r.hold_id, source: r.source, credits: r.credits, idempotency_key: key }));
+  }
   // Funciones de negocio (emulación mínima; la lógica real está probada en PostgreSQL: tests/db)
   const rpc = p.match(/^\/rest\/v1\/rpc\/(billing_\w+)$/);
   if (rpc) {
@@ -640,6 +707,16 @@ async function extended(req, res, url, p, raw, body, u, admin) {
         else return json(res, 200, [{ outcome: "limit_reached", hold_id: null, source: null, credits: price, locked: false }]);
       } else return json(res, 200, [{ outcome: "insufficient_credits", hold_id: null, source: null, credits: price, locked: false }]);
       return json(res, 200, [{ outcome: "reserved", hold_id: h.id, source: h.source, credits: h.credits, locked: h.source === "trial_blurred" }]);
+    }
+    if (fn === "billing_reserve_explicit") {
+      try { return json(res, 200, [reserveExplicit(b, body.p_kind, body.p_idempotency_key, body.p_confirm_credits === true)]); }
+      catch { return json(res, 500, { code: "XX000", message: "db down" }); }
+    }
+    if (fn === "billing_reserve_voice_explicit") {
+      b.voiceReserves++;
+      if (FAIL.has("reserve_voice")) return json(res, 500, { code: "XX000", message: "db down" });
+      const r = reserveExplicit(b, "audio", body.p_idempotency_key, false, body.p_message ?? null);
+      return json(res, 200, [{ outcome: r.outcome, hold_id: r.hold_id, source: r.source, credits: r.credits, kind: "audio" }]);
     }
     // 0022 (emulación mínima; la lógica real se prueba en PostgreSQL: tests/db/voice-billing.test.sql).
     if (fn === "billing_reserve_voice") {
@@ -746,7 +823,7 @@ async function extended(req, res, url, p, raw, body, u, admin) {
     const rows = [...B.entries()].map(([user_id, b]) => ({ user_id, balance: b.balance, reserved: b.reserved, voice_auto_credits: b.voiceAuto, media_auto_credits: b.mediaAuto === true }));
     return json(res, 200, filterRows(admin ? rows : rows.filter((r) => r.user_id === uid), url));
   }
-  const tm = p.match(/^\/rest\/v1\/(characters|conversations|messages|media_items)$/);
+  const tm = p.match(/^\/rest\/v1\/(characters|conversations|messages|media_items|content_offers)$/);
   if (tm) {
     const name = tm[1];
     // Error interno de Postgres simulado (S-8: su texto nunca debe llegar al usuario).

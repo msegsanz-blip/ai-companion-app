@@ -49,22 +49,51 @@ export async function reserve(session: Session, kind: ContentKind, idempotencyKe
   return r;
 }
 /**
- * Reserva de una foto o un vídeo (0029): mismo orden que `reserve` (prueba → plan → créditos), pero los créditos
- * también quedan autorizados si el usuario activó «Usar mis créditos automáticamente». La autorización la lee la base
- * de datos en la misma llamada: el navegador no puede saltársela ni forzarla.
+ * Reserva sin ningún gasto automático (0030): prueba visible → plan → créditos SOLO con `confirmCredits` (la pulsación
+ * del usuario en la tarjeta, comprobada con creditsConfirmed). Nunca reserva fotos difuminadas de prueba.
  */
-export async function reserveMedia(session: Session, kind: "photo" | "video_5s", idempotencyKey: string, confirmCredits: boolean) {
+export async function reserveExplicit(session: Session, kind: ContentKind, idempotencyKey: string, confirmCredits = false) {
   await expireHolds(session);
-  const r = first(
-    await rpc<(Reservation & { auto_enabled?: boolean })[]>(session, "billing_reserve_media", {
-      p_kind: kind,
-      p_idempotency_key: idempotencyKey,
-      p_confirm_credits: confirmCredits,
-    }),
-  );
+  const r = first(await rpc<Reservation[]>(session, "billing_reserve_explicit", { p_kind: kind, p_idempotency_key: idempotencyKey, p_confirm_credits: confirmCredits }));
   if (!r) throw new StoreError("No se pudo reservar la generación.", 503);
   return r;
 }
+
+/** Nota de voz pedida (0030): solo lo incluido en el plan; sin cuota, la pareja responde por escrito con una tarjeta. */
+export async function reserveVoiceExplicit(session: Session, chars: number, idempotencyKey: string, messageId: string) {
+  const r = first(await rpc<VoiceReservation[]>(session, "billing_reserve_voice_explicit", { p_chars: chars, p_idempotency_key: idempotencyKey, p_message: messageId }));
+  if (!r) throw new StoreError("No se pudo reservar la nota de voz.", 503);
+  return { ...r, auto_enabled: false };
+}
+
+/** Tarjeta pendiente (0030) sobre un mensaje de la pareja ya guardado. Devuelve su id. */
+export async function offerCreate(session: Session, characterId: string, messageId: string, kind: ContentKind, request: string) {
+  const id = await rpc<string>(session, "offer_create", { p_character: characterId, p_message: messageId, p_kind: kind, p_request: request });
+  if (!id) throw new StoreError("No se pudo guardar la tarjeta.", 503);
+  return id;
+}
+
+export type OfferStart = Omit<Reservation, "locked" | "outcome"> & {
+  outcome: Reservation["outcome"] | "not_found";
+  offer_id: string | null;
+  message_id: string | null;
+  character_id: string | null;
+  kind: ContentKind | null;
+  request: string | null;
+  idempotency_key: string | null;
+};
+/**
+ * Desbloqueo de una tarjeta con UNA reserva por intento (fila bloqueada en la base de datos): una doble pulsación o un
+ * segundo dispositivo reciben `in_progress`; una entregada, `completed`. `confirm` es la pulsación ya comprobada.
+ */
+export async function offerBegin(session: Session, offerId: string, confirm: boolean) {
+  const r = first(await rpc<OfferStart[]>(session, "offer_begin", { p_offer: offerId, p_confirm: confirm }));
+  if (!r) throw new StoreError("No se pudo desbloquear.", 503);
+  return r;
+}
+
+/** Cierra el intento: entregado (definitivo) o la tarjeta vuelve a estar disponible (la reserva se libera aparte). */
+export const offerSettle = (session: Session, offerId: string, delivered: boolean) => rpc<string>(session, "offer_settle", { p_offer: offerId, p_delivered: delivered });
 
 /** Confirma el cobro (una sola vez) y guarda el mensaje entregado, para recuperarlo si se repite la clave. */
 export const capture = (session: Session, holdId: string, opts: { mediaId?: string; messageId?: string } = {}) =>
@@ -201,7 +230,6 @@ export async function portraitAttempt(session: Session) {
 }
 export const portraitRefund = (session: Session) => rpc<null>(session, "billing_portrait_refund", {});
 
-
 /* ------------------------------------------------------------------ Notas de voz (bloque C, migración 0022) */
 
 export type VoiceReservation = {
@@ -212,28 +240,6 @@ export type VoiceReservation = {
   kind: "audio";
   auto_enabled: boolean;
 };
-
-/**
- * Reserva una nota de voz de la pareja ANTES de sintetizarla: cuota del plan (Basic 10, Premium 30 al mes) → créditos,
- * estos solo si el usuario autorizó una vez su uso para voz (sin confirmar cada nota). Formato único (0025): hasta
- * 20 s, 1 crédito. Libera antes las reservas caducadas y anota el mensaje que se va a entregar (si luego falla el cobro,
- * la caducidad lo cobra en lugar de regalarlo). Una sola llamada.
- */
-export async function reserveVoice(session: Session, chars: number, idempotencyKey: string, messageId: string) {
-  const r = first(await rpc<VoiceReservation[]>(session, "billing_reserve_voice", { p_chars: chars, p_idempotency_key: idempotencyKey, p_message: messageId }));
-  if (!r) throw new StoreError("No se pudo reservar la nota de voz.", 503);
-  return r;
-}
-
-/** Permiso anterior solo de voz (0022). Desde 0029 solo se usa para retirarlo; se concede con setAutoCredits. */
-export const setVoiceAutoCredits = (session: Session, enabled: boolean) => rpc<boolean>(session, "billing_set_voice_auto", { p_enabled: enabled });
-
-/** «Usar mis créditos automáticamente» (0029): fotos, vídeos y notas de voz. Devuelve el estado guardado. */
-export async function setAutoCredits(session: Session, enabled: boolean) {
-  const r = first(await rpc<{ media_enabled: boolean; voice_enabled: boolean }[]>(session, "billing_set_auto_credits", { p_enabled: enabled }));
-  if (!r) throw new StoreError("No se pudo guardar la autorización.", 503);
-  return { enabled: r.media_enabled === true, voice: r.voice_enabled === true };
-}
 
 /** Anota en una reserva de foto el mensaje que va a entregar, antes de guardarlo (0022). */
 export const bindMessage = (session: Session, holdId: string, messageId: string) =>

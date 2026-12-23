@@ -164,8 +164,8 @@ export async function LandingPage({ signedIn }: { signedIn: boolean }) {
               <div className="mt-8 rounded-[1.75rem] border border-line bg-paper p-6 sm:p-7" data-testid="credits-box">
                 <h3 className="font-display text-xl font-bold">Kascai Credits</h3>
                 <p className="mt-2 max-w-2xl text-[15px] text-ink-soft">
-                  Con o sin suscripción, para añadir horas de conversación, fotos, notas de voz y vídeos. No caducan, te
-                  pedimos confirmación antes de gastarlos y, si una generación falla, no se descuentan.
+                  Con o sin suscripción, para añadir horas de conversación, fotos, notas de voz y vídeos. No caducan, solo se
+                  gastan cuando tú lo eliges, con el coste a la vista, y si una generación falla no se descuentan.
                 </p>
                 <div className="mt-5 flex flex-wrap gap-3 text-[15px]">
                   {offer.packs.map((c) => (

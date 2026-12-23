@@ -1,6 +1,47 @@
 # Continuación
 
-**Última sesión:** 2026-12-15 (ver 5n) · Anterior: 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
+**Última sesión:** 2026-12-23 (ver 6b) · Anterior: 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
+
+## Sesión 6b (2026-12-23): rediseño de consumo — tarjetas bloqueadas, voz bajo petición, tiempo y Planes (0030 SOLO local)
+- **Objetivo** (orden de prioridad del usuario): convertir gratuitos en suscriptores, Basic → Premium, vender créditos,
+  interrumpir el chat lo mínimo y ningún cobro inesperado ni coste de generación desperdiciado.
+- **Sin uso automático de créditos**: fuera el interruptor y el permiso de voz de la UI; `/api/account/auto-credits` y
+  `/api/account/voice-credits` eliminadas. Las columnas y funciones de 0022/0029 siguen en la BD (las usa `main`), pero
+  el código nuevo no las lee. Nunca se gastan créditos sin un toque explícito con el precio a la vista.
+- **Migración 0030** (`supabase/migrations/0030_locked_offers.sql`, aditiva; reversión `supabase/rollback/0030_rollback.sql`):
+  `messages.status` admite `'locked'`; tabla `content_offers` (RLS: lectura propia; escritura solo con funciones
+  definer de `service_role`); `billing_reserve_explicit` (prueba visible → plan → créditos solo con confirmación;
+  sin fotos difuminadas ni uso automático), `billing_reserve_voice_explicit`, `offer_create`, `offer_begin` (bloqueo de
+  fila: dos dispositivos o doble toque → una reserva y `in_progress`), `offer_settle`. **No aplicada a Supabase**:
+  paquete probado en réplica local en `scratchpad/apply30/` (`aplicar-0030.sql`, `revertir-0030.sql`); pendiente de
+  autorización. No se puede publicar el código sin 0030 (Preview comparte Supabase).
+- **Fotos y vídeos**: agotado lo incluido, el servidor guarda un mensaje `locked` + oferta y NO llama a Venice. La
+  tarjeta se pinta en el navegador con el retrato de la pareja muy difuminado (`LockedCard`): «Desbloquea esta foto de X»
+  / «Un vídeo de X para ti» + «Vídeo · 5 segundos», «Desbloquear · N créditos», «Tienes N créditos», «Ver planes» solo
+  si un plan da más de eso. Sin créditos: «Ver planes» (si ayuda) y «Comprar créditos». Tras cambiar de plan:
+  «Recibir foto · incluida en tu plan» (un toque, cuota primero). El toque es la confirmación (precio enviado y
+  validado en el servidor); el contenido sustituye a la tarjeta en el MISMO mensaje (`fulfillLockedMessage`). Vídeo:
+  «Preparando tu vídeo…»; si falla, se libera la reserva, la tarjeta vuelve y se puede reintentar.
+- **Prueba gratuita**: 1 foto visible incluida; después, tarjetas (sin las «3 fotos difuminadas», que no se generan).
+  Las fotos difuminadas antiguas (`media_items.locked`) se siguen desbloqueando con `billing_unlock`.
+- **Voz**: agotadas las notas, responde por escrito con «Escuchar en voz · 1 crédito» discreto en el mensaje
+  (`/api/chat/voice/listen`); sin créditos: «Has utilizado las notas de voz incluidas en tu plan. Puedes seguir
+  hablando por escrito», con Ver planes / Comprar créditos.
+- **Tiempo**: aviso cerrable con ≈10 % restante («Te queda poco tiempo de conversación este mes»); agotado: «Sigue
+  conversando» / «Has utilizado el tiempo incluido en tu plan» / «Añadir 1 hora · 2 créditos» (un toque, clave de
+  idempotencia) + Ver planes / Comprar créditos según convenga.
+- **Planes**: «Mi plan» (nombre, renovación, «Cambiar de plan»), «Mis prestaciones» (disponibles con su total), «Mis
+  créditos» (saldo, «Comprar créditos») y la regla «Primero utilizas las prestaciones incluidas…». Sin interruptores
+  ni textos técnicos. FAQ, landing, oferta y condiciones de contratación sin «Usar mis créditos automáticamente» ni
+  fotos difuminadas.
+- **Retiradas**: `video-sheet.tsx`, `feature-sheet.tsx`, `auto-credits-toggle.tsx` y sus E2E (`auto-credits-e2e.js`,
+  `feature-sheet-e2e.js`, `locked-photo-e2e.js`, `credits-e2e.js`); sustituidas por `tests/e2e/locked-offers-e2e.js`.
+  Fuera también el código sin uso de la ventana anterior (`FEATURE_COPY`, `featureView`, aviso de voz `kascai.voiceHint`,
+  retirado igualmente de la política de cookies porque ya no se guarda).
+- **Corrección (chat, defecto previo que el rediseño hizo visible)**: con dos envíos simultáneos del MISMO mensaje, si la
+  petición dueña del turno chocaba con el duplicado antes de que este cerrara el turno como entregado, lo marcaba como
+  fallido y esa respuesta no contaba tiempo. Ahora la dueña espera a la otra: si entregó, el turno lo cierra ella una
+  sola vez; si no, se cierra como no entregado. Nunca cobraba de más; solo regalaba tiempo.
 
 ## Sesión 6a (2026-12-22): «Usar mis créditos automáticamente» — fotos, vídeos y notas de voz (0029 aplicada en Preview)
 - **Antes**: la única autorización era `wallets.voice_auto_credits` (0022), solo para voz, en `/cuenta`, `/planes` y el chat.

@@ -8,16 +8,25 @@ import { captionMessages, faceRefinePrompt, isWideShot, photoPrompt } from "@/li
 import { composeMediaScene, stripMediaMarkers } from "@/lib/media-intent";
 import { logModeration, moderationContext, resolveChatContext, type ChatContext, type LocalPayload } from "@/lib/server/context";
 import { badRequest, photoContext, readJson, signImage, toDataUrl } from "@/lib/server/http";
-import { getMessage, insertMessages, saveLockedPhoto, saveMediaForCharacter } from "@/lib/server/store";
+import { discardMedia, fulfillLockedMessage, getMessage, insertMessages, saveMediaForCharacter } from "@/lib/server/store";
+import { lockedCard, offerBegin, offerIdFrom, offerStartResponse } from "@/lib/server/offers";
 import { recordProvenance } from "@/lib/server/provenance";
-import { bindMessage, captureDelivered, deliveredMessageId, paymentMessage, release, reserveMedia, reusedKeyMessage, type Reservation, availableCredits, creditsConfirmed } from "@/lib/server/billing";
-import { makeLockedPreview } from "@/lib/media/locked-preview";
+import { bindMessage, captureDelivered, creditsConfirmed, deliveredMessageId, offerSettle, release, reserveExplicit, reusedKeyMessage, type Reservation } from "@/lib/server/billing";
 import { logMedia, mediaFailure, MediaStageError } from "@/lib/server/media-failure";
 import { sourceOf, usageBegin, usageFinish, usageLimitResponse } from "@/lib/server/quotas";
 import { imageCost } from "@/lib/server/costs";
 import type { ChatMessage, MediaStage } from "@/lib/types";
 
 export const maxDuration = 120;
+
+/** Mensaje del usuario cuando pide la foto con el botón (desde el chat ya está guardado). */
+const requestMessage = (detail: string): ChatMessage => ({
+  id: crypto.randomUUID(),
+  role: "user",
+  kind: "text",
+  content: detail ? `📷 ¿Me mandas una foto? ${detail}` : "📷 ¿Me mandas una foto?",
+  createdAt: new Date().toISOString(),
+});
 
 /**
  * Foto del personaje. Vías de entrada, con las mismas comprobaciones:
@@ -31,8 +40,9 @@ export const maxDuration = 120;
  * nunca se sustituye la escena pedida.
  */
 export async function POST(request: Request) {
-  const body = await readJson<LocalPayload & { request?: string; fromChat?: boolean; idempotencyKey?: string; confirmCredits?: boolean; expectedCredits?: number }>(request);
-  const detail = body?.request?.trim() ?? "";
+  const body = await readJson<LocalPayload & { request?: string; fromChat?: boolean; idempotencyKey?: string; offerId?: string; expectedCredits?: number }>(request);
+  let detail = body?.request?.trim() ?? "";
+  const offerId = offerIdFrom(body?.offerId);
   const fromChat = body?.fromChat === true;
   if (detail.length > MAX_MESSAGE_LENGTH) return badRequest("Petición demasiado larga.");
 
@@ -43,52 +53,71 @@ export async function POST(request: Request) {
   let hold: Reservation | null = null;
   let scene: string | undefined;
   let delivered = false;
+  // Desbloqueo de una tarjeta: la foto sustituye a la tarjeta en el MISMO mensaje (sin duplicados).
+  let target: { offerId: string; messageId: string } | null = null;
   // Registro de consumo (0025): límites de frecuencia y freno de abuso antes de reservar; resultado y coste al final.
   let usageKey: string | null = null;
 
   try {
     ctx = await resolveChatContext(body);
 
-    // Cuentas: reservar ANTES de cualquier llamada de pago (composición, clasificador, imagen) (bloque C, S-5): prueba
-    // gratuita → plan → créditos con confirmación. Si no hay derecho, no se llama a Venice y se informa del coste y las
-    // opciones. Si la composición o la moderación paran la foto, la reserva se libera (catch). La clave idempotente evita cobrar dos veces un reintento.
-    if (ctx.mode === "supabase" && ctx.session) {
-      const key = typeof body?.idempotencyKey === "string" && /^[\w-]{8,80}$/.test(body.idempotencyKey) ? body.idempotencyKey : crypto.randomUUID();
-      // El intento sin confirmar y el confirmado se registran por separado: el primero queda «blocked» y el segundo
-      // (el que genera y cobra) se registra con su coste. Repetir el mismo intento da «duplicate» y no cuenta otra vez.
-      const attemptKey = `photo-${key}-${body?.confirmCredits === true ? "c" : "q"}`;
-      const begun = await usageBegin(ctx.session, "photo", attemptKey, ctx.character.id);
-      if (begun === "rate_limited" || begun === "cost_blocked") return usageLimitResponse(begun, ref);
-      if (begun === "ok") usageKey = attemptKey;
-      const r = await reserveMedia(ctx.session, "photo", key, await creditsConfirmed(ctx.session, "photo", body?.confirmCredits, body?.expectedCredits));
-      // Clave ya usada: nunca se genera otra vez con ella (ni gratis ni cobrando de nuevo).
-      if (r.outcome === "completed" || r.outcome === "in_progress" || r.outcome === "released" || r.outcome === "key_conflict") {
-        logMedia({ ref, kind: "image", outcome: "reused_key", reason: r.outcome });
-        if (usageKey) await usageFinish(ctx.session, usageKey, { outcome: "blocked", source: "none" });
-        usageKey = null;
-        if (r.outcome === "completed" && ctx.conversation) {
-          // Ya se entregó y se cobró: se recupera de la conversación (p. ej. si se perdió la respuesta).
-          const id = await deliveredMessageId(ctx.session, r.hold_id!);
-          const delivered = id ? await getMessage(ctx.session, ctx.conversation.id, id) : null;
-          if (delivered) return NextResponse.json({ messages: [delivered], replay: true, ref });
+    // Cuentas (rediseño 0030): reservar ANTES de cualquier llamada de pago. Primero lo incluido (prueba, plan); sin
+    // prestación, NO se genera nada: se guarda una tarjeta bloqueada en el chat (retrato desenfocado en el navegador) y
+    // el usuario decide. Los créditos solo se reservan al pulsar la tarjeta (offerId + coste exacto comprobado aquí).
+    if (ctx.mode === "supabase" && ctx.session && ctx.conversation) {
+      const session = ctx.session;
+      if (offerId) {
+        const o = await offerBegin(session, offerId, await creditsConfirmed(session, "photo", true, body?.expectedCredits));
+        const early = await offerStartResponse(session, ctx.conversation.id, o, "photo", "esta foto", ref);
+        if (early) {
+          logMedia({ ref, kind: "image", outcome: "offer", reason: o.outcome, credits: o.credits });
+          return early;
         }
-        return NextResponse.json(
-          { error: reusedKeyMessage(r.outcome, "la foto"), code: r.outcome === "completed" ? "already_completed" : r.outcome, ref },
-          { status: 409 },
-        );
+        hold = { outcome: "reserved", hold_id: o.hold_id, source: o.source, credits: o.credits, locked: false };
+        target = { offerId, messageId: o.message_id! };
+        detail = o.request ?? "";
+        const begun = await usageBegin(session, "photo", `photo-${o.idempotency_key}`, ctx.character.id);
+        if (begun === "rate_limited" || begun === "cost_blocked") {
+          await release(session, o.hold_id!).catch(() => {});
+          await offerSettle(session, offerId, false).catch(() => {});
+          return usageLimitResponse(begun, ref);
+        }
+        if (begun === "ok") usageKey = `photo-${o.idempotency_key}`;
+      } else {
+        const key = typeof body?.idempotencyKey === "string" && /^[\w-]{8,80}$/.test(body.idempotencyKey) ? body.idempotencyKey : crypto.randomUUID();
+        const attemptKey = `photo-${key}-q`;
+        const begun = await usageBegin(session, "photo", attemptKey, ctx.character.id);
+        if (begun === "rate_limited" || begun === "cost_blocked") return usageLimitResponse(begun, ref);
+        if (begun === "ok") usageKey = attemptKey;
+        const r = await reserveExplicit(session, "photo", key);
+        // Clave ya usada: nunca se genera otra vez con ella (ni gratis ni cobrando de nuevo).
+        if (r.outcome === "completed" || r.outcome === "in_progress" || r.outcome === "released" || r.outcome === "key_conflict") {
+          logMedia({ ref, kind: "image", outcome: "reused_key", reason: r.outcome });
+          if (usageKey) await usageFinish(session, usageKey, { outcome: "blocked", source: "none" });
+          usageKey = null;
+          if (r.outcome === "completed") {
+            // Ya se entregó y se cobró: se recupera de la conversación (p. ej. si se perdió la respuesta).
+            const id = await deliveredMessageId(session, r.hold_id!);
+            const delivered = id ? await getMessage(session, ctx.conversation.id, id) : null;
+            if (delivered) return NextResponse.json({ messages: [delivered], replay: true, ref });
+          }
+          return NextResponse.json(
+            { error: reusedKeyMessage(r.outcome, "la foto"), code: r.outcome === "completed" ? "already_completed" : r.outcome, ref },
+            { status: 409 },
+          );
+        }
+        if (r.outcome !== "reserved") {
+          if (usageKey) await usageFinish(session, usageKey, { outcome: "blocked", source: "none" });
+          usageKey = null;
+          if (r.outcome === "unavailable") return NextResponse.json({ error: "Ahora no se pueden pedir fotos. Inténtalo más tarde.", code: "unavailable", ref }, { status: 503 });
+          // Sin prestación incluida: tarjeta bloqueada, sin generar ni cobrar nada.
+          stage = "moderation";
+          const messages = await lockedCard({ ...ctx, session, conversation: ctx.conversation }, "photo", detail, fromChat ? null : requestMessage(detail));
+          logMedia({ ref, kind: "image", outcome: "locked_card", reason: r.outcome, credits: r.credits, fromChat });
+          return NextResponse.json({ messages, locked: true, ref });
+        }
+        hold = r;
       }
-      if (r.outcome !== "reserved") {
-        logMedia({ ref, kind: "image", outcome: "payment_required", reason: r.outcome, credits: r.credits });
-        // Sin derecho todavía (p. ej. falta confirmar los créditos): el registro se cierra y el siguiente intento, con la
-        // misma clave, vuelve a abrirse como «duplicate» sin contar dos veces en el límite de frecuencia.
-        if (usageKey) await usageFinish(ctx.session, usageKey, { outcome: "blocked", source: "none" });
-        usageKey = null;
-        return NextResponse.json(
-          { error: paymentMessage(r), code: r.outcome === "confirmation_required" ? "confirm_credits" : "payment_required", reason: r.outcome, credits: r.credits, balance: await availableCredits(ctx.session), idempotencyKey: key, ref },
-          { status: 402 },
-        );
-      }
-      hold = r;
     }
 
     stage = "composition";
@@ -174,7 +203,7 @@ export async function POST(request: Request) {
     const caption = stripMediaMarkers((await captionPromise).replace(/^["“]|["”]$/g, ""));
     const now = Date.now();
     const photoMsg: ChatMessage = {
-      id: crypto.randomUUID(),
+      id: target?.messageId ?? crypto.randomUUID(),
       role: "assistant",
       kind: "image",
       content: caption,
@@ -182,50 +211,35 @@ export async function POST(request: Request) {
       createdAt: new Date(now + 1).toISOString(),
     };
     // Desde el chat, el mensaje del usuario ya está guardado: solo se añade la foto.
-    const userMsg: ChatMessage | null = fromChat
-      ? null
-      : {
-          id: crypto.randomUUID(),
-          role: "user",
-          kind: "text",
-          content: detail ? `📷 ¿Me mandas una foto? ${detail}` : "📷 ¿Me mandas una foto?",
-          createdAt: new Date(now).toISOString(),
-        };
+    const userMsg: ChatMessage | null = fromChat || target ? null : { ...requestMessage(detail), createdAt: new Date(now).toISOString() };
 
     stage = "storage";
     let messages: ChatMessage[];
     if (ctx.mode === "supabase" && ctx.session && ctx.conversation) {
       const bytes = new Uint8Array(Buffer.from(image.base64, "base64"));
-      if (hold?.locked) {
-        // Foto de prueba bloqueada: original protegido + vista previa difuminada generada aquí.
-        const session = ctx.session;
-        // La reserva anota el mensaje antes de guardarlo (0022), en paralelo con la vista previa y el almacenamiento.
-        const [saved] = await Promise.all([
-          makeLockedPreview(bytes).then((preview) => saveLockedPhoto(session, ctx!.character.id, { original: { bytes, mime: image.mime }, preview })),
-          bindMessage(session, hold.hold_id!, photoMsg.id),
-        ]);
-        const mediaItemId = saved.id;
-        // Procedencia (0021) del original, ya validado (control de edad superado arriba), en paralelo con el mensaje.
-        [messages] = await Promise.all([
-          insertMessages(ctx.session, ctx.conversation.id, [...(userMsg ? [userMsg] : []), { ...photoMsg, mediaItemId }]),
-          recordProvenance(ctx.session, { characterId: ctx.character.id, source: "chat_photo", bucket: "locked", path: saved.originalPath, bytes, mime: image.mime, mediaItemId, ref }),
-        ]);
-        delivered = true;
-        await captureDelivered(ctx.session, hold.hold_id!, { mediaId: mediaItemId, messageId: photoMsg.id, ref });
+      const session = ctx.session;
+      const [mediaPath] = await Promise.all([
+        saveMediaForCharacter(session, ctx.character.id, bytes, image.mime),
+        hold?.hold_id ? bindMessage(session, hold.hold_id, photoMsg.id) : Promise.resolve(),
+      ]);
+      if (target) {
+        // La tarjeta pasa a ser la foto (una sola vez: la reserva de la tarjeta ya impide un segundo intento).
+        const updated = await fulfillLockedMessage(session, target.messageId, { status: "ready", mediaPath, content: caption, scene });
+        if (!updated) {
+          await discardMedia(session, mediaPath);
+          throw new MediaStageError("storage", "Esta foto ya se había entregado.", 409);
+        }
+        messages = [updated];
       } else {
-        const session = ctx.session;
-        const [mediaPath] = await Promise.all([
-          saveMediaForCharacter(session, ctx.character.id, bytes, image.mime),
-          hold?.hold_id ? bindMessage(session, hold.hold_id, photoMsg.id) : Promise.resolve(),
-        ]);
         messages = await insertMessages(session, ctx.conversation.id, [...(userMsg ? [userMsg] : []), { ...photoMsg, mediaPath }]);
-        delivered = true;
-        // Procedencia (0021) de la foto validada, en paralelo con el cobro (necesita el mensaje ya guardado).
-        await Promise.all([
-          hold?.hold_id ? captureDelivered(session, hold.hold_id, { messageId: photoMsg.id, ref }) : Promise.resolve(),
-          recordProvenance(session, { characterId: ctx.character.id, source: "chat_photo", bucket: "media", path: mediaPath, bytes, mime: image.mime, messageId: photoMsg.id, ref }),
-        ]);
       }
+      delivered = true;
+      // Procedencia (0021) de la foto validada, en paralelo con el cobro (necesita el mensaje ya guardado).
+      await Promise.all([
+        hold?.hold_id ? captureDelivered(session, hold.hold_id, { messageId: photoMsg.id, ref }) : Promise.resolve(),
+        target ? offerSettle(session, target.offerId, true).catch(() => {}) : Promise.resolve(),
+        recordProvenance(session, { characterId: ctx.character.id, source: "chat_photo", bucket: "media", path: mediaPath, bytes, mime: image.mime, messageId: photoMsg.id, ref }),
+      ]);
     } else {
       photoMsg.mediaUrl = toDataUrl(image.mime, image.base64);
       // Firma: permite usar esta foto como primer fotograma de un vídeo sin aceptar imágenes ajenas.
@@ -236,12 +250,14 @@ export async function POST(request: Request) {
     if (usageKey && ctx.session) {
       await usageFinish(ctx.session, usageKey, { outcome: "ok", source: sourceOf(hold?.source), credits: hold?.credits ?? 0, costUsd: imageCost(veniceModels.imageEdit, refined === "skipped" ? 1 : 2), holdId: hold?.hold_id });
     }
-    logMedia({ ref, kind: "image", outcome: "sent", source: hold?.source, locked: hold?.locked ?? false, model: veniceModels.imageEdit, safeMode: venicePhotoSafeMode, faceRefine: refined, generationMs, ms: Date.now() - started, fromChat });
+    logMedia({ ref, kind: "image", outcome: "sent", source: hold?.source, offer: target !== null, model: veniceModels.imageEdit, safeMode: venicePhotoSafeMode, faceRefine: refined, generationMs, ms: Date.now() - started, fromChat });
     return NextResponse.json({ messages, ref });
   } catch (error) {
     // Nada entregado: se libera la reserva (créditos, prestación o uso de la prueba). Sin reintentos automáticos.
     // Si la foto ya está guardada en la conversación, nunca se libera (no se regala lo entregado).
     if (hold?.hold_id && ctx?.session && !delivered) await release(ctx.session, hold.hold_id).catch(() => {});
+    // La tarjeta vuelve a estar disponible (sin cargo) para reintentar.
+    if (target && ctx?.session && !delivered) await offerSettle(ctx.session, target.offerId, false).catch(() => {});
     if (usageKey && ctx?.session) await usageFinish(ctx.session, usageKey, { outcome: delivered ? "ok" : "failed", source: delivered ? sourceOf(hold?.source) : "none", holdId: hold?.hold_id });
     return mediaFailure({ error, stage, kind: "image", ref, started, fromChat, ctx, request: detail, scene });
   }

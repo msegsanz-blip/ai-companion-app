@@ -10,10 +10,11 @@ import { logModeration, moderationContext, resolveChatContext, type ChatContext,
 import { badRequest, decodeImageDataUrl, photoContext, readJson, signJob, toDataUrl, verifyImageSignature, type DecodedImage } from "@/lib/server/http";
 import { logMedia, mediaFailure, MediaStageError } from "@/lib/server/media-failure";
 import { usageBegin, usageFinish, usageLimitResponse } from "@/lib/server/quotas";
-import { getMessage, insertMessages } from "@/lib/server/store";
+import { fulfillLockedMessage, getMessage, insertMessages } from "@/lib/server/store";
+import { lockedCard, offerBegin, offerIdFrom, offerStartResponse } from "@/lib/server/offers";
 import { ensureValidated, loadVerifiedImage, PROVENANCE_MESSAGES, ProvenanceError, provenanceForVideo, type ProvenanceRow } from "@/lib/server/provenance";
 import { refersToUserPhoto } from "@/lib/video-source";
-import { deliveredMessageId, paymentMessage, release, reserveMedia, reusedKeyMessage, type Reservation, availableCredits, creditsConfirmed } from "@/lib/server/billing";
+import { creditsConfirmed, deliveredMessageId, offerSettle, release, reserveExplicit, reusedKeyMessage, type Reservation } from "@/lib/server/billing";
 import { imageCost } from "@/lib/server/costs";
 import type { ChatMessage, MediaStage } from "@/lib/types";
 
@@ -23,6 +24,15 @@ import type { ChatMessage, MediaStage } from "@/lib/types";
  * /api/chat/video/status, en consultas cortas.
  */
 export const maxDuration = 120;
+
+/** Mensaje del usuario cuando pide el vídeo con el botón (desde el chat ya está guardado). */
+const requestMessage = (detail: string): ChatMessage => ({
+  id: crypto.randomUUID(),
+  role: "user",
+  kind: "text",
+  content: detail ? `🎬 ¿Me mandas un vídeo? ${detail}` : "🎬 ¿Me mandas un vídeo?",
+  createdAt: new Date().toISOString(),
+});
 /**
  * El reintento de identidad solo empieza si queda margen para otra imagen, sus comprobaciones y la cola (≈45 s) dentro
  * de maxDuration; si no, se para con la reserva liberada en lugar de arriesgarse a un corte de la función.
@@ -52,8 +62,9 @@ type GeneratedFrame = Frame & { attempts: number; images: number; identity: "mat
  * entregar el vídeo (/api/chat/video/status, donde el navegador consulta la cola de Venice).
  */
 export async function POST(request: Request) {
-  const body = await readJson<LocalPayload & { request?: string; fromChat?: boolean; photos?: LocalPhoto[]; idempotencyKey?: string; confirmCredits?: boolean; expectedCredits?: number }>(request);
-  const detail = body?.request?.trim() ?? "";
+  const body = await readJson<LocalPayload & { request?: string; fromChat?: boolean; photos?: LocalPhoto[]; idempotencyKey?: string; offerId?: string; expectedCredits?: number }>(request);
+  let detail = body?.request?.trim() ?? "";
+  const offerId = offerIdFrom(body?.offerId);
   const fromChat = body?.fromChat === true;
   if (detail.length > MAX_MESSAGE_LENGTH) return badRequest("Petición demasiado larga.");
 
@@ -65,16 +76,77 @@ export async function POST(request: Request) {
   let hold: Reservation | null = null;
   // Id del mensaje del vídeo desde el principio: también es la clave de su registro de consumo (0025), que cierra
   // /api/chat/video/status al entregarlo o al fallar.
-  const videoMsgId = crypto.randomUUID();
+  let videoMsgId: string = crypto.randomUUID();
+  // Desbloqueo de una tarjeta: el vídeo sustituye a la tarjeta en el MISMO mensaje.
+  let target: { offerId: string; messageId: string } | null = null;
+  let queued = false;
   let usageKey: string | null = null;
   // Imágenes generadas para la imagen de partida (coste estimado del registro de consumo, también si el vídeo falla).
   let frameImages = 0;
   try {
     ctx = await resolveChatContext(body);
-    // Nunca se anima una foto subida por el usuario: si la pide, se explica (sin coste) en lugar de usar otra imagen.
-    if (refersToUserPhoto(detail)) {
-      throw new MediaStageError("context", "Solo puedo hacer vídeos a partir de mi retrato o de fotos que te haya enviado yo, no de fotos tuyas.", 422, undefined, undefined, "user_photo");
-    }
+    const userPhotoCheck = () => {
+      // Nunca se anima una foto subida por el usuario: si la pide, se explica (sin coste) en lugar de usar otra imagen.
+      if (refersToUserPhoto(detail)) {
+        throw new MediaStageError("context", "Solo puedo hacer vídeos a partir de mi retrato o de fotos que te haya enviado yo, no de fotos tuyas.", 422, undefined, undefined, "user_photo");
+      }
+    };
+
+    // Cuentas (rediseño 0030): la reserva va ANTES del planificador y de cualquier otra llamada de pago. Primero el
+    // vídeo incluido en el plan; sin él, no se planifica ni se genera nada: tarjeta bloqueada en el chat. Los créditos
+    // solo se reservan al pulsar la tarjeta (offerId + coste exacto). Moderación, planificador e identidad se aplican
+    // después igual que siempre; cualquier parada libera la reserva (catch) y la tarjeta vuelve a estar disponible.
+    if (ctx.mode === "supabase" && ctx.session && ctx.conversation) {
+      const session = ctx.session;
+      if (offerId) {
+        const o = await offerBegin(session, offerId, await creditsConfirmed(session, "video_5s", true, body?.expectedCredits));
+        const early = await offerStartResponse(session, ctx.conversation.id, o, "video_5s", "este vídeo", ref);
+        if (early) {
+          logMedia({ ref, kind: "video", outcome: "offer", reason: o.outcome, credits: o.credits });
+          return early;
+        }
+        hold = { outcome: "reserved", hold_id: o.hold_id, source: o.source, credits: o.credits, locked: false };
+        target = { offerId, messageId: o.message_id! };
+        videoMsgId = o.message_id!;
+        detail = o.request ?? "";
+        const begun = await usageBegin(session, "video", `video-${videoMsgId}-${o.idempotency_key}`, ctx.character.id);
+        if (begun === "rate_limited" || begun === "cost_blocked") {
+          await release(session, o.hold_id!).catch(() => {});
+          await offerSettle(session, offerId, false).catch(() => {});
+          return usageLimitResponse(begun, ref);
+        }
+        if (begun === "ok") usageKey = `video-${videoMsgId}-${o.idempotency_key}`;
+        userPhotoCheck();
+      } else {
+        userPhotoCheck();
+        const key = typeof body?.idempotencyKey === "string" && /^[\w-]{8,80}$/.test(body.idempotencyKey) ? body.idempotencyKey : crypto.randomUUID();
+        const r = await reserveExplicit(session, "video_5s", key);
+        if (r.outcome === "completed" || r.outcome === "in_progress" || r.outcome === "released" || r.outcome === "key_conflict") {
+          logMedia({ ref, kind: "video", outcome: "reused_key", reason: r.outcome });
+          if (r.outcome === "completed") {
+            const id = await deliveredMessageId(session, r.hold_id!);
+            const delivered = id ? await getMessage(session, ctx.conversation.id, id) : null;
+            if (delivered) return NextResponse.json({ messages: [delivered], replay: true, ref });
+          }
+          return NextResponse.json({ error: reusedKeyMessage(r.outcome, "el vídeo"), code: r.outcome === "completed" ? "already_completed" : r.outcome, ref }, { status: 409 });
+        }
+        if (r.outcome !== "reserved") {
+          if (r.outcome === "unavailable") return NextResponse.json({ error: "Ahora no se pueden pedir vídeos. Inténtalo más tarde.", code: "unavailable", ref }, { status: 503 });
+          stage = "moderation";
+          const messages = await lockedCard({ ...ctx, session, conversation: ctx.conversation }, "video_5s", detail, fromChat ? null : requestMessage(detail));
+          logMedia({ ref, kind: "video", outcome: "locked_card", reason: r.outcome, credits: r.credits, fromChat });
+          return NextResponse.json({ messages, locked: true, ref });
+        }
+        hold = r;
+        const begun = await usageBegin(session, "video", `video-${videoMsgId}`, ctx.character.id);
+        if (begun === "rate_limited" || begun === "cost_blocked") {
+          await release(session, r.hold_id!).catch(() => {});
+          hold = null;
+          return usageLimitResponse(begun, ref);
+        }
+        if (begun === "ok") usageKey = `video-${videoMsgId}`;
+      }
+    } else userPhotoCheck();
     const { candidates, portrait } = await referenceCandidates(ctx, body?.photos, ref);
 
     // 1. Plan: foto de partida, movimiento y viabilidad (misma llamada que componía la escena).
@@ -139,38 +211,6 @@ export async function POST(request: Request) {
       throw new MediaStageError("moderation", mod.reason, 422, mod.category, mod.layer, mod.rule);
     }
 
-    // Cuentas (después de la moderación: un bloqueo nunca cobra). Premium consume primero sus vídeos incluidos;
-    // después, créditos con confirmación explícita (5 por vídeo de 5 s). La reserva se confirma cuando el vídeo
-    // está listo (/api/chat/video/status) y se libera si falla. Una clave ya usada nunca genera otro vídeo.
-    if (ctx.mode === "supabase" && ctx.session) {
-      const key = typeof body?.idempotencyKey === "string" && /^[\w-]{8,80}$/.test(body.idempotencyKey) ? body.idempotencyKey : crypto.randomUUID();
-      const begun = await usageBegin(ctx.session, "video", `video-${videoMsgId}`, ctx.character.id);
-      if (begun === "rate_limited" || begun === "cost_blocked") return usageLimitResponse(begun, ref);
-      if (begun === "ok") usageKey = `video-${videoMsgId}`;
-      const r = await reserveMedia(ctx.session, "video_5s", key, await creditsConfirmed(ctx.session, "video_5s", body?.confirmCredits, body?.expectedCredits));
-      if (r.outcome === "completed" || r.outcome === "in_progress" || r.outcome === "released" || r.outcome === "key_conflict") {
-        logMedia({ ref, kind: "video", outcome: "reused_key", reason: r.outcome });
-        if (usageKey) await usageFinish(ctx.session, usageKey, { outcome: "blocked", source: "none" });
-        usageKey = null;
-        if (r.outcome === "completed" && ctx.conversation) {
-          const id = await deliveredMessageId(ctx.session, r.hold_id!);
-          const delivered = id ? await getMessage(ctx.session, ctx.conversation.id, id) : null;
-          if (delivered) return NextResponse.json({ messages: [delivered], replay: true, ref });
-        }
-        return NextResponse.json({ error: reusedKeyMessage(r.outcome, "el vídeo"), code: r.outcome === "completed" ? "already_completed" : r.outcome, ref }, { status: 409 });
-      }
-      if (r.outcome !== "reserved") {
-        logMedia({ ref, kind: "video", outcome: "payment_required", reason: r.outcome, credits: r.credits });
-        if (usageKey) await usageFinish(ctx.session, usageKey, { outcome: "blocked", source: "none" });
-        usageKey = null;
-        return NextResponse.json(
-          { error: paymentMessage(r, "este vídeo"), code: r.outcome === "confirmation_required" ? "confirm_credits" : "payment_required", reason: r.outcome, credits: r.credits, balance: await availableCredits(ctx.session), idempotencyKey: key, ref },
-          { status: 402 },
-        );
-      }
-      hold = r;
-    }
-
     // 3. Primer fotograma: la foto elegida o el retrato, con procedencia e integridad comprobadas (0021); o, en una
     // escena nueva, una imagen generada a partir del retrato verificado. Si algo falla, se para aquí (reserva liberada
     // en el catch): nunca se sustituye por otra imagen.
@@ -213,15 +253,7 @@ export async function POST(request: Request) {
 
     stage = "storage";
     const now = Date.now();
-    const userMsg: ChatMessage | null = fromChat
-      ? null
-      : {
-          id: crypto.randomUUID(),
-          role: "user",
-          kind: "text",
-          content: detail ? `🎬 ¿Me mandas un vídeo? ${detail}` : "🎬 ¿Me mandas un vídeo?",
-          createdAt: new Date(now).toISOString(),
-        };
+    const userMsg: ChatMessage | null = fromChat || target ? null : { ...requestMessage(detail), createdAt: new Date(now).toISOString() };
     const videoMsg: ChatMessage = {
       id: videoMsgId,
       role: "assistant",
@@ -230,18 +262,25 @@ export async function POST(request: Request) {
       content: caption.replace(/^["“]|["”]$/g, ""),
       status: "pending",
       scene,
-      job: await signJob({ ...job, messageId: videoMsgId, issuedAt: now, ...(hold?.hold_id ? { holdId: hold.hold_id } : {}), ...(frameImages ? { frameModel: veniceModels.imageEdit, frameImages } : {}) }),
+      job: await signJob({ ...job, messageId: videoMsgId, issuedAt: now, ...(hold?.hold_id ? { holdId: hold.hold_id } : {}), ...(target ? { offerId: target.offerId, ...(usageKey ? { usageKey } : {}) } : {}), ...(frameImages ? { frameModel: veniceModels.imageEdit, frameImages } : {}) }),
       createdAt: new Date(now + 1).toISOString(),
     };
 
     let messages = [...(userMsg ? [userMsg] : []), videoMsg];
     if (ctx.mode === "supabase" && ctx.session && ctx.conversation) {
-      messages = await insertMessages(ctx.session, ctx.conversation.id, messages);
+      if (target) {
+        // La tarjeta pasa a «Preparando tu vídeo…» en el mismo mensaje; el estado lo cierra /api/chat/video/status.
+        const updated = await fulfillLockedMessage(ctx.session, target.messageId, { status: "pending", content: videoMsg.content, scene, job: videoMsg.job });
+        if (!updated) throw new MediaStageError("storage", "Este vídeo ya se había pedido.", 409);
+        messages = [updated];
+      } else messages = await insertMessages(ctx.session, ctx.conversation.id, messages);
     }
+    queued = true;
     return NextResponse.json({ messages, ref });
   } catch (error) {
     // Nada en marcha: se libera la reserva (créditos o vídeo incluido del plan). Sin reintentos automáticos.
     if (hold?.hold_id && ctx?.session) await release(ctx.session, hold.hold_id).catch(() => {});
+    if (target && ctx?.session && !queued) await offerSettle(ctx.session, target.offerId, false).catch(() => {});
     if (usageKey && ctx?.session) await usageFinish(ctx.session, usageKey, { outcome: "failed", source: "none", ...(frameImages ? { costUsd: imageCost(veniceModels.imageEdit, frameImages) } : {}) });
     return mediaFailure({ error, stage, kind: "video", ref, started, fromChat, ctx, request: detail, scene });
   }

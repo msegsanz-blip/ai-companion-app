@@ -156,7 +156,7 @@ const shot = async (p, name) => { if (SHOTS) await p.screenshot({ path: `${SHOTS
   const uA = await signup(ctxA, `f3a-${Date.now()}@test.local`);
   const lucy = (await sb("/__seed", { user: uA, portrait, name: "Lucía" })).character;
   for (let i = 0; i < 4; i++) await post(ctxA, "/api/chat/photo", { partnerId: lucy, timeZone: tz, request: "una foto", fromChat: false, idempotencyKey: crypto.randomUUID(), confirmCredits: false });
-  await sb(`/__time?user=${uA}&trial=1300`); // 0025: 8 min 20 s de prueba (contador visible)
+  await sb(`/__time?user=${uA}&trial=1650`); // 2 min 30 s de prueba: por debajo del 10 % (aviso visible)
   const pA = await ctxA.newPage();
   pA.on("pageerror", (e) => errs.push(e.message));
   await pA.goto(`${BASE}/chat?p=${lucy}`);
@@ -165,16 +165,16 @@ const shot = async (p, name) => { if (SHOTS) await p.screenshot({ path: `${SHOTS
   await boxA.fill("Mándame una nota de voz, porfa");
   await pA.click("[aria-label=Enviar]");
   await idle(pA);
-  const offer = await pA.getByTestId("voice-offer").isVisible().catch(() => false);
+  // Rediseño (0030): sin aviso de voz en el pie; la oferta va en el propio mensaje («Escuchar en voz»).
+  const offer = (await pA.getByTestId("listen-offer").count()) > 0 && (await pA.getByTestId("voice-offer").count()) === 0;
   // Tras enviar, el teclado sigue abierto (los accesos rápidos se ocultan): se cierra como haría el usuario.
   await pA.evaluate(() => document.activeElement?.blur());
   await pA.waitForTimeout(450);
   await pA.locator("[data-chips]").getByRole("button", { name: /Pedir foto/ }).click();
   await idle(pA);
   await pA.waitForTimeout(300);
-  // Sin fotos ni créditos: ventana común «Fotos» (no un aviso más en el pie); se cierra y quedan los avisos breves.
-  const featureShown = await pA.getByTestId("feature-sheet").isVisible().catch(() => false);
-  await pA.getByTestId("feature-sheet").getByRole("button", { name: "Cerrar" }).click().catch(() => {});
+  // Sin fotos ni créditos: tarjeta bloqueada en la conversación (ni ventana ni aviso más en el pie).
+  const featureShown = (await pA.getByTestId("locked-card").count()) > 0 && (await pA.getByRole("dialog").count()) === 0;
   await pA.waitForTimeout(250);
   for (const [w, h] of VIEWPORTS) {
     const tag = `${w}x${h}`;
@@ -188,9 +188,9 @@ const shot = async (p, name) => { if (SHOTS) await p.screenshot({ path: `${SHOTS
     if (!BEFORE) check(`${tag}: con oferta de voz, error y contador a la vez solo se ve UN aviso`, m.notices === 1, `${m.notices} avisos · mensajes ${m.ratio} %`);
   }
   if (!BEFORE) {
-    check("hay varios avisos pendientes (oferta de voz) y la foto sin saldo abrió «Fotos»", offer && featureShown, JSON.stringify({ offer, featureShown }));
+    check("la voz agotada se ofrece en el mensaje y la foto sin saldo es una tarjeta en el chat (sin ventanas)", offer && featureShown, JSON.stringify({ offer, featureShown }));
     await pA.setViewportSize({ width: 390, height: 844 });
-    // Prioridad: error > (pago) > oferta de voz > contador; al cerrar uno aparece el siguiente.
+    // Prioridad: error > (pago) > contador; al cerrar uno aparece el siguiente.
     await pA.getByRole("button", { name: "Grabar nota de voz" }).click();
     await pA.waitForSelector("[data-notice=error]", { timeout: 5000 });
     const order = [];
@@ -199,13 +199,14 @@ const shot = async (p, name) => { if (SHOTS) await p.screenshot({ path: `${SHOTS
       if (!(await top.count())) break;
       order.push(await top.getAttribute("data-notice"));
       const more = await top.innerText();
-      if (i === 0) check("el aviso visible indica que hay más avisos", /más/.test(more), more.slice(-40));
+      // El contador de prueba no se anuncia como «aviso más» (noticeQueue); sin la oferta de voz, solo quedan error + contador.
+      if (i === 0) check("el aviso visible no anuncia «más avisos» por el contador de prueba", !/aviso(s)? más/.test(more), more.slice(-40));
       const close = top.getByRole("button", { name: /Cerrar|Ahora no/ });
       if (!(await close.count())) break;
       await close.first().click();
       await pA.waitForTimeout(150);
     }
-    check("orden de prioridad: error → oferta de voz → contador de prueba", order.join(",") === "error,voice,trial", order.join(","));
+    check("orden de prioridad: error → contador de prueba (la voz ya no es un aviso)", order.join(",") === "error,trial", order.join(","));
   }
 
   if (!BEFORE) {

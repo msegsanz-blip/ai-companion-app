@@ -66,7 +66,9 @@ const check = (label, ok, detail = "") => { ok ? pass++ : fail++; console.log(`$
   await fetch(VEN + "/__reset");
   // Como en la base de datos real (0015): el vídeo se paga (5 créditos, confirmados); la prueba gratuita solo incluye fotos.
   await fetch(`${SB}/__credits?user=${voiceUser}&n=5`);
-  const video = await api.post("/api/chat/video", { data: { partnerId, request: "sonríe y saluda", fromChat: true, idempotencyKey: crypto.randomUUID(), confirmCredits: true } });
+  // Rediseño (0030): sin cuota, la petición deja una tarjeta bloqueada; el toque «Desbloquear · 5 créditos» la genera.
+  const card = (await (await api.post("/api/chat/video", { data: { partnerId, request: "sonríe y saluda", fromChat: true, idempotencyKey: crypto.randomUUID() } })).json()).messages?.find((m) => m.status === "locked");
+  const video = await api.post("/api/chat/video", { data: { partnerId, offerId: card?.offer?.id, expectedCredits: 5 } });
   const vdj = await video.json();
   const vmsg = vdj.messages?.find((m) => m.kind === "video");
   const vs = await ven("/__state");

@@ -166,6 +166,9 @@ const wallet = async (uid) => { const b = await sb(`/__billing?user=${uid}`); re
   check("Basic agotado: 402 con texto de plan (añadir hora o cambiar de plan)", r.status() === 402 && j.reason === "time_exhausted" && /tu plan este mes/.test(j.error), j.error);
 
   // Fotos: 30 al mes; con la cuota agotada y sin créditos, 402 sin llamadas de pago.
+  // Rediseño (0030): sin cuota, la petición deja una tarjeta bloqueada; el toque (offerId + precio) la desbloquea.
+  const lockedOf = (body) => body?.messages?.find((m) => m.status === "locked" && m.offer);
+  const unlockPhoto = (acc, offerId, expectedCredits = 1) => acc.api.post("/api/chat/photo", { data: { partnerId: acc.pid, offerId, expectedCredits } });
   const photo = (acc, key = uuid(), extra = {}) => acc.api.post("/api/chat/photo", { data: { partnerId: acc.pid, request: "una foto en la cocina", fromChat: false, idempotencyKey: key, ...extra } });
   await fetch(`${SB}/__time?user=${B.uid}&plan=0`);
   await fetch(`${SB}/__usage?user=${B.uid}&photo=29`);
@@ -175,15 +178,16 @@ const wallet = async (uid) => { const b = await sb(`/__billing?user=${uid}`); re
   const pk = uuid();
   r = await photo(B, pk);
   j = await r.json();
-  check("Basic: foto 31 sin créditos → 402, 0 llamadas de pago", r.status() === 402 && paid(await ven("/__state")) === 0, `${r.status()} ${j.reason}`);
-  await fetch(`${SB}/__credits?user=${B.uid}&n=1`);
-  r = await photo(B, pk);
+  const card31 = lockedOf(j);
+  check("Basic: foto 31 sin cuota → tarjeta bloqueada, 0 llamadas de pago y sin cargo", r.status() === 200 && j.locked === true && !!card31 && paid(await ven("/__state")) === 0 && (await wallet(B.uid)) === "0/0", `${r.status()} ${j.locked}`);
+  r = await unlockPhoto(B, card31?.offer?.id);
   j = await r.json();
-  check("Basic: con 1 crédito, primero pide confirmación (no cobra solo)", r.status() === 402 && j.code === "confirm_credits" && (await wallet(B.uid)) === "1/0", j.code);
-  r = await photo(B, pk, { confirmCredits: true, expectedCredits: 1 });
-  check("Basic: confirmada, se entrega y se cobra 1 crédito una sola vez", r.status() === 200 && (await wallet(B.uid)) === "0/0", `${r.status()} ${await wallet(B.uid)}`);
-  r = await photo(B, pk, { confirmCredits: true, expectedCredits: 1 });
-  check("Basic: reintento de la misma foto: no genera ni cobra otra vez", (r.status() === 200 || r.status() === 409) && (await wallet(B.uid)) === "0/0", `${r.status()}`);
+  check("Basic: desbloquear sin créditos → 402 con el precio (1 crédito); nada generado ni cobrado", r.status() === 402 && j.credits === 1 && paid(await ven("/__state")) === 0, `${r.status()} ${j.code}`);
+  await fetch(`${SB}/__credits?user=${B.uid}&n=1`);
+  r = await unlockPhoto(B, card31?.offer?.id);
+  check("Basic: con 1 crédito, el toque desbloquea en el mismo mensaje y cobra 1 crédito una sola vez", r.status() === 200 && (await r.json()).messages?.some((m) => m.id === card31?.id && m.status === "ready") && (await wallet(B.uid)) === "0/0", `${r.status()} ${await wallet(B.uid)}`);
+  r = await unlockPhoto(B, card31?.offer?.id);
+  check("Basic: repetir el desbloqueo: no genera ni cobra otra vez", (r.status() === 200 || r.status() === 409) && (await wallet(B.uid)) === "0/0", `${r.status()}`);
   ev = (await events(B.uid)).filter((e) => e.op === "photo");
   check("usage_events de fotos: plan, bloqueada (sin saldo/confirmar) y créditos con su coste; ninguna «started» colgada",
     ev.some((e) => e.outcome === "ok" && e.source === "plan" && e.cost > 0) && ev.some((e) => e.outcome === "ok" && e.source === "credits" && e.credits === 1 && e.cost > 0) && ev.some((e) => e.outcome === "blocked") && !ev.some((e) => e.outcome === "started"),
@@ -202,13 +206,13 @@ const wallet = async (uid) => { const b = await sb(`/__billing?user=${uid}`); re
   await fetch(`${VEN}/__reset`);
   r = await send(B, "Mándame otro audio");
   j = await r.json();
-  check("Basic: nota 11 sin créditos → respuesta escrita, 0 TTS, sin cargo", r.status() === 200 && !j.audio && (await ven("/__state")).speech.length === 0 && (await wallet(B.uid)) === "0/0", `${JSON.stringify(j.voice)}`);
+  check("Basic: nota 11 sin cuota → respuesta escrita con «Escuchar en voz», 0 TTS, sin cargo", r.status() === 200 && !j.audio && j.messages?.at(-1)?.offer?.kind === "audio" && (await ven("/__state")).speech.length === 0 && (await wallet(B.uid)) === "0/0", `${JSON.stringify(j.messages?.at(-1)?.offer)}`);
 
   // Vídeo: Basic 1 al mes; el 2.º sin créditos → 402 (5 créditos).
   await fetch(`${SB}/__usage?user=${B.uid}&video=1`);
   r = await B.api.post("/api/chat/video", { data: { partnerId: B.pid, request: "saludando", idempotencyKey: uuid() } });
   j = await r.json();
-  check("Basic: vídeo 2 del mes sin créditos → 402 con el precio (5 créditos), sin cola de vídeo", r.status() === 402 && j.credits === 5 && (await ven("/__state")).queue.length === 0, `${r.status()} ${j.credits} ${j.error}`);
+  check("Basic: vídeo 2 del mes sin cuota → tarjeta bloqueada, sin cola de vídeo ni cargo", r.status() === 200 && lockedOf(j)?.offer?.kind === "video_5s" && (await ven("/__state")).queue.length === 0 && (await wallet(B.uid)) === "0/0", `${r.status()} ${j.error ?? ""}`);
 
   // Renovación mensual: contadores a cero, las horas compradas se conservan.
   await time(B.uid, "&plan=72000&extra=3600");
@@ -262,17 +266,18 @@ const wallet = async (uid) => { const b = await sb(`/__billing?user=${uid}`); re
   await fetch(`${SB}/__usage?user=${K.uid}&photo=60`);
   await fetch(`${SB}/__credits?user=${K.uid}&n=3`);
   await fetch(`${VEN}/__reset`);
-  const ck = uuid();
-  const twinC = await Promise.all([photo(K, ck, { confirmCredits: true, expectedCredits: 1 }), photo(K, ck, { confirmCredits: true, expectedCredits: 1 })]);
+  const cardK = lockedOf(await (await photo(K)).json());
+  const twinC = await Promise.all([unlockPhoto(K, cardK?.offer?.id), unlockPhoto(K, cardK?.offer?.id)]);
   check("fotos con créditos simultáneas (misma clave): 1 crédito cobrado (3 → 2), nada retenido, 1 generación",
     twinC.every((x) => x.status() < 500) && (await wallet(K.uid)) === "2/0" && (await ven("/__state")).edits.length + (await ven("/__state")).generates.length === 1,
     `${twinC.map((x) => x.status())} ${await wallet(K.uid)}`);
   // Fallo de generación con créditos: ni cuota ni créditos.
   await fetch(`${VEN}/__reset`);
-  r = await photo(K, uuid(), { request: "una foto [[provider_reject]]", confirmCredits: true, expectedCredits: 1 });
+  const rejK = lockedOf(await (await photo(K, uuid(), { request: "una foto [[provider_reject]]" })).json());
+  r = await unlockPhoto(K, rejK?.offer?.id);
   evK = (await events(K.uid)).filter((e) => e.op === "photo");
   check("foto con créditos que Venice rechaza: saldo intacto (2/0), cuota igual (60) y registro «failed», no «ok»",
-    r.status() >= 400 && (await wallet(K.uid)) === "2/0" && (await sb(`/__billing?user=${K.uid}`)).used.photo === 60 && evK.filter((e) => e.outcome === "ok").length === 2 && !evK.some((e) => e.outcome === "started"),
+    r.status() >= 400 && (await wallet(K.uid)) === "2/0" && (await sb(`/__billing?user=${K.uid}`)).used.photo === 60 && evK.filter((e) => e.outcome === "ok").length === 2 && evK.some((e) => e.outcome === "failed") && !evK.some((e) => e.outcome === "started"),
     `${r.status()} ${await wallet(K.uid)} ${JSON.stringify(evK.map((e) => [e.outcome, e.source]))}`);
   // Compra de hora desde dos dispositivos a la vez con claves distintas: dos compras legítimas, sin saldo negativo.
   await fetch(`${SB}/__credits?user=${K.uid}&n=1`); // 3 créditos: alcanza para 1 hora, no para 2
@@ -375,8 +380,8 @@ const wallet = async (uid) => { const b = await sb(`/__billing?user=${uid}`); re
   await page.goto(`${BASE}/planes`);
   await page.waitForSelector("[data-testid=usage-panel]");
   const panel = await page.locator("[data-testid=usage-panel]").innerText();
-  check("/planes: panel con horas, imágenes, notas, vídeos, créditos y renovación", /Conversación/.test(panel) && /Imágenes/.test(panel) && /Notas de voz/.test(panel) && /Vídeos/.test(panel) && /12 créditos|Créditos/.test(panel) && /Se renueva|renueva/i.test(panel), panel.replace(/\n/g, " | ").slice(0, 300));
-  check("/planes: aviso antes de agotar (horas e imágenes) y notas agotadas con salida", (await page.locator("[data-testid=usage-warning]").count()) > 0, panel.replace(/\n/g, " | ").slice(0, 300));
+  check("/planes: panel con horas, imágenes, notas, vídeos, créditos y renovación", /Conversación/.test(panel) && /Fotos/.test(panel) && /Notas de voz/.test(panel) && /Vídeos/.test(panel) && /Se renueva|renueva/i.test(panel), panel.replace(/\n/g, " | ").slice(0, 300));
+  check("/planes: disponibles con su total (notas agotadas: «0 disponibles»), saldo «12 créditos» y la regla de uso", /0 disponibles[\s\S]*de 10 incluidas este mes/.test(panel) && /12 créditos/.test(await page.getByTestId("my-credits").innerText()) && (await page.getByTestId("usage-rule").count()) === 1, panel.replace(/\n/g, " | ").slice(0, 300));
   check("/planes: tres planes (prueba, Basic, Premium)", (await page.locator("article[data-testid=plan-trial]").count()) === 1 && (await page.locator("article[data-testid=plan-basic]").count()) === 1 && (await page.locator("article[data-testid=plan-premium]").count()) === 1);
   const planesText = await page.locator("body").innerText();
   check("/planes: sin «audio largo», «mensajes de prueba» ni «uso razonable»", !/larga|mensajes de prueba|uso razonable/i.test(planesText), (planesText.match(/larga|mensajes de prueba|uso razonable/i) ?? [""])[0]);
@@ -384,13 +389,13 @@ const wallet = async (uid) => { const b = await sb(`/__billing?user=${uid}`); re
   await shot(page, "f2-planes-basic-consumo");
   await ctx.close();
 
-  // Chat: contador con poco tiempo y panel de agotado con «Añadir 1 hora»
-  await time(A.uid, "&trial=1500&extra=0");
+  // Chat: aviso con poco tiempo (≈10 %) y tarjeta de agotado con «Añadir 1 hora»
+  await time(A.uid, "&trial=1650&extra=0");
   ({ ctx, page } = await ui(A));
   await page.goto(`${BASE}/chat?p=${A.pid}`);
   await page.waitForSelector("[data-testid=time-counter]", { timeout: 15000 }).catch(() => null);
   const counter = await page.locator("[data-testid=time-counter]").innerText().catch(() => "");
-  check("chat: contador visible con poco tiempo («Te quedan 5 min…»)", /Te quedan 5 min de tu prueba gratuita/.test(counter), counter);
+  check("chat: aviso visible con poco tiempo («Te queda poco tiempo de tu prueba gratuita»)", /Te queda poco tiempo de tu prueba gratuita/.test(counter), counter);
   await shot(page, "f2-chat-poco-tiempo");
   await time(A.uid, "&trial=1800&extra=0");
   await page.locator("textarea").fill("¿Sigues ahí?");
@@ -401,15 +406,11 @@ const wallet = async (uid) => { const b = await sb(`/__billing?user=${uid}`); re
   check("chat: sin desbordamiento en móvil", await noOverflow(page));
   await shot(page, "f2-chat-tiempo-agotado");
   const balBefore = await wallet(A.uid);
+  // Rediseño: el toque en «Añadir 1 hora · 2 créditos» es la confirmación (precio a la vista); sin segundo diálogo.
   await page.locator("[data-testid=buy-hour]").click();
-  const dialog = page.locator("[role=dialog]");
-  await dialog.waitFor({ timeout: 5000 }).catch(() => null);
-  const dText = await dialog.innerText().catch(() => "");
-  check("comprar hora: diálogo de confirmación con el precio y el saldo (no cobra al pulsar)", /2 créditos/.test(dText) && (await wallet(A.uid)) === balBefore, dText.replace(/\n/g, " | ").slice(0, 200));
-  await shot(page, "f2-chat-confirmar-hora");
-  await dialog.locator("button", { hasText: /Usar|Añadir|Confirmar/ }).first().click();
   await page.waitForSelector("[data-testid=time-ended]", { state: "detached", timeout: 10000 }).catch(() => null);
-  check("tras confirmar: 2 créditos menos y el chat vuelve a estar disponible", (await wallet(A.uid)) !== balBefore && (await page.locator("[data-testid=time-ended]").count()) === 0, `${balBefore} → ${await wallet(A.uid)}`);
+  const [b0, b1] = [Number(balBefore.split("/")[0]), Number((await wallet(A.uid)).split("/")[0])];
+  check("comprar hora: un toque, sin diálogo; 2 créditos menos y el chat vuelve a estar disponible", (await page.locator("[role=dialog]").count()) === 0 && b0 - b1 === 2 && (await page.locator("[data-testid=time-ended]").count()) === 0, `${balBefore} → ${await wallet(A.uid)}`);
   await ctx.close();
 
   // Latidos reales del navegador: visible + actividad → latidos; en segundo plano → ninguno.

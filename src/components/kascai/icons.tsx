@@ -1,6 +1,6 @@
 import type { Feature } from "@/lib/kascai/content";
 
-type IconName = Feature["icon"] | "check" | "minus" | "play" | "plus" | "back" | "send" | "image" | "close" | "info" | "pause" | "stop" | "alert" | "user" | "logout" | "chevron-down";
+type IconName = Feature["icon"] | "check" | "minus" | "play" | "plus" | "back" | "send" | "image" | "close" | "info" | "pause" | "stop" | "alert" | "user" | "logout" | "chevron-down" | "lock";
 
 const paths: Record<IconName, string> = {
   memory: "M12 3a6 6 0 0 0-6 6c0 2.2 1.2 3.6 2.2 4.6.6.6.8 1.3.8 2.1V17h6v-1.3c0-.8.2-1.5.8-2.1 1-1 2.2-2.4 2.2-4.6a6 6 0 0 0-6-6Zm-3 17h6m-5 0a2 2 0 0 0 4 0",
@@ -10,6 +10,7 @@ const paths: Record<IconName, string> = {
   heart: "M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10Z",
   shield: "M12 3 5 6v5c0 4.5 3 8.3 7 10 4-1.7 7-5.5 7-10V6l-7-3Zm-3 9 2 2 4-4",
   check: "m5 12.5 4.5 4.5L19 7.5",
+  lock: "M7 11V8a5 5 0 0 1 10 0v3M6 11h12a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1Zm6 4v2",
   minus: "M6 12h12",
   play: "M8 5.5v13l11-6.5-11-6.5Z",
   plus: "M12 5v14M5 12h14",

@@ -18,7 +18,11 @@ export type Character = {
 export type MessageRole = "user" | "assistant";
 /** "audio": nota de voz del usuario (mediaUrl = grabación, content = transcripción). */
 export type MessageKind = "text" | "image" | "video" | "audio";
-export type MessageStatus = "ready" | "pending" | "failed";
+/** «locked»: tarjeta de foto o vídeo pendiente de desbloquear (0030); no tiene contenido generado. */
+export type MessageStatus = "ready" | "pending" | "failed" | "locked";
+/** Contenido ofrecido en una tarjeta (0030): foto, vídeo de 5 s o la nota de voz de un mensaje ya escrito. */
+export type OfferKind = "photo" | "video_5s" | "audio";
+export type ContentOffer = { id: string; kind: OfferKind; status: "open" | "processing" | "delivered" };
 
 export type ChatMessage = {
   id: string;
@@ -51,6 +55,8 @@ export type ChatMessage = {
    * vocabulario cerrado (`reason`, p. ej. `content_blocked+unspecified_policy`), para diagnosticarlo sin los registros en directo.
    */
   notice?: { stage: MediaStage; ref: string; layer?: SafetySystem; code?: string; reason?: string };
+  /** Tarjeta pendiente asociada (0030): se desbloquea con una pulsación; el servidor decide plan o créditos. */
+  offer?: ContentOffer;
   createdAt: string;
 };
 

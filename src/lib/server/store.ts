@@ -2,7 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getSupabaseServerClient, isSupabaseConfigured } from "@/lib/supabase/server";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
-import type { Character, ChatMessage, CompanionState } from "@/lib/types";
+import type { Character, ChatMessage, CompanionState, ContentOffer, OfferKind } from "@/lib/types";
 import { recordProvenance } from "@/lib/server/provenance";
 
 /**
@@ -117,11 +117,35 @@ const toMessage = (r: MessageRow): ChatMessage => ({
 
 /** Marca qué mensajes tienen contenido bloqueado (lectura con la sesión del usuario: RLS). */
 async function withLockState(session: Session, messages: ChatMessage[]): Promise<ChatMessage[]> {
+  return withOffers(session, await withLegacyLocks(session, messages));
+}
+
+/** Fotos de prueba difuminadas anteriores a 0030 (media_items.locked): siguen desbloqueándose con billing_unlock. */
+async function withLegacyLocks(session: Session, messages: ChatMessage[]): Promise<ChatMessage[]> {
   const ids = messages.map((m) => m.mediaItemId).filter((id): id is string => Boolean(id));
   if (!ids.length) return messages;
   const { data } = await session.supabase.from("media_items").select("id, locked").in("id", ids);
   const locked = new Map((data ?? []).map((r: { id: string; locked: boolean }) => [r.id, r.locked]));
   return messages.map((m) => (m.mediaItemId ? { ...m, locked: locked.get(m.mediaItemId) ?? true } : m));
+}
+
+/**
+ * Tarjetas pendientes (0030) de los mensajes de la pareja: se leen con la sesión del usuario (RLS: solo las suyas). Una
+ * tarjeta entregada no se adjunta (el mensaje ya muestra el contenido real).
+ */
+async function withOffers(session: Session, messages: ChatMessage[]): Promise<ChatMessage[]> {
+  const ids = messages.filter((m) => m.role === "assistant" && (m.status === "locked" || m.kind === "text")).map((m) => m.id);
+  if (!ids.length) return messages;
+  const offers = new Map<string, ContentOffer>();
+  for (let i = 0; i < ids.length; i += 200) {
+    const { data, error } = await session.supabase.from("content_offers").select("id, message_id, kind, status").in("message_id", ids.slice(i, i + 200)).neq("status", "delivered");
+    if (error) return messages; // sin la tabla (base de datos anterior a 0030) no hay tarjetas que mostrar
+    for (const r of (data ?? []) as { id: string; message_id: string; kind: OfferKind; status: ContentOffer["status"] }[]) {
+      offers.set(r.message_id, { id: r.id, kind: r.kind, status: r.status });
+    }
+  }
+  if (!offers.size) return messages;
+  return messages.map((m) => (offers.has(m.id) ? { ...m, offer: offers.get(m.id) } : m));
 }
 
 const MESSAGE_COLUMNS = "id, role, kind, content, media_path, status, job, scene, notice, media_item_id, created_at";
@@ -601,7 +625,7 @@ export async function insertMessages(
 export async function updateVideoMessage(
   session: Session,
   messageId: string,
-  patch: { status: "ready" | "failed"; mediaPath?: string; content?: string },
+  patch: { status: "ready" | "failed" | "locked"; mediaPath?: string; content?: string },
 ): Promise<ChatMessage | null> {
   // El mensaje debe ser visible para el usuario (RLS) antes de modificarlo con la clave de servicio.
   const { data: own } = await session.supabase.from("messages").select("id").eq("id", messageId).maybeSingle();
@@ -613,6 +637,28 @@ export async function updateVideoMessage(
     .eq("status", "pending")
     .select(MESSAGE_COLUMNS);
   if (error) fail("actualizar vídeo", error);
+  const row = (data as MessageRow[] | null)?.[0];
+  return row ? toMessage(row) : null;
+}
+
+/**
+ * Sustituye una tarjeta bloqueada (0030) por su contenido, EN EL MISMO MENSAJE: foto lista o vídeo en cola. Solo pasa
+ * de «locked» una vez; si otra petición ya lo hizo, devuelve null.
+ */
+export async function fulfillLockedMessage(
+  session: Session,
+  messageId: string,
+  patch: { status: "ready" | "pending"; mediaPath?: string; content: string; scene?: string; job?: unknown },
+): Promise<ChatMessage | null> {
+  const { data: own } = await session.supabase.from("messages").select("id").eq("id", messageId).maybeSingle();
+  if (!own) throw new StoreError("No autorizado.", 403);
+  const { data, error } = await session.db
+    .from("messages")
+    .update({ status: patch.status, media_path: patch.mediaPath ?? null, content: patch.content, scene: patch.scene ?? null, job: patch.job ?? null })
+    .eq("id", messageId)
+    .eq("status", "locked")
+    .select(MESSAGE_COLUMNS);
+  if (error) fail("actualizar tarjeta", error);
   const row = (data as MessageRow[] | null)?.[0];
   return row ? toMessage(row) : null;
 }

@@ -25,7 +25,7 @@ import { logVoice, SPOKEN_REPLY_MAX_TOKENS, SPOKEN_REPLY_RULE, synthesizeReply, 
 import { cleanTranscript, deniesVoiceNotes, isVoiceRejection, removeVoiceDenial, toSpokenText, voiceFailureNotice, voiceSafeReply } from "@/lib/voice/text";
 import { wantsSpokenReply } from "@/lib/voice/intent";
 import { DuplicateMessageError, insertMessages, listMessageAudio, messageAudioPath, replayMessage, saveMediaForCharacter, uploadMedia, type Session } from "@/lib/server/store";
-import { captureDelivered, release, reserveVoice, type VoiceReservation } from "@/lib/server/billing";
+import { captureDelivered, offerCreate, release, reserveVoiceExplicit, type VoiceReservation } from "@/lib/server/billing";
 import { aiAbort, aiBegin, aiEnd, chatTick, chatTimeStatus, sourceOf, timeExhaustedResponse, usageBegin, usageFinish, usageLimitResponse } from "@/lib/server/quotas";
 import { asrCost, sumCosts, tokensCost, ttsCost } from "@/lib/server/costs";
 import { audioDurationSeconds } from "@/lib/voice/duration";
@@ -61,6 +61,8 @@ export async function POST(request: Request) {
   let voiceHold: { session: Session; id: string } | null = null;
   let voiceUsage: { session: Session; key: string; source: string | null; credits: number } | null = null;
   let voiceNotice: VoiceNotice | null = null;
+  // Respuesta escrita en lugar de la nota de voz pedida (sin cuota): se le añade «Escuchar en voz» (0030).
+  let voiceOfferFor: string | null = null;
   // El turno no termina en una respuesta entregada (no se entiende, se bloquea, falla…): no consume tiempo.
   const notDelivered = async (outcome: "failed" | "blocked") => {
     const t = turn;
@@ -209,10 +211,21 @@ export async function POST(request: Request) {
     // petición no genera ni guarda una segunda respuesta. Devuelve su recuento y su reserva, espera (con tope) a que la
     // otra guarde la suya y la devuelve como un reintento; si no llega a tiempo, error controlado 409 (nunca 500).
     const concurrentDuplicate = async () => {
-      await notDelivered("failed");
+      // La dueña del turno NO lo cierra todavía: si lo marcara como fallido antes de que la otra petición (la que sí
+      // guardó la respuesta) lo cierre como entregado, esa respuesta no contaría tiempo. Primero espera a la otra:
+      // si entregó, el turno lo cierra ella (una sola vez); si no llega a tiempo, se cierra como no entregado.
+      const t = turn;
+      turn = null;
       if (voiceHold) await release(voiceHold.session, voiceHold.id).catch(() => {});
       voiceHold = null;
       const replay = ctx.session && ctx.conversation ? await awaitConcurrent(ctx.session, ctx.conversation.id, userMsg.id, startedAt + CONCURRENT_WAIT_MS) : null;
+      if (t?.owner && replay) {
+        await aiEnd(t.session);
+        if (asrKey) await usageFinish(t.session, asrKey, { outcome: "failed" });
+      } else {
+        turn = t;
+        await notDelivered("failed");
+      }
       console.info(JSON.stringify({ event: "chat", ref, outcome: "duplicate_concurrent", replayed: !!replay }));
       if (replay && ctx.session) return await replayResponse(ctx.session, ctx.character.id, replay);
       return NextResponse.json({ error: "Este mensaje ya se está enviando. Espera un momento y vuelve a abrir la conversación.", code: "in_progress", ref }, { status: 409 });
@@ -361,7 +374,7 @@ export async function POST(request: Request) {
       const r: VoiceReservation =
         begun === "rate_limited" || begun === "cost_blocked"
           ? { outcome: "unavailable", hold_id: null, source: null, credits: 0, kind: "audio", auto_enabled: false }
-          : await reserveVoice(ctx.session, spokenText.length, usageKey, reply.id);
+          : await reserveVoiceExplicit(ctx.session, spokenText.length, usageKey, reply.id);
       if (begun === "rate_limited" || begun === "cost_blocked") logVoice({ ref, op: "billing", outcome: begun });
       if (r.outcome === "reserved") {
         voiceHold = { session: ctx.session, id: r.hold_id! };
@@ -374,7 +387,10 @@ export async function POST(request: Request) {
         return await concurrentDuplicate();
       } else {
         speak = false;
-        voiceNotice = voiceUnavailable(r);
+        // Sin notas incluidas (rediseño 0030): nunca se cobra una nota de voz sin pedirla. La pareja responde por
+        // escrito y el mensaje lleva «Escuchar en voz»; el audio solo se genera si el usuario lo pulsa.
+        if (r.outcome === "confirmation_required" || r.outcome === "insufficient_credits") voiceOfferFor = reply.id;
+        else voiceNotice = voiceUnavailable(r);
         if (begun === "ok") await usageFinish(ctx.session, usageKey, { outcome: "blocked", source: "none" });
         logVoice({ ref, op: "billing", outcome: r.outcome, kind: r.kind, credits: r.credits, auto: r.auto_enabled });
       }
@@ -465,6 +481,10 @@ export async function POST(request: Request) {
         { deadline: startedAt + maxDuration * 1000, timeZone: ctx.timeZone, via: "chat" },
       );
       if (audioUrl) messages = messages.map((m) => (m.id === reply.id ? { ...m, audioUrl } : m));
+      if (voiceOfferFor) {
+        const offerId = await offerCreate(ctx.session, ctx.character.id, voiceOfferFor, "audio", "").catch(() => null);
+        if (offerId) messages = messages.map((m) => (m.id === voiceOfferFor ? { ...m, offer: { id: offerId, kind: "audio" as const, status: "open" as const } } : m));
+      }
     }
     if (photo && ctx.mode === "local") messages = [{ ...userMsg, mediaUrl: photo.dataUrl }, ...answers];
 

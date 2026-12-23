@@ -6,7 +6,7 @@ const mail = `[${COMPANY.email}](mailto:${COMPANY.email})`;
 
 const PRICE_NAMES: Record<string, string> = {
   chat_hour: "1 hora más de conversación",
-  photo: "Una foto (o desbloquear una foto difuminada)",
+  photo: "Una foto",
   audio: "Una nota de voz de tu pareja (hasta 20 s)",
   video_5s: "Un vídeo de 5 s",
 };
@@ -120,7 +120,7 @@ export function contratacion(offer: Offer | null): LegalDoc {
         title: "8. Kascai Credits",
         blocks: [
           ...c.packs,
-          "Primero se usa lo incluido en tu plan y, después, los créditos. **Siempre te pedimos confirmación antes de gastar créditos**, salvo en fotos, vídeos y notas de voz si activas expresamente «Usar mis créditos automáticamente» en «Planes y créditos» (puedes desactivarlo cuando quieras). Esta opción no se aplica a las horas de conversación adicionales ni a otros consumos.",
+          "Primero se usa lo incluido en tu plan y, después, los créditos. **Nunca se gastan créditos sin que lo pidas:** cuando se acaba lo incluido, el chat te muestra el contenido bloqueado con su coste exacto y solo se cobra si pulsas para desbloquearlo (o para añadir tiempo de conversación).",
           "Los créditos se reservan al pedir una foto, una nota de voz o un vídeo, y solo se cobran si se entregan: si la generación falla, se devuelven.",
           "Los créditos **no caducan** mientras tu cuenta exista y se conservan si cancelas tu suscripción. Son personales, no se pueden transferir ni canjear por dinero y **se pierden si eliminas tu cuenta**.",
         ],

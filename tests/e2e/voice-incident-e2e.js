@@ -186,7 +186,7 @@ async function account(label) {
   await fetch(`${SB}/__plan?user=${B.uid}&id=none`);
   // 0025: sin suscripción (antes Premium) = credits_only, sin tiempo incluido; tiene 1 hora comprada para conversar.
   await fetch(`${SB}/__time?user=${B.uid}&extra=3600`);
-  await fetch(`${SB}/__voice?user=${B.uid}&plan=0&auto=1`);
+  await fetch(`${SB}/__voice?user=${B.uid}&plan=0`);
   await fetch(`${SB}/__credits?user=${B.uid}&n=3`);
   const billB = () => sb(`/__billing?user=${B.uid}`);
   const sendB = (content, id = crypto.randomUUID()) => B.api.post("/api/chat", { data: { partnerId: B.pid, message: { id, content } } });
@@ -196,24 +196,34 @@ async function account(label) {
   r = await sendB("Quiero oír tu voz [[tts_prohibited]]", idB);
   j = await r.json();
   let aB = await billB();
-  const hB = aB.holds.find((x) => x.key === `voice-${idB}`);
-  check("9b. créditos + rechazo de contenido: respuesta escrita + aviso de rechazo, reserva de créditos liberada, saldo intacto y el turno escrito entregado cuenta una vez",
-    r.status() === 200 && !j.audio && j.messages.length === 3 && j.messages[2].notice?.code === "content_policy" && hB?.source === "credits" && hB?.status === "released"
-      && aB.balance === bB.balance && aB.reserved === 0 && aB.turnsOk === bB.turnsOk + 1 && aB.turnsNotOk === bB.turnsNotOk,
-    `${hB?.source}/${hB?.status} saldo ${bB.balance}/${bB.reserved}→${aB.balance}/${aB.reserved} turnos ${bB.turnsOk}-${bB.turnsNotOk}→${aB.turnsOk}-${aB.turnsNotOk}`);
+  // Rediseño (0030): sin notas incluidas no se reserva nada al responder; la nota solo se genera si se pulsa
+  // «Escuchar en voz» (/api/chat/voice/listen) y, si el TTS la rechaza, se libera la reserva y no se cobra.
+  const offerB = j.messages?.at(-1)?.offer;
+  check("9b. créditos sin notas incluidas: respuesta escrita con «Escuchar en voz», sin reservar ni cobrar nada",
+    r.status() === 200 && !j.audio && offerB?.kind === "audio" && !aB.holds.some((x) => x.key === `voice-${idB}`) && aB.balance === bB.balance && aB.reserved === 0 && aB.turnsOk === bB.turnsOk + 1,
+    `${JSON.stringify(offerB)} saldo ${bB.balance}/${bB.reserved}→${aB.balance}/${aB.reserved}`);
+  const listenB = (offerId) => B.api.post("/api/chat/voice/listen", { data: { partnerId: B.pid, offerId, expectedCredits: 1 } });
+  let lr = await listenB(offerB?.id);
+  let a1B = await billB();
+  const hB = a1B.holds.filter((x) => x.kind?.startsWith("audio")).at(-1);
+  check("   «Escuchar en voz» con el TTS rechazando el contenido: error sin cobro, reserva liberada y la oferta se puede reintentar",
+    lr.status() >= 400 && lr.status() !== 402 && hB?.status === "released" && a1B.balance === bB.balance && a1B.reserved === 0,
+    `${lr.status()} ${hB?.status} ${a1B.balance}/${a1B.reserved}`);
   await fetch(`${VEN}/__reset`);
   const r2B = await sendB("Quiero oír tu voz [[tts_prohibited]]", idB);
   const a2B = await billB();
   check("   reintento del mismo mensaje: replay, 0 llamadas de pago, saldo y reservas iguales",
-    (await r2B.json()).replay === true && paid(await ven("/__state")) === 0 && a2B.balance === aB.balance && JSON.stringify(a2B.holds) === JSON.stringify(aB.holds));
+    (await r2B.json()).replay === true && paid(await ven("/__state")) === 0 && a2B.balance === a1B.balance && JSON.stringify(a2B.holds) === JSON.stringify(a1B.holds));
   await fetch(`${VEN}/__reset`);
   bB = await billB();
   r = await sendB("Quiero oír tu voz");
   j = await r.json();
+  lr = await listenB(j.messages?.at(-1)?.offer?.id);
+  const lj = await lr.json().catch(() => ({}));
   aB = await billB();
-  check("   después, «Quiero oír tu voz» sí genera la nota y cobra 1 crédito (3 → 2)",
-    r.status() === 200 && j.audio?.status === "ok" && (await ven("/__state")).speech.length === 1 && aB.balance === bB.balance - 1 && aB.reserved === 0,
-    `${bB.balance}→${aB.balance}/${aB.reserved}`);
+  check("   después, «Escuchar en voz» sí genera la nota en el mismo mensaje y cobra 1 crédito (3 → 2)",
+    r.status() === 200 && lr.status() === 200 && lj.audio?.status === "ok" && lj.audio?.messageId === j.messages.at(-1).id && (await ven("/__state")).speech.length === 1 && aB.balance === bB.balance - 1 && aB.reserved === 0,
+    `${lr.status()} ${bB.balance}→${aB.balance}/${aB.reserved}`);
 
   // 10. Móvil (iPhone 390 px y 320 px): «Quiero oír tu voz» → reproductor; fallo del TTS → texto + aviso breve, sin desbordes.
   const browser = await chromium.launch();

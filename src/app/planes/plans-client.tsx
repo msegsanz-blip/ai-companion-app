@@ -12,9 +12,8 @@ import { SupportCode } from "@/components/kascai/error-screen";
 import { messageFor, statusMessage, supportCodeFrom } from "@/lib/kascai/errors";
 import { PAYMENT_RETURN_TEXT, type PaymentReturnState } from "@/lib/payments/return-state";
 import { COMMON_FEATURES, POPULAR_PLAN_ID, creditPricesLine, euros, planFeatures, trialFeatures, type Offer, type OfferPack, type OfferPlan, type TrialRules } from "@/lib/kascai/offer";
-import { partnersLine, timeStatusFromJson, usageRows, type AccountState } from "@/lib/kascai/quotas";
+import { benefitRows, partnersLine, timeStatusFromJson, type AccountState } from "@/lib/kascai/quotas";
 import { useConfirmSheet } from "@/components/kascai/sheet";
-import { AutoCreditsToggle } from "@/components/kascai/auto-credits-toggle";
 import { DowngradeSheet } from "@/components/kascai/downgrade-sheet";
 import type { PartnersResponse } from "@/lib/client/api";
 import { PURCHASE_CONSENT } from "@/lib/legal/consent";
@@ -37,9 +36,6 @@ type Summary = {
   time?: unknown;
   trialPhotos?: { used: number; total: number } | null;
   partners?: { state: AccountState; held: number; allowance: number; active: number; selectionRequired: boolean } | null;
-  /** Permiso anterior solo para notas de voz (0022); se conserva hasta que se autorice el uso general. */
-  voiceAutoCredits?: boolean;
-  autoCredits?: boolean;
 };
 
 const date = (iso: string) => new Date(iso).toLocaleDateString("es-ES", { day: "numeric", month: "long", year: "numeric" });
@@ -76,7 +72,7 @@ export default function PlansPage({ offer }: { offer: Offer | null }) {
   /** Estado del pago al volver de Stripe (UX-022): lo decide el servidor, nunca los parámetros de la URL. */
   const [payment, setPayment] = useState<{ state: PaymentReturnState | "checking"; sessionId: string } | null>(null);
   const [loading, setLoading] = useState(false);
-  const { askCredits, confirm, dialog } = useConfirmSheet();
+  const { confirm, dialog } = useConfirmSheet();
   /** Bajada programada al final del periodo pagado (F4): la informa el servidor tras consultar Stripe. */
   const [scheduled, setScheduled] = useState<{ plan: string; at: string } | null>(null);
   const [downgrade, setDowngrade] = useState<{ target: Plan; partners: PartnersResponse["partners"] } | null>(null);
@@ -221,38 +217,13 @@ export default function PlansPage({ offer }: { offer: Offer | null }) {
     await load();
   }
 
-  /** Añadir 1 hora de conversación con créditos (confirmación propia con coste y saldo; nunca automática). */
-  async function buyHour() {
-    const price = data?.contentPrices.find((p) => p.kind === "chat_hour")?.credits;
-    if (typeof price !== "number" || !data) return;
-    const key = crypto.randomUUID();
-    const ok = await askCredits({
-      title: "Añadir 1 hora de conversación",
-      body: "Se suma a tu tiempo de conversación y no caduca. Se usa cuando se acaba lo incluido en tu plan o en tu prueba.",
-      price,
-      balance: data.wallet.available,
-      confirmLabel: `Añadir 1 hora · ${price} créditos`,
-      run: async () => {
-        const r = await fetch("/api/chat/hour", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ idempotencyKey: key, confirmCredits: true, expectedCredits: price }) }).catch(() => null);
-        const body = ((await r?.json().catch(() => null)) ?? {}) as { error?: unknown };
-        if (!r?.ok) throw new Error(r?.status === 402 && typeof body.error === "string" ? body.error : "No se ha podido añadir el tiempo. No se ha cobrado nada; inténtalo de nuevo.");
-      },
-    });
-    if (ok) {
-      await load();
-      setNotice("Has añadido 1 hora de conversación. No caduca.");
-    }
-  }
-
   const sub = data?.subscription;
   const subActive = !!sub && ["active", "past_due"].includes(sub.status) && new Date(sub.current_period_end) > new Date();
   const currentPlan = data?.plans.find((p) => p.id === sub?.plan_id);
   const time = timeStatusFromJson(data?.time);
   const state: AccountState = time?.state ?? (subActive ? "plan" : "trial");
-  const rows = data ? usageRows(time, data.activePlan, data.trialPhotos) : [];
-  const hourPrice = data?.contentPrices.find((p) => p.kind === "chat_hour")?.credits;
+  const benefits = data ? benefitRows(time, data.activePlan, data.trialPhotos) : [];
   const partnersText = data?.partners ? partnersLine(data.partners) : null;
-  const lowOrOut = rows.filter((r) => r.low || r.exhausted);
 
   if (visitor) return <VisitorPlans offer={offer} />;
 
@@ -304,19 +275,10 @@ export default function PlansPage({ offer }: { offer: Offer | null }) {
 
         {data && (
           <>
-            {/* Saldo y plan actual */}
-            <section className="mt-6 grid gap-4 md:grid-cols-2">
-              <div className="rounded-[1.75rem] border border-line bg-paper p-6 shadow-soft">
-                <p className="text-sm text-ink-soft">Tu saldo</p>
-                <p className="mt-1 font-display text-4xl font-bold" data-testid="balance">{credits(data.wallet.available)}</p>
-                {data.wallet.reserved > 0 && <p className="mt-1 text-xs text-ink-soft">{credits(data.wallet.reserved)} reservados para contenido en preparación.</p>}
-                <p className="mt-3 text-sm text-ink-soft">
-                  Los créditos no caducan y se usan cuando se acaba lo incluido en tu plan. Siempre te pedimos confirmación antes, salvo en fotos,
-                  vídeos y notas de voz si has activado «Usar mis créditos automáticamente».
-                </p>
-              </div>
-              <div className="rounded-[1.75rem] border border-line bg-paper p-6 shadow-soft">
-                <p className="text-sm text-ink-soft">Tu plan</p>
+            {/* Mi plan · Mis prestaciones · Mis créditos (rediseño): solo lo necesario, sin textos técnicos. */}
+            <section className="mt-6">
+              <div className="rounded-[1.75rem] border border-line bg-paper p-6 shadow-soft" data-testid="my-plan">
+                <h2 className="text-sm font-semibold text-ink-soft">Mi plan</h2>
                 {subActive && currentPlan ? (
                   <>
                     <p className="mt-1 font-display text-4xl font-bold" data-testid="current-plan">{currentPlan.name}</p>
@@ -345,6 +307,9 @@ export default function PlansPage({ offer }: { offer: Offer | null }) {
                       </div>
                     )}
                     <div className="mt-4 flex flex-wrap gap-2">
+                      <a href="#cambiar-plan" data-testid="change-plan" className={`${btn.base} ${btn.brand} ${btn.size.md}`}>
+                        Cambiar de plan
+                      </a>
                       {/* Impago (UX-023): el portal se abre directamente en «Actualizar método de pago». */}
                       {sub!.status === "past_due" && (
                         <button
@@ -358,7 +323,7 @@ export default function PlansPage({ offer }: { offer: Offer | null }) {
                         </button>
                       )}
                       <button type="button" disabled={!!busy || !data.paymentsEnabled} onClick={() => void go("/api/billing/portal", null, "portal")} className={`${btn.base} ${btn.ghost} ${btn.size.md}`}>
-                        {busy === "portal" ? "Abriendo…" : "Cambiar de plan o cancelar"}
+                        {busy === "portal" ? "Abriendo…" : "Gestionar suscripción"}
                       </button>
                     </div>
                   </>
@@ -372,56 +337,31 @@ export default function PlansPage({ offer }: { offer: Offer | null }) {
                     </p>
                   </>
                 )}
+                {!(subActive && currentPlan) && (
+                  <a href="#cambiar-plan" data-testid="change-plan" className={`${btn.base} ${btn.brand} ${btn.size.md} mt-4`}>
+                    Ver planes
+                  </a>
+                )}
               </div>
             </section>
 
-            {/* Tu consumo (0025): cuotas de la cuenta, compartidas por todas las parejas */}
-            <section className="mt-4 rounded-[1.75rem] border border-line bg-paper p-6 shadow-soft" aria-labelledby="consumo-h" data-testid="usage-panel">
+            <section className="mt-4 rounded-[1.75rem] border border-line bg-paper p-6 shadow-soft" aria-labelledby="prestaciones-h" data-testid="usage-panel">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <h2 id="consumo-h" className="font-display text-xl font-bold">Tu consumo</h2>
-                <p className="text-xs text-ink-soft">
-                  {state === "plan" && time?.periodEnd
-                    ? `Se renueva el ${date(time.periodEnd)} · lo incluido no se acumula`
-                    : state === "trial"
-                      ? "Prueba gratuita: una sola vez por cuenta"
-                      : "Sin suscripción: con créditos"}
-                </p>
+                <h2 id="prestaciones-h" className="font-display text-xl font-bold">Mis prestaciones</h2>
+                {state === "plan" && time?.periodEnd && <p className="text-xs text-ink-soft">Se renuevan el {date(time.periodEnd)}</p>}
               </div>
-              {lowOrOut.length > 0 && (
-                <p role="status" data-testid="usage-warning" className="mt-3 rounded-2xl border border-brand/30 bg-brand-soft px-3 py-2 text-sm text-brand-deep">
-                  {lowOrOut.some((r) => r.exhausted)
-                    ? `Has agotado: ${lowOrOut.filter((r) => r.exhausted).map((r) => r.label.toLowerCase()).join(", ")}. Puedes seguir con créditos o ampliar tu plan.`
-                    : `Te queda poco de: ${lowOrOut.map((r) => r.label.toLowerCase()).join(", ")}. Puedes seguir con créditos o ampliar tu plan.`}
-                </p>
-              )}
-              <ul className="mt-4 grid gap-4 sm:grid-cols-2">
-                {rows.map((r) => (
-                  <li key={r.key} data-usage={r.key}>
-                    <div className="flex items-baseline justify-between gap-3 text-sm">
-                      <span className="font-medium text-ink">{r.label}</span>
-                      <span className={`font-semibold ${r.exhausted ? "text-brand-deep" : "text-ink"}`}>{r.value}</span>
-                    </div>
-                    {r.total > 0 && (
-                      <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-cream-2" role="progressbar" aria-label={`${r.label}: usado`} aria-valuemin={0} aria-valuemax={r.total} aria-valuenow={r.used}>
-                        <div className={`h-full rounded-full ${r.exhausted || r.low ? "bg-brand-deep" : "bg-brand"}`} style={{ width: `${Math.min(100, (r.used / r.total) * 100)}%` }} />
-                      </div>
-                    )}
-                    {r.note && <p className="mt-1 text-xs text-ink-soft">{r.note}</p>}
+              <ul className="mt-4 grid gap-3 sm:grid-cols-2">
+                {benefits.map((r) => (
+                  <li key={r.key} data-usage={r.key} className="rounded-2xl bg-cream-2/60 px-4 py-3">
+                    <p className="text-sm text-ink-soft">{r.label}</p>
+                    <p className="font-semibold text-ink">{r.value}</p>
+                    {r.detail && <p className="text-xs text-ink-soft">{r.detail}</p>}
                   </li>
                 ))}
-                <li data-usage="credits">
-                  <div className="flex items-baseline justify-between gap-3 text-sm">
-                    <span className="font-medium text-ink">Créditos</span>
-                    <span className="font-semibold text-ink">{credits(data.wallet.available)}</span>
-                  </div>
-                  <p className="mt-1 text-xs text-ink-soft">No caducan. Te pedimos confirmación antes de usarlos (salvo si has activado el uso automático).</p>
-                </li>
                 {partnersText && (
-                  <li data-usage="partners">
-                    <div className="flex items-baseline justify-between gap-3 text-sm">
-                      <span className="font-medium text-ink">Parejas</span>
-                      <span className="text-right font-semibold text-ink">{partnersText}</span>
-                    </div>
+                  <li data-usage="partners" className="rounded-2xl bg-cream-2/60 px-4 py-3">
+                    <p className="text-sm text-ink-soft">Parejas</p>
+                    <p className="font-semibold text-ink">{partnersText}</p>
                     {data.partners?.selectionRequired && (
                       <Link href="/parejas" className="mt-1 inline-block text-xs font-semibold text-brand-deep underline underline-offset-2">
                         Elegir en «Mis parejas»
@@ -430,24 +370,18 @@ export default function PlansPage({ offer }: { offer: Offer | null }) {
                   </li>
                 )}
               </ul>
-              <p className="mt-4 text-xs text-ink-soft">
-                Solo cuenta el tiempo en que conversáis (las pausas y la app en segundo plano no). Todas tus parejas comparten las mismas cuotas.
+              <p data-testid="usage-rule" className="mt-4 text-sm text-ink-soft">
+                Primero utilizas las prestaciones incluidas en tu plan. Si las agotas, puedes utilizar tus créditos o cambiar de plan.
               </p>
-              {typeof hourPrice === "number" && (
-                <div className="mt-4 flex flex-wrap gap-2">
-                  <button type="button" data-testid="buy-hour" onClick={() => void buyHour()} className={`${btn.base} ${btn.ghost} ${btn.size.md}`}>
-                    Añadir 1 hora · {credits(hourPrice)}
-                  </button>
-                </div>
-              )}
-              {/* Uso automático de créditos (fotos, vídeos y notas de voz): solo si el usuario lo activa aquí. */}
-              <div className="mt-5 border-t border-line/70 pt-4">
-                <AutoCreditsToggle
-                  enabled={data.autoCredits === true}
-                  voiceOnly={data.voiceAutoCredits === true}
-                  prices={Object.fromEntries(data.contentPrices.filter((p) => ["photo", "video_5s", "audio"].includes(p.kind)).map((p) => [p.kind, p.credits]))}
-                />
-              </div>
+            </section>
+
+            <section className="mt-4 rounded-[1.75rem] border border-line bg-paper p-6 shadow-soft" data-testid="my-credits">
+              <h2 className="text-sm font-semibold text-ink-soft">Mis créditos</h2>
+              <p className="mt-1 font-display text-4xl font-bold" data-testid="balance">{credits(data.wallet.available)}</p>
+              {data.wallet.reserved > 0 && <p className="mt-1 text-xs text-ink-soft">{credits(data.wallet.reserved)} reservados para contenido en preparación.</p>}
+              <a href="#creditos-h" data-testid="buy-credits" className={`${btn.base} ${btn.ghost} ${btn.size.md} mt-4`}>
+                Comprar créditos
+              </a>
             </section>
 
             {!data.paymentsEnabled && (
@@ -455,8 +389,8 @@ export default function PlansPage({ offer }: { offer: Offer | null }) {
             )}
 
             {/* Planes */}
-            <section className="mt-10" aria-labelledby="planes-h">
-              <h2 id="planes-h" className="font-display text-2xl font-bold">Suscripciones</h2>
+            <section className="mt-10 scroll-mt-20" id="cambiar-plan" aria-labelledby="planes-h">
+              <h2 id="planes-h" className="font-display text-2xl font-bold">Cambiar de plan</h2>
               <p className="mt-1 text-sm text-ink-soft">{COMMON_FEATURES}</p>
               {data.plans.length === 0 && <EmptyCatalog what="Ahora mismo no hay suscripciones disponibles." onRetry={() => void load()} />}
               {!subActive && data.plans.length > 0 && <PurchaseConsent testId="consent-plan" text={PURCHASE_CONSENT.plan} checked={acceptPlan} onChange={setAcceptPlan} />}

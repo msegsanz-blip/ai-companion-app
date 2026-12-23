@@ -2,7 +2,7 @@ import { after, NextResponse } from "next/server";
 import { completeVideo, readAll, retrieveVideo, type VideoStatus } from "@/lib/venice/client";
 import { VeniceError } from "@/lib/venice/config";
 import { badRequest, readJob, readJson, type VideoJob } from "@/lib/server/http";
-import { extendHold, release, settleVideo, undeliveredVideoMessage } from "@/lib/server/billing";
+import { extendHold, offerSettle, release, settleVideo, undeliveredVideoMessage } from "@/lib/server/billing";
 import { sourceOf, usageFinish } from "@/lib/server/quotas";
 import { imageCost, videoCost } from "@/lib/server/costs";
 import {
@@ -25,7 +25,7 @@ const log = (fields: Record<string, unknown>) => console.info(JSON.stringify({ e
 /** Respuesta según el estado YA guardado del mensaje (cerrado por esta consulta o por otra simultánea). */
 function closedResponse(message: ChatMessage | null) {
   if (message?.status === "ready") return NextResponse.json({ status: "completed", message });
-  if (message?.status === "failed") return NextResponse.json({ status: "failed", error: message.content, message }, { status: 410 });
+  if (message?.status === "failed" || message?.status === "locked") return NextResponse.json({ status: "failed", error: message.content, message }, { status: 410 });
   // Sigue pendiente (no debería ocurrir): el navegador vuelve a consultar.
   return NextResponse.json({ status: "processing", progress: null });
 }
@@ -41,10 +41,24 @@ async function currentResponse(session: Session, conversationId: string, message
  */
 async function failVideo(session: Session, conversationId: string, job: VideoJob, error: string, status = 200) {
   if (job.holdId) await release(session, job.holdId, "failed");
-  await usageFinish(session, `video-${job.messageId}`, { outcome: "failed", source: "none", holdId: job.holdId ?? null });
-  const message = await updateVideoMessage(session, job.messageId, { status: "failed", content: error });
+  await usageFinish(session, usageKeyOf(job), { outcome: "failed", source: "none", holdId: job.holdId ?? null });
+  const message = await closeFailed(session, job, error);
   if (!message) return currentResponse(session, conversationId, job.messageId);
   return NextResponse.json({ status: "failed", error, message }, { status });
+}
+
+/** Registro de consumo del vídeo: el del intento de la tarjeta (0030) o, si no, el del mensaje. */
+const usageKeyOf = (job: VideoJob) => job.usageKey ?? `video-${job.messageId}`;
+
+/**
+ * Vídeo no entregado (sin cargo). Si salió de una tarjeta (0030), la tarjeta vuelve a estar disponible en el mismo
+ * mensaje, con el aviso del fallo, para reintentarlo; si no, el mensaje queda como fallido (como antes).
+ */
+async function closeFailed(session: Session, job: VideoJob, error: string): Promise<ChatMessage | null> {
+  if (!job.offerId) return updateVideoMessage(session, job.messageId, { status: "failed", content: error });
+  const message = await updateVideoMessage(session, job.messageId, { status: "locked", content: error });
+  await offerSettle(session, job.offerId, false).catch(() => {});
+  return message ? { ...message, offer: { id: job.offerId, kind: "video_5s", status: "open" } } : null;
 }
 
 /**
@@ -95,6 +109,10 @@ export async function POST(request: Request) {
       if (!current) return badRequest("Vídeo no encontrado.", 404);
       if (current.status === "ready") return NextResponse.json({ status: "completed", message: current });
       if (current.status === "failed") return NextResponse.json({ status: "failed", error: current.content, message: current }, { status: 410 });
+      // Tarjeta (0030) que volvió a estar disponible: este trabajo ya terminó sin cargo.
+      if (current.status === "locked") return NextResponse.json({ status: "failed", error: current.content, message: current }, { status: 410 });
+      // Un trabajo anterior del mismo mensaje (tarjeta reintentada desde otro dispositivo) no toca el intento actual.
+      if (current.status === "pending" && typeof current.job === "string" && current.job !== body?.job) return NextResponse.json({ status: "processing", progress: null });
     }
 
     if (tooOld) {
@@ -144,8 +162,8 @@ export async function POST(request: Request) {
         log({ outcome: "not_delivered", reason: settled, holdId: job.holdId });
         await result.stream.cancel().catch(() => undefined);
         const error = undeliveredVideoMessage(settled);
-        await usageFinish(session, `video-${job.messageId}`, { outcome: "failed", source: "none", holdId: job.holdId });
-        const message = await updateVideoMessage(session, job.messageId, { status: "failed", content: error });
+        await usageFinish(session, usageKeyOf(job), { outcome: "failed", source: "none", holdId: job.holdId });
+        const message = await closeFailed(session, job, error);
         if (!message) return currentResponse(session, conv!.id, job.messageId);
         await completeVideo(job);
         return NextResponse.json({ status: "failed", error, message, code: settled }, { status: settled === "released" ? 200 : 402 });
@@ -165,9 +183,10 @@ export async function POST(request: Request) {
       return currentResponse(session, conv!.id, job.messageId);
     }
     await completeVideo(job);
+    if (job.offerId) await offerSettle(session, job.offerId, true).catch(() => {});
     // Registro de consumo (0025): entregado una sola vez (usage_finish es idempotente). Origen y créditos de la reserva.
     const held = job.holdId ? (await session.db.from("generation_holds").select("source,credits").eq("id", job.holdId).eq("user_id", session.userId).maybeSingle()).data : null;
-    await usageFinish(session, `video-${job.messageId}`, { outcome: "ok", source: sourceOf(held?.source as string | undefined), credits: (held?.credits as number | undefined) ?? 0, costUsd: videoWithFrameCost(job), holdId: job.holdId ?? null });
+    await usageFinish(session, usageKeyOf(job), { outcome: "ok", source: sourceOf(held?.source as string | undefined), credits: (held?.credits as number | undefined) ?? 0, costUsd: videoWithFrameCost(job), holdId: job.holdId ?? null });
     return NextResponse.json({ status: "completed", message });
   } catch (e) {
     return transientResponse(e, job);

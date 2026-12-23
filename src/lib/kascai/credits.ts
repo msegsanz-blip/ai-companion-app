@@ -15,16 +15,14 @@ export type BillingSnapshot = {
   plan: { id: string; photos: number; videos: number; audio: number; used: Partial<Record<"photo" | "video" | "audio", number>> } | null;
   /** Planes activos del catálogo, con lo que incluyen al mes (para no ofrecer un plan que no incluye lo que falta). */
   plans?: CatalogPlan[];
-  /** «Usar mis créditos automáticamente» (0029) activado: fotos y vídeos sin confirmar cada uso. */
-  auto?: boolean;
 };
 
-export type CatalogPlan = { id: string; name: string; photos: number; audio: number; videos: number };
+/** `chatSeconds`: tiempo de conversación incluido al mes (para ofrecer «Ver planes» solo si da más tiempo). */
+export type CatalogPlan = { id: string; name: string; photos: number; audio: number; videos: number; chatSeconds?: number };
 
 export type Quote =
   | { mode: "plan"; left: number; total: number }
-  /** `auto`: el usuario activó «Usar mis créditos automáticamente» (no se pide confirmación). */
-  | { mode: "credits"; price: number; balance: number; after: number; auto?: boolean }
+  | { mode: "credits"; price: number; balance: number; after: number }
   | { mode: "insufficient"; price: number; balance: number; missing: number };
 
 export const creditsText = (n: number) => `${n} ${n === 1 ? "crédito" : "créditos"}`;
@@ -35,8 +33,7 @@ export function snapshotFromSummary(json: unknown): BillingSnapshot | null {
     wallet?: { available?: unknown };
     contentPrices?: { kind?: unknown; credits?: unknown }[];
     activePlan?: { id?: unknown; photos?: unknown; videos?: unknown; audio?: unknown; usage?: { kind?: unknown; used?: unknown }[] } | null;
-    plans?: { id?: unknown; name?: unknown; monthly_photos?: unknown; monthly_audio?: unknown; monthly_videos?: unknown }[];
-    autoCredits?: unknown;
+    plans?: { id?: unknown; name?: unknown; monthly_photos?: unknown; monthly_audio?: unknown; monthly_videos?: unknown; monthly_chat_seconds?: unknown }[];
   } | null;
   if (!j || typeof j.wallet?.available !== "number" || !Array.isArray(j.contentPrices)) return null;
   const prices: BillingSnapshot["prices"] = {};
@@ -56,8 +53,8 @@ export function snapshotFromSummary(json: unknown): BillingSnapshot | null {
       : null;
   const plans: CatalogPlan[] = (Array.isArray(j.plans) ? j.plans : [])
     .filter((x) => typeof x?.id === "string" && typeof x?.name === "string")
-    .map((x) => ({ id: x.id as string, name: x.name as string, photos: Number(x.monthly_photos) || 0, audio: Number(x.monthly_audio) || 0, videos: Number(x.monthly_videos) || 0 }));
-  return { available: Math.max(0, j.wallet.available), prices, plan, plans, auto: j.autoCredits === true };
+    .map((x) => ({ id: x.id as string, name: x.name as string, photos: Number(x.monthly_photos) || 0, audio: Number(x.monthly_audio) || 0, videos: Number(x.monthly_videos) || 0, chatSeconds: Number(x.monthly_chat_seconds) || 0 }));
+  return { available: Math.max(0, j.wallet.available), prices, plan, plans };
 }
 
 /**
@@ -75,8 +72,7 @@ export function quote(kind: PaidKind, snap: BillingSnapshot | null): Quote | nul
     const left = total - (snap.plan.used[counter] ?? 0);
     if (total > 0 && left >= units) return { mode: "plan", left, total };
   }
-  const q = costQuote(price, snap.available);
-  return q.mode === "credits" && snap.auto ? { ...q, auto: true } : q;
+  return costQuote(price, snap.available);
 }
 
 /** Coste en créditos frente al saldo disponible (para respuestas 402 del servidor, que traen ambos). */

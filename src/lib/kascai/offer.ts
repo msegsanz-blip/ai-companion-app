@@ -72,7 +72,6 @@ export function trialFeatures(t: TrialRules): string[] {
   const f = [partnersText(t.partners)];
   if (t.chatSeconds) f.push(`${durationText(t.chatSeconds)} de conversación`);
   if (t.freePhotos > 0) f.push(t.freePhotos === 1 ? "Tu primera foto, gratis" : `${t.freePhotos} fotos gratis`);
-  if (t.previewPhotos > 0) f.push(`Y hasta ${plural(t.previewPhotos, "foto más", "fotos más")}, difuminadas`);
   f.push("Más tiempo, fotos, notas de voz y vídeos, con créditos");
   return f;
 }
@@ -104,5 +103,5 @@ export function plansFaqText(o: Offer): string {
   const plans = o.plans.map((p) => `${p.name} (${euros(p.price_cents, p.currency)} al mes${p.monthly_chat_seconds ? `, ${durationText(p.monthly_chat_seconds)} de conversación` : ""})`).join(" o ");
   const hour = o.prices.find((p) => p.kind === "chat_hour")?.credits;
   const packs = o.packs.length ? ` También puedes comprar créditos sin suscripción, desde ${euros(Math.min(...o.packs.map((p) => p.price_cents)), o.packs[0].currency)}${hour ? `; con ${creditsText(hour)} añades 1 hora más de conversación, que no caduca` : ""}.` : "";
-  return `${trial} Para seguir, elige ${plans}. Solo cuenta el tiempo en que conversáis: las pausas no. Se paga con tarjeta a través de Stripe y puedes cancelar cuando quieras desde «Planes»: el plan sigue activo hasta el final del periodo pagado.${packs} Los créditos no caducan y siempre te pedimos confirmación antes de gastarlos, salvo en fotos, vídeos y notas de voz si has activado «Usar mis créditos automáticamente».`;
+  return `${trial} Para seguir, elige ${plans}. Solo cuenta el tiempo en que conversáis: las pausas no. Se paga con tarjeta a través de Stripe y puedes cancelar cuando quieras desde «Planes»: el plan sigue activo hasta el final del periodo pagado.${packs} Primero se usa lo incluido en tu plan; los créditos no caducan y solo se gastan cuando tú lo eliges, con el coste a la vista.`;
 }

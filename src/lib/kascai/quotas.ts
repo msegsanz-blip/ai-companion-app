@@ -64,43 +64,31 @@ export function formatDuration(seconds: number): string {
   return m ? `${h} h ${m} min` : `${h} h`;
 }
 
-/** Umbral de aviso: queda el 20 % o menos de lo incluido, o menos de 10 minutos en total. */
-const LOW_FRACTION = 0.2;
-const LOW_SECONDS = 600;
+/** Umbral de aviso (rediseño): queda alrededor del 10 % del tiempo incluido (o 6 min de la última hora añadida). */
+const LOW_FRACTION = 0.1;
+const LOW_EXTRA_SECONDS = 360;
 
 /**
- * Qué mostrar del tiempo en el chat. Siempre se informa en /planes; en el chat solo cuando queda poco o se ha agotado,
- * para no presionar. Con horas adicionales, el aviso solo aparece cuando también se están acabando.
+ * Qué mostrar del tiempo en el chat. Siempre se informa en /planes; en el chat solo cuando queda poco (aviso discreto
+ * que se puede cerrar) o se ha agotado, para no presionar. Con horas adicionales, el aviso solo aparece cuando también
+ * se están acabando.
  */
 export function timeView(t: TimeStatus | null | undefined) {
   if (!t) return null;
   const exhausted = t.totalRemaining <= 0;
-  const lowIncluded = t.includedTotal > 0 && t.includedRemaining <= t.includedTotal * LOW_FRACTION;
-  const low = !exhausted && (t.totalRemaining <= LOW_SECONDS || (lowIncluded && t.extraRemaining <= LOW_SECONDS));
+  const threshold = t.includedTotal > 0 ? t.includedTotal * LOW_FRACTION : LOW_EXTRA_SECONDS;
+  const low = !exhausted && t.totalRemaining <= threshold;
   const what = t.state === "trial" && t.extraRemaining === 0 ? "de tu prueba gratuita" : "de conversación";
   const text = exhausted
     ? t.state === "trial"
       ? "Has usado los 30 minutos de tu prueba gratuita"
-      : "No te queda tiempo de conversación"
+      : "Has utilizado el tiempo incluido en tu plan"
     : `Te ${t.totalRemaining < 120 ? "queda" : "quedan"} ${formatDuration(t.totalRemaining)} ${what}`;
-  return { exhausted, low, showInChat: exhausted || low, text, remaining: t.totalRemaining };
+  const lowText = t.state === "trial" && t.extraRemaining === 0 ? "Te queda poco tiempo de tu prueba gratuita" : "Te queda poco tiempo de conversación este mes";
+  return { exhausted, low, showInChat: exhausted || low, text, lowText, remaining: t.totalRemaining };
 }
 
-/* ------------------------------------------------------------------------------ Panel de consumo */
-
-export type UsageRow = {
-  key: "chat" | "photo" | "audio" | "video";
-  label: string;
-  /** Texto principal («12 h 30 min de 20 h», «3 de 30»). */
-  value: string;
-  used: number;
-  total: number;
-  /** Queda el 20 % o menos (aviso antes de agotar). */
-  low: boolean;
-  exhausted: boolean;
-  /** Nota secundaria (horas adicionales, cómo seguir…). */
-  note?: string;
-};
+/* ------------------------------------------------------------------------------ Prestaciones del plan */
 
 export type PlanQuota = { photos: number; audio: number; videos: number; usage: { kind: string; used: number }[] };
 
@@ -108,38 +96,6 @@ export type PlanQuota = { photos: number; audio: number; videos: number; usage: 
  * Filas del panel «Tu consumo»: horas, imágenes, notas de voz y vídeos del periodo. Las cuotas son de la cuenta (todas
  * las parejas comparten las mismas). Sin plan, solo el tiempo (prueba u horas adicionales); el resto, con créditos.
  */
-export function usageRows(time: TimeStatus | null, plan: PlanQuota | null, trialPhotos?: { used: number; total: number } | null): UsageRow[] {
-  const rows: UsageRow[] = [];
-  if (time) {
-    const used = time.includedUsed;
-    const total = time.includedTotal;
-    const exhausted = total > 0 && time.includedRemaining <= 0;
-    rows.push({
-      key: "chat",
-      label: time.state === "trial" ? "Conversación (prueba)" : "Conversación",
-      value: total > 0 ? `${formatDuration(time.includedRemaining)} de ${formatDuration(total)}` : time.extraRemaining > 0 ? formatDuration(time.extraRemaining) : "Sin tiempo incluido",
-      used,
-      total,
-      low: total > 0 && !exhausted && time.includedRemaining <= total * LOW_FRACTION,
-      exhausted,
-      note: time.extraRemaining > 0 ? `+ ${formatDuration(time.extraRemaining)} adicionales (no caducan)` : total === 0 ? "Añade horas con créditos o elige un plan." : undefined,
-    });
-  }
-  const counted = (key: "photo" | "audio" | "video", label: string, total: number, used: number) => {
-    if (total <= 0) return;
-    const left = Math.max(0, total - used);
-    rows.push({ key, label, value: `${left} de ${total}`, used: Math.min(used, total), total, low: used > 0 && left > 0 && left <= Math.max(1, Math.floor(total * LOW_FRACTION)), exhausted: left === 0 });
-  };
-  if (plan) {
-    const u = (k: string) => plan.usage.find((x) => x.kind === k)?.used ?? 0;
-    counted("photo", "Imágenes", plan.photos, u("photo"));
-    counted("audio", "Notas de voz", plan.audio, u("audio"));
-    counted("video", "Vídeos de 5 s", plan.videos, u("video"));
-  } else if (trialPhotos && trialPhotos.total > 0) {
-    counted("photo", "Imagen gratis", trialPhotos.total, trialPhotos.used);
-  }
-  return rows;
-}
 
 /** «2 de 3 parejas activas en tu plan» (solo cuando el plan limita algo o hay que elegir). */
 export function partnersLine(p: { held: number; allowance: number; active: number; state: AccountState }): string | null {
@@ -148,4 +104,45 @@ export function partnersLine(p: { held: number; allowance: number; active: numbe
   const where = p.state === "trial" ? "en tu prueba" : "en tu plan";
   if (p.held > p.allowance) return p.active > 0 ? `${p.active} de ${p.allowance} parejas activas ${where}` : `Elige ${p.allowance === 1 ? "1 pareja" : `${p.allowance} parejas`} para seguir ${where}`;
   return `${p.held} de ${p.allowance} ${p.allowance === 1 ? "pareja" : "parejas"} ${where}`;
+}
+
+/* ------------------------------------------------------------------------------ «Mis prestaciones» (Planes) */
+
+export type BenefitRow = { key: "chat" | "photo" | "audio" | "video"; label: string; value: string; detail: string | null };
+
+const unitsLeft = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/**
+ * Lo disponible ahora, con su total: «Conversación · 18 h 40 min disponibles · de 20 h este mes». Lo incluido se usa
+ * siempre antes que los créditos. Una prestación que el plan no incluye se indica sin más («No incluidas»).
+ */
+export function benefitRows(time: TimeStatus | null, plan: PlanQuota | null, trialPhotos?: { used: number; total: number } | null): BenefitRow[] {
+  const rows: BenefitRow[] = [];
+  const period = time?.state === "trial" ? "en tu prueba gratuita" : "este mes";
+  if (time) {
+    const extra = time.extraRemaining > 0 ? `${formatDuration(time.extraRemaining)} añadidas con créditos (no caducan)` : null;
+    rows.push({
+      key: "chat",
+      label: "Conversación",
+      value: time.totalRemaining > 0 ? `${formatDuration(time.totalRemaining)} disponibles` : "Sin tiempo disponible",
+      detail: [time.includedTotal > 0 ? `de ${formatDuration(time.includedTotal)} incluidas ${period}` : null, extra].filter(Boolean).join(" · ") || null,
+    });
+  }
+  const counted = (key: "photo" | "audio" | "video", label: string, total: number, used: number, one: string, many: string) => {
+    if (total <= 0) return rows.push({ key, label, value: key === "video" ? "No incluidos" : "No incluidas", detail: null });
+    const left = Math.max(0, total - used);
+    const included = key === "video" ? (total === 1 ? "incluido" : "incluidos") : total === 1 ? "incluida" : "incluidas";
+    rows.push({ key, label, value: unitsLeft(left, one, many), detail: `de ${total} ${included} ${period}` });
+  };
+  if (plan) {
+    const u = (k: string) => plan.usage.find((x) => x.kind === k)?.used ?? 0;
+    counted("photo", "Fotos", plan.photos, u("photo"), "disponible", "disponibles");
+    counted("audio", "Notas de voz", plan.audio, u("audio"), "disponible", "disponibles");
+    counted("video", "Vídeos", plan.videos, u("video"), "disponible", "disponibles");
+  } else {
+    counted("photo", "Fotos", trialPhotos?.total ?? 0, trialPhotos?.used ?? 0, "disponible", "disponibles");
+    counted("audio", "Notas de voz", 0, 0, "", "");
+    counted("video", "Vídeos", 0, 0, "", "");
+  }
+  return rows;
 }

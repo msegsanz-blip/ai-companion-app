@@ -78,7 +78,7 @@ test("duraciones legibles", () => {
 
 test("prueba gratuita: reglas de app_settings (30 min)", () => {
   assert.deepEqual(OFFER.trial, { chatSeconds: 1800, freePhotos: 1, previewPhotos: 3, partners: 1 });
-  assert.deepEqual(trialFeatures(OFFER.trial), ["1 pareja", "30 minutos de conversación", "Tu primera foto, gratis", "Y hasta 3 fotos más, difuminadas", "Más tiempo, fotos, notas de voz y vídeos, con créditos"]);
+  assert.deepEqual(trialFeatures(OFFER.trial), ["1 pareja", "30 minutos de conversación", "Tu primera foto, gratis", "Más tiempo, fotos, notas de voz y vídeos, con créditos"]);
   assert.equal(trialRulesFromSettings([]).chatSeconds, null, "sin ajuste: sin cifra inventada");
   assert.match(COMMON_FEATURES, /memoria/);
 });
@@ -108,19 +108,19 @@ test("correo de soporte: solo si está configurado y es válido", () => {
   assert.equal(supportEmail("  ayuda@ejemplo.test "), "ayuda@ejemplo.test");
 });
 
-test("FAQ (0025/F3/F4): voz con autorización, bajadas con retención y sin textos anteriores", () => {
+test("FAQ (rediseño/F4): voz bajo petición, sin gasto automático, bajadas con retención y sin textos anteriores", () => {
   // content.ts importa sin extensión (resolución de Next): se comprueba su texto.
   const all = readFileSync("src/lib/kascai/content.ts", "utf8") + nbsp(plansFaqText(OFFER));
-  assert.match(all, /«Usar mis créditos automáticamente» en «Planes y créditos»/);
+  assert.doesNotMatch(all, /Usar mis créditos automáticamente/);
   assert.doesNotMatch(all, /Utilizar mis créditos para notas de voz adicionales/);
-  assert.match(all, /cada nota adicional consume \$\{voiceCredits\(offer\)\}/);
-  assert.match(all, /desactivado por defecto/);
-  assert.match(all, /si una nota falla, no se descuenta nada/);
+  assert.match(all, /pulsas «Escuchar en voz»: cuesta \$\{voiceCredits\(offer\)\}/);
+  assert.match(all, /Nunca se gastan créditos sin que lo pidas/);
+  assert.match(all, /solo se cobra si la nota se genera/);
   assert.match(all, /final del periodo que ya has pagado/);
   assert.match(all, /Las demás se eliminan definitivamente ese día/);
   assert.match(all, /no se pueden recuperar/);
   assert.match(all, /Eliminar una pareja es definitivo/);
   assert.doesNotMatch(all, /puedes recuperarlas|podrás recuperar/);
-  assert.match(all, /salvo en fotos, vídeos y notas de voz si has activado «Usar mis créditos automáticamente»/);
+  assert.match(all, /los créditos no caducan y solo se gastan cuando tú lo eliges, con el coste a la vista/);
   assert.doesNotMatch(all, /quedan bloqueadas|hasta 3 parejas; para crear|no para enviar más mensajes|nota larga/);
 });

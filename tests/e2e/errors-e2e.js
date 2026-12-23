@@ -268,7 +268,7 @@ const raw = (path, opts = {}) => fetch(BASE + path, { redirect: "manual", ...opt
   await p.goto(`${BASE}/planes`);
   await p.waitForSelector("[data-testid=update-payment-method]", { timeout: 20000 });
   t = await text(p);
-  check("impago: aviso y botón principal «Actualizar método de pago»", /problema con el último pago/.test(t) && /Actualizar método de pago/.test(t) && /Cambiar de plan o cancelar/.test(t));
+  check("impago: aviso y botón principal «Actualizar método de pago»", /problema con el último pago/.test(t) && /Actualizar método de pago/.test(t) && /Gestionar suscripción/.test(t));
   await shot(p, "planes-impago-390");
   // Servidor real: la cuenta simulada no es cliente de Stripe → error claro, la página sigue.
   await p.click("[data-testid=update-payment-method]");

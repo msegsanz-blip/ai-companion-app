@@ -1,5 +1,22 @@
 # Resultados de pruebas
 
+## 2026-12-23 · Rediseño de consumo: tarjetas bloqueadas, «Escuchar en voz», tiempo y Planes (0030 solo local) — sin coste
+- PostgreSQL 16 local: `npm run test:db` **720 PASS / 0 FAIL**, con `locked-offers.test.sql` (reserva explícita sin uso
+  automático, prueba de 1 foto, plan primero, insuficientes sin saldo negativo, clave repetida, doble toque y dos
+  dispositivos → una reserva, liberación al fallar, RLS y privilegios) y `migration-0030.test.sh` (datos previos
+  intactos, código anterior operativo, reversión con esquema idéntico al de 0029). Paquete de aplicación y reversión
+  probado en réplica local (todo PASS).
+- Unitarias `npm test` **515/515** (nueva `locked-offer.test.ts`; `feature-offer.test.ts` reducida a lo que sigue en uso).
+  `tsc`, `eslint src` y `next build` sin errores.
+- E2E simulados (Supabase, Venice y Stripe simulados; 0 llamadas de pago), todos en verde: **locked-offers 47** (nueva:
+  prueba gratuita, Basic, Premium, voz, tiempo, Planes, móvil 320/375/390/430 px, 8 capturas) · chat-mobile 86 ·
+  offer-conversion 55 · storage-writes 14 · quotas 81 · identity 60 · age 36 · voice-incident 32 · voice-billing 39 ·
+  partner-texts 11 · errors 72 · video-new-scene 31 · f3-interface 19 · f4 47.
+- Defecto previo encontrado y corregido: dos envíos simultáneos del mismo mensaje podían dejar el turno sin contar tiempo
+  (no cobraba de más). Verificado con 4 repeticiones: cada turno cuenta una sola vez.
+- No ejecutados: E2E reales contra Supabase (0030 sin aplicar), pago real con Stripe TEST, iPhone físico,
+  `tts-retirement-e2e.js`, mod/video-lifecycle/video-provenance (sin cambios en sus rutas desde su última ejecución).
+
 ## 2026-12-22 · «Usar mis créditos automáticamente» (0029) — solo simulado, sin coste
 - PostgreSQL 16 local: `npm run test:db` 688 PASS / 0 FAIL, con `auto-credits.test.sql` (23: valores por defecto, permiso
   solo de voz conservado, privilegios, consentimiento, plan primero, captura, clave repetida, fallo con liberación,

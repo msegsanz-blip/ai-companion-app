@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { asrCost, imageCost, sumCosts, tokensCost, ttsCost, videoCost } from "../../src/lib/server/costs.ts";
 import { audioDurationSeconds, mp3DurationSeconds, shortenForDuration } from "../../src/lib/voice/duration.ts";
-import { formatDuration, partnersLine, timeStatusFromJson, timeStatusFromRow, timeView, usageRows, type TimeStatus } from "../../src/lib/kascai/quotas.ts";
+import { formatDuration, partnersLine, timeStatusFromJson, timeStatusFromRow, timeView, benefitRows, type TimeStatus } from "../../src/lib/kascai/quotas.ts";
 import { ACTIVITY_WINDOW_MS, HEARTBEAT_MS, shouldBeat } from "../../src/lib/client/heartbeat.ts";
 
 /* ----------------------------------------------------------------------------- Costes estimados */
@@ -114,42 +114,48 @@ test("formato de duraciones", () => {
   assert.equal(formatDuration(-5), "0 min");
 });
 
-test("aviso de tiempo: solo con poco (≤ 20 % o ≤ 10 min) o agotado; con horas extra, cuando también se acaban", () => {
+test("aviso de tiempo (rediseño): con ≈10 % restante o agotado; con horas extra, cuando también se acaban", () => {
   assert.equal(timeView(null), null);
   assert.equal(timeView(T({}))!.showInChat, false);
-  const low = timeView(T({ includedUsed: 60000, includedRemaining: 12000, totalRemaining: 12000 }))!;
-  assert.equal(low.low, true);
-  assert.equal(low.text, "Te quedan 3 h 20 min de conversación");
-  assert.equal(timeView(T({ includedUsed: 60000, includedRemaining: 12000, extraRemaining: 7200, totalRemaining: 19200 }))!.low, false);
+  // 20 h incluidas: el aviso sale con 2 h o menos (no con 3 h 20 min).
+  assert.equal(timeView(T({ includedUsed: 60000, includedRemaining: 12000, totalRemaining: 12000 }))!.low, false);
+  const low = timeView(T({ includedUsed: 66000, includedRemaining: 6000, totalRemaining: 6000 }))!;
+  assert.deepEqual([low.low, low.lowText, low.text], [true, "Te queda poco tiempo de conversación este mes", "Te quedan 1 h 40 min de conversación"]);
+  assert.equal(timeView(T({ includedUsed: 66000, includedRemaining: 6000, extraRemaining: 7200, totalRemaining: 13200 }))!.low, false);
   assert.equal(timeView(T({ includedUsed: 72000, includedRemaining: 0, extraRemaining: 500, totalRemaining: 500 }))!.low, true);
+  // Prueba de 30 min: el aviso, con 3 min o menos.
   const trial = timeView(T({ state: "trial", planId: null, includedTotal: 1800, includedUsed: 1300, includedRemaining: 500, totalRemaining: 500 }))!;
-  assert.equal(trial.text, "Te quedan 8 min de tu prueba gratuita");
-  assert.equal(timeView(T({ state: "trial", includedTotal: 1800, includedUsed: 1750, includedRemaining: 50, totalRemaining: 50 }))!.text, "Te queda menos de 1 min de tu prueba gratuita");
+  assert.deepEqual([trial.low, trial.text], [false, "Te quedan 8 min de tu prueba gratuita"]);
+  const trialLow = timeView(T({ state: "trial", includedTotal: 1800, includedUsed: 1650, includedRemaining: 150, totalRemaining: 150 }))!;
+  assert.deepEqual([trialLow.low, trialLow.lowText], [true, "Te queda poco tiempo de tu prueba gratuita"]);
+  // Solo horas añadidas (sin plan): aviso con 6 min o menos.
+  assert.equal(timeView(T({ state: "credits_only", planId: null, includedTotal: 0, includedRemaining: 0, extraRemaining: 300, totalRemaining: 300 }))!.low, true);
   const end = timeView(T({ state: "trial", includedTotal: 1800, includedUsed: 1800, includedRemaining: 0, totalRemaining: 0 }))!;
   assert.deepEqual([end.exhausted, end.showInChat, end.text], [true, true, "Has usado los 30 minutos de tu prueba gratuita"]);
-  assert.equal(timeView(T({ includedUsed: 72000, includedRemaining: 0, totalRemaining: 0 }))!.text, "No te queda tiempo de conversación");
+  assert.equal(timeView(T({ includedUsed: 72000, includedRemaining: 0, totalRemaining: 0 }))!.text, "Has utilizado el tiempo incluido en tu plan");
 });
 
-test("panel de consumo: horas, imágenes, notas y vídeos del periodo con aviso antes de agotar", () => {
-  const rows = usageRows(T({ includedUsed: 45000, includedRemaining: 27000, extraRemaining: 3600, totalRemaining: 30600 }), {
+test("Mis prestaciones: lo disponible con su total; lo no incluido, sin más", () => {
+  const rows = benefitRows(T({ includedUsed: 45000, includedRemaining: 27000, extraRemaining: 3600, totalRemaining: 30600 }), {
     photos: 30,
     audio: 10,
     videos: 1,
     usage: [{ kind: "photo", used: 25 }, { kind: "audio", used: 10 }],
   });
   const by = Object.fromEntries(rows.map((r) => [r.key, r]));
-  assert.equal(by.chat.value, "7 h 30 min de 20 h");
-  assert.equal(by.chat.note, "+ 1 h adicionales (no caducan)");
-  assert.equal(by.chat.low, false);
-  assert.deepEqual([by.photo.value, by.photo.low, by.photo.exhausted], ["5 de 30", true, false]);
-  assert.deepEqual([by.audio.value, by.audio.exhausted], ["0 de 10", true]);
-  assert.deepEqual([by.video.value, by.video.low], ["1 de 1", false]);
-  // Sin plan: tiempo de prueba y la foto gratis; el resto, con créditos.
-  const trial = usageRows(T({ state: "trial", planId: null, includedTotal: 1800, includedUsed: 0, includedRemaining: 1800, totalRemaining: 1800 }), null, { used: 1, total: 1 });
-  assert.deepEqual(trial.map((r) => [r.key, r.value]), [["chat", "30 min de 30 min"], ["photo", "0 de 1"]]);
-  const co = usageRows(T({ state: "credits_only", planId: null, includedTotal: 0, includedRemaining: 0, totalRemaining: 0 }), null);
-  assert.equal(co[0].value, "Sin tiempo incluido");
-  assert.match(co[0].note!, /créditos/);
+  assert.deepEqual([by.chat.label, by.chat.value, by.chat.detail], ["Conversación", "8 h 30 min disponibles", "de 20 h incluidas este mes · 1 h añadidas con créditos (no caducan)"]);
+  assert.deepEqual([by.photo.value, by.photo.detail], ["5 disponibles", "de 30 incluidas este mes"]);
+  assert.deepEqual([by.audio.value, by.audio.detail], ["0 disponibles", "de 10 incluidas este mes"]);
+  assert.deepEqual([by.video.value, by.video.detail], ["1 disponible", "de 1 incluido este mes"]);
+  const trial = benefitRows(T({ state: "trial", planId: null, includedTotal: 1800, includedUsed: 0, includedRemaining: 1800, totalRemaining: 1800 }), null, { used: 0, total: 1 });
+  assert.deepEqual(trial.map((r) => [r.key, r.value, r.detail]), [
+    ["chat", "30 min disponibles", "de 30 min incluidas en tu prueba gratuita"],
+    ["photo", "1 disponible", "de 1 incluida en tu prueba gratuita"],
+    ["audio", "No incluidas", null],
+    ["video", "No incluidos", null],
+  ]);
+  const co = benefitRows(T({ state: "credits_only", planId: null, includedTotal: 0, includedRemaining: 0, totalRemaining: 0 }), null);
+  assert.deepEqual([co[0].value, co[0].detail], ["Sin tiempo disponible", null]);
 });
 
 test("parejas: «X de Y» solo cuando procede; credits_only y elección pendiente", () => {

@@ -1,5 +1,5 @@
-// E2E (SIMULADO) de F3 + 0029: «Usar mis créditos automáticamente», solo en /planes (desactivada por defecto, texto
-// exacto, activar y desactivar; /cuenta solo enlaza), panel de consumo en credits_only y FAQ actualizada. Móvil 390 y 320 px.
+// E2E (SIMULADO) de F3 con el rediseño de consumo (0030): /planes simplificada (sin interruptores ni uso automático;
+// /cuenta solo enlaza), panel en credits_only y FAQ actualizada. Móvil 390 y 320 px.
 // Supabase y Venice simulados; ninguna llamada de pago. Uso: PORTRAIT=<webp> node tests/e2e/f3-interface-e2e.js [shotsDir]
 const { request, chromium, devices } = require("playwright");
 const fs = require("fs");
@@ -38,33 +38,23 @@ const auto = async (uid) => { const x = await sb(`/__billing?user=${uid}`); retu
     const page = await ctx.newPage();
     const errs = []; page.on("pageerror", (e) => errs.push(e.message));
 
+    // Rediseño (0030): Planes sin interruptores ni textos técnicos; «Mi plan», «Mis prestaciones» y «Mis créditos».
     await page.goto("/planes");
-    const box = page.getByTestId("auto-credits");
-    await box.waitFor();
-    const text = await box.innerText();
-    check(`${w}px /planes: interruptor con el título y la descripción exactos, DESACTIVADO por defecto y en el servidor`,
-      text.includes(LABEL) && text.includes(HELP) && (await box.getAttribute("data-enabled")) === "0" && /Desactivado/.test(text) && (await auto(A.uid)) === false, text.replace(/\n/g, " | "));
-    check(`${w}px /planes: muestra el coste de cada uso (foto 1, vídeo 5, nota 1) y que si falla no se descuenta`,
-      /foto, 1 crédito/.test(text) && /vídeo, 5 créditos/.test(text) && /nota de voz, 1 crédito/.test(text) && /Si algo falla, no se descuenta nada/.test(text));
-    const panel = await page.getByTestId("usage-panel").innerText();
-    check(`${w}px /planes: panel de consumo con tiempo, fotos, notas de voz, vídeos, créditos y la excepción del uso automático`,
-      /Tu consumo/.test(panel) && /Créditos/.test(panel) && /salvo si has activado el uso automático/.test(panel) && (await page.getByTestId("buy-hour").count()) === 1, panel.slice(0, 240).replace(/\n/g, " | "));
+    await page.getByTestId("my-plan").waitFor();
+    const main0 = await page.locator("main").innerText();
+    check(`${w}px /planes: «Mi plan» (Basic, renovación, «Cambiar de plan»), «Mis prestaciones», «Mis créditos» (5) y la regla de uso`,
+      /Basic/.test(await page.getByTestId("my-plan").innerText()) && /Se renueva/.test(await page.getByTestId("my-plan").innerText()) && (await page.getByTestId("change-plan").count()) === 1
+        && /Mis prestaciones/.test(main0) && /5 créditos/.test(await page.getByTestId("my-credits").innerText()) && (await page.getByTestId("usage-rule").count()) === 1, main0.slice(0, 240).replace(/\n/g, " | "));
+    check(`${w}px /planes: sin interruptores ni uso automático de créditos`,
+      (await page.getByTestId("auto-credits").count()) === 0 && (await page.getByRole("switch").count()) === 0 && !main0.includes(LABEL) && !/automátic/i.test(main0));
     check(`${w}px /planes: sin desbordamiento horizontal`, !(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)));
-    await page.getByTestId("auto-credits-toggle").click();
-    await page.waitForFunction(() => document.querySelector('[data-testid="auto-credits"]')?.getAttribute("data-enabled") === "1");
-    check(`${w}px activar en /planes: guardado en el servidor (fotos, vídeos y voz)`, (await auto(A.uid)) === true);
-    await box.scrollIntoViewIfNeeded();
-    if (SHOTS) await page.screenshot({ path: `${SHOTS}/f3-planes-auto-${w}.png` });
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/f3-planes-${w}.png`, fullPage: true });
+    const retired = await A.api.post("/api/account/auto-credits", { data: { enabled: true } });
+    check(`${w}px la ruta de autorización automática ya no existe (404) y nada cambia en el servidor`, retired.status() === 404 && (await auto(A.uid)) === false, String(retired.status()));
     await page.goto("/cuenta");
     await page.getByText("Información legal").first().waitFor();
-    check(`${w}px /cuenta: sin interruptor (la opción está solo en Planes y créditos), con enlace`,
-      (await page.getByTestId("auto-credits").count()) === 0 && (await page.getByTestId("voice-credits").count()) === 0 && /uso automático de créditos están en/.test(await page.locator("main").innerText()));
-    await page.goto("/planes");
-    await box.waitFor();
-    check(`${w}px tras recargar (otra sesión o dispositivo lee lo mismo): sigue activado`, (await box.getAttribute("data-enabled")) === "1");
-    await page.getByTestId("auto-credits-toggle").click();
-    await page.waitForFunction(() => document.querySelector('[data-testid="auto-credits"]')?.getAttribute("data-enabled") === "0");
-    check(`${w}px desactivar en /planes: guardado en el servidor (false en los tres)`, (await auto(A.uid)) === false);
+    check(`${w}px /cuenta: sin interruptores, con enlace a Planes y créditos`,
+      (await page.getByTestId("auto-credits").count()) === 0 && (await page.getByTestId("voice-credits").count()) === 0 && /Tu plan, tus prestaciones, tus créditos y tus movimientos están en/.test(await page.locator("main").innerText()));
     check(`${w}px sin errores de página`, errs.length === 0, errs.join(" | "));
     await ctx.close();
 
@@ -93,8 +83,8 @@ const auto = async (uid) => { const x = await sb(`/__billing?user=${uid}`); retu
   const p = await ctx.newPage();
   await p.goto("/");
   const html = await p.content();
-  check("FAQ: pregunta de notas de voz con la autorización voluntaria y 1 crédito por nota adicional",
-    html.includes("¿Cómo funcionan las notas de voz?") && html.includes(LABEL) && /cada nota adicional consume 1(&nbsp;|\s| )crédito/.test(html));
+  check("FAQ: notas de voz con «Escuchar en voz» (1 crédito, solo si se pide) y sin uso automático",
+    html.includes("¿Cómo funcionan las notas de voz?") && !html.includes(LABEL) && /pulsas «Escuchar en voz»: cuesta 1(&nbsp;|\s| )crédito/.test(html) && html.includes("Nunca se gastan créditos sin que lo pidas"));
   check("FAQ: bajada al final del periodo, elección explícita, eliminación definitiva sin recuperación; cancelación e impago sin borrar",
     html.includes("final del periodo que ya has pagado") && html.includes("Las demás se eliminan definitivamente ese día") && html.includes("no se pueden recuperar") && html.includes("no se borra ninguna")
       && html.includes("Eliminar una pareja es definitivo") && !/puedes recuperarlas|podrás recuperar/.test(html));

@@ -61,7 +61,7 @@ const chatPath = async (req, base = "") => `/chat?p=${(await (await req.get(base
   check("landing: «Popular» una sola vez y en Basic", (await lp.locator("#planes >> text=Popular").count()) === 1 && (await lp.locator("[data-testid=plan-basic] >> text=Popular").count()) === 1);
   check("landing: precios del catálogo (9,99 € y 19,99 €)", /9,99\s€/.test(await lp.locator("[data-testid=plan-basic]").innerText()) && /19,99\s€/.test(await lp.locator("[data-testid=plan-premium]").innerText()));
   check("landing: sin el párrafo «Todos incluyen su memoria…» antes de las tarjetas de planes (retirado del diseño)", !/Todos incluyen su memoria/.test(landingText));
-  check("landing: créditos explicados (horas, fotos, notas y vídeos; con confirmación)", /añadir horas de conversación/.test(await lp.locator("[data-testid=credits-box]").innerText()) && /confirmación/.test(await lp.locator("[data-testid=credits-box]").innerText()));
+  check("landing: créditos explicados (horas, fotos, notas y vídeos; solo se gastan cuando tú lo eliges)", /añadir horas de conversación/.test(await lp.locator("[data-testid=credits-box]").innerText()) && /solo se\s+gastan cuando tú lo eliges/.test(await lp.locator("[data-testid=credits-box]").innerText()));
   check("landing: «Elegir Basic» lleva a /planes", (await lp.locator("[data-testid=plan-basic] a").getAttribute("href")) === "/planes");
   check("landing: la edad se declara (no «verificar»)", !/exigimos verificar la edad/.test(landingText));
   const landingBasic = await features(lp, "plan-basic");
@@ -82,7 +82,7 @@ const chatPath = async (req, base = "") => `/chat?p=${(await (await req.get(base
   // 3. /planes con prueba activa: contador y mismas prestaciones que la landing
   await p.goto(BASE + "/planes");
   await p.waitForSelector("[data-testid=usage-panel]");
-  check("/planes: tiempo de la prueba (30 min de 30 min)", /30 min de 30 min/.test(await p.locator("[data-usage=chat]").innerText()), await p.locator("[data-usage=chat]").innerText());
+  check("/planes: tiempo de la prueba (30 min disponibles de 30 min)", /30 min disponibles[\s\S]*de 30 min incluidas en tu prueba gratuita/.test(await p.locator("[data-usage=chat]").innerText()), await p.locator("[data-usage=chat]").innerText());
   check("/planes: «Popular» en Basic", (await p.locator("[data-testid=plan-basic] >> text=Popular").count()) === 1);
   check("/planes: prestaciones de Basic idénticas a la landing", JSON.stringify(await features(p, "plan-basic")) === JSON.stringify(landingBasic), (await features(p, "plan-basic")).join(" | "));
   check("/planes: prestaciones de Premium idénticas a la landing", JSON.stringify(await features(p, "plan-premium")) === JSON.stringify(landingPremium));
@@ -90,7 +90,7 @@ const chatPath = async (req, base = "") => `/chat?p=${(await (await req.get(base
   check("/planes: sin textos prohibidos", !FORBIDDEN.test(planesText), (planesText.match(FORBIDDEN) ?? [""])[0]);
   check("/planes: créditos para añadir horas, fotos, notas y vídeos", /añadir horas de conversación/.test(await p.locator("main").innerText()));
 
-  // 4. Chat: contador solo cuando queda poco (≤ 10 min o ≤ 20 %), con datos del servidor
+  // 4. Chat (rediseño): aviso solo con ≈10 % restante (3 min de 30), cerrable, con datos del servidor
   await sb(`/__time?user=${uid}&trial=1100`);
   await p.goto(BASE + (await chatPath(p.request, BASE)));
   const box = p.locator("textarea[aria-label^='Mensaje para']");
@@ -104,26 +104,28 @@ const chatPath = async (req, base = "") => `/chat?p=${(await (await req.get(base
   };
   await sb(`/__time?user=${uid}&trial=1250`);
   await send("Hola, ¿qué tal?");
+  check("tras un mensaje con 9 min por delante: todavía sin aviso (no interrumpe)", (await p.locator("[data-testid=time-counter]").count()) === 0);
+  await sb(`/__time?user=${uid}&trial=1640`);
+  await send("¿Sigues ahí?");
   const counterText = await p.locator("[data-testid=time-counter]").innerText().catch(() => "");
-  check("tras un mensaje con 9 min por delante: «Te quedan 9 min de tu prueba gratuita»", counterText.includes("Te quedan 9 min de tu prueba gratuita"), counterText);
-  check("el contador enlaza a /planes y ofrece añadir 1 h (no habla de mensajes)", (await p.locator("[data-testid=time-counter] a[href='/planes']").count()) === 1 && /Añadir 1 h/.test(counterText) && !/mensaje/i.test(counterText));
+  check("con 2 min 40 s por delante: «Te queda poco tiempo de tu prueba gratuita», cerrable y sin hablar de mensajes", counterText.includes("Te queda poco tiempo de tu prueba gratuita") && (await p.getByTestId("time-low-close").count()) === 1 && !/mensaje/i.test(counterText), counterText);
   if (SHOTS) for (const [w, h] of [[320, 568], [390, 844], [1440, 900]]) { await p.setViewportSize({ width: w, height: h }); await p.waitForTimeout(150); await p.screenshot({ path: `${SHOTS}/chat-contador-${w}.png` }); }
   await p.setViewportSize({ width: 412, height: 839 });
 
   await sb(`/__time?user=${uid}&trial=1750`);
   await p.reload();
   await box.waitFor();
-  check("con 50 s por delante (recarga): «Te queda menos de 1 min de tu prueba gratuita»", (await p.locator("[data-testid=time-counter]").innerText()).includes("Te queda menos de 1 min de tu prueba gratuita"));
+  check("con 50 s por delante (recarga): el aviso sigue visible", (await p.locator("[data-testid=time-counter]").innerText()).includes("Te queda poco tiempo de tu prueba gratuita"));
   const before = await p.locator("main:visible p.whitespace-pre-wrap").count();
   // El último mensaje se escribe tras 55 s: con él se agota el tiempo; la respuesta llega igualmente.
   await sb(`/__time?user=${uid}&trial=1750&last=55`);
   await send("Último mensaje de la prueba");
   await p.waitForSelector("[data-testid=time-ended]");
   const ended = await p.locator("[data-testid=time-ended]").innerText();
-  check("último mensaje: respuesta recibida y prueba terminada", (await p.locator("main:visible p.whitespace-pre-wrap").count()) === before + 2 && /Has terminado tu prueba gratuita/.test(ended), ended.replace(/\n/g, " | "));
-  check("fin de prueba: planes y «Añadir 1 hora · 2 créditos» (con confirmación, sin cobrar al mostrarse)", (await p.locator("[data-testid=time-ended] a[href='/planes']").count()) === 1 && /Añadir 1 hora · 2 créditos/.test(ended));
-  check("fin de prueba: se explica que la conversación se guarda", /se guardan/.test(ended));
-  check("fin de prueba: sin compositor ni aviso de pago apilado", (await box.count()) === 0 && (await p.locator("text=Comprar créditos").count()) === 0);
+  check("último mensaje: respuesta recibida y prueba terminada", (await p.locator("main:visible p.whitespace-pre-wrap").count()) === before + 2 && /Sigue conversando/.test(ended) && /Has utilizado el tiempo de tu prueba gratuita/.test(ended), ended.replace(/\n/g, " | "));
+  check("fin de prueba sin créditos: «Ver planes» primero y «Comprar créditos» (sin cobrar nada al mostrarse)", (await p.getByTestId("time-primary").getAttribute("data-action")) === "plans" && (await p.getByTestId("time-secondary").getAttribute("data-action")) === "buy" && (await p.getByTestId("buy-hour").count()) === 0);
+  check("fin de prueba: se explica que la conversación se guarda", /se guarda/.test(ended));
+  check("fin de prueba: sin compositor ni aviso de pago apilado", (await box.count()) === 0 && (await p.locator("[data-notice=paywall]").count()) === 0);
   if (SHOTS) for (const [w, h] of VIEWPORTS) { await p.setViewportSize({ width: w, height: h }); await p.waitForTimeout(150); await p.screenshot({ path: `${SHOTS}/chat-fin-prueba-${w}.png` }); }
   await p.setViewportSize({ width: 412, height: 839 });
   const kept = await p.locator("main:visible p.whitespace-pre-wrap").count();
@@ -139,13 +141,13 @@ const chatPath = async (req, base = "") => `/chat?p=${(await (await req.get(base
   await box.fill("Mensaje desde otra pestaña");
   await p.click("[aria-label=Enviar]");
   await p.waitForSelector("[data-testid=time-ended]");
-  check("402 time_exhausted: pasa a «prueba terminada» con la misma salida", (await p.locator("[data-testid=time-ended] [data-testid=buy-hour]").count()) === 1);
+  check("402 time_exhausted: pasa a «Sigue conversando» con la misma salida", (await p.locator("[data-testid=time-ended] [data-testid=time-primary]").count()) === 1);
   check("402: el mensaje no enviado no aparece como enviado", !(await p.locator("main:visible").innerText()).includes("Mensaje desde otra pestaña"));
 
   await p.goto(BASE + "/planes");
   await p.waitForSelector("[data-testid=usage-panel]");
   const usageEnded = await p.locator("[data-testid=usage-panel]").innerText();
-  check("/planes con la prueba agotada: 0 min de 30 min, aviso y cómo seguir", /0 min de 30 min/.test(usageEnded) && (await p.locator("[data-testid=usage-warning]").count()) === 1 && (await p.locator("[data-testid=usage-panel] [data-testid=buy-hour]").count()) === 1, usageEnded.replace(/\n/g, " | ").slice(0, 200));
+  check("/planes con la prueba agotada: «Sin tiempo disponible», la regla de uso y cómo seguir (planes y créditos)", /Sin tiempo disponible/.test(usageEnded) && (await p.getByTestId("usage-rule").count()) === 1 && (await p.getByTestId("buy-credits").count()) === 1 && (await p.getByTestId("change-plan").count()) === 1, usageEnded.replace(/\n/g, " | ").slice(0, 200));
   if (SHOTS) for (const [w, h] of VIEWPORTS) { await p.setViewportSize({ width: w, height: h }); await p.waitForTimeout(150); await p.screenshot({ path: `${SHOTS}/planes-prueba-agotada-${w}.png`, fullPage: true }); }
   await p.setViewportSize({ width: 412, height: 839 });
 
@@ -169,7 +171,7 @@ const chatPath = async (req, base = "") => `/chat?p=${(await (await req.get(base
   await p.reload();
   await p.waitForSelector("[data-testid=current-plan]");
   check("/planes Premium: plan actual Premium y «Popular» sigue en Basic", (await p.locator("[data-testid=current-plan]").innerText()) === "Premium" && (await p.locator("[data-testid=plan-basic] >> text=Popular").count()) === 1);
-  check("/planes Premium: muestra 50 h, notas de voz y vídeos incluidos", /de 50 h/.test(await p.locator("[data-usage=chat]").innerText()) && /\d+ de 30/.test(await p.locator("[data-usage=audio]").innerText()) && /\d+ de 5/.test(await p.locator("[data-usage=video]").innerText()));
+  check("/planes Premium: muestra 50 h, notas de voz y vídeos incluidos", /de 50 h/.test(await p.locator("[data-usage=chat]").innerText()) && /de 30 incluidas/.test(await p.locator("[data-usage=audio]").innerText()) && /de 5 incluidos/.test(await p.locator("[data-usage=video]").innerText()));
   if (SHOTS) for (const [w, h] of [[390, 844], [1440, 900]]) { await p.setViewportSize({ width: w, height: h }); await p.waitForTimeout(150); await p.screenshot({ path: `${SHOTS}/planes-premium-${w}.png`, fullPage: true }); }
   await sb(`/__plan?user=${uid}&id=none`);
   await ctx.close();
@@ -178,7 +180,7 @@ const chatPath = async (req, base = "") => `/chat?p=${(await (await req.get(base
   const ctx2 = await b.newContext({ extraHTTPHeaders: ORIGIN });
   const uid2 = await signup(ctx2, `fase2b-${Date.now()}@test.local`);
   await fetch(`${SB}/__seed`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ user: uid2, portrait: fs.readFileSync(PORTRAIT).toString("base64") }) });
-  await sb(`/__time?user=${uid2}&trial=1300`);
+  await sb(`/__time?user=${uid2}&trial=1650`); // ≤10 % restante: el contador solo aparece entonces (rediseño 0030)
   const cookies = await ctx2.cookies();
   for (const [w, h] of VIEWPORTS) {
     const c = await b.newContext({ viewport: { width: w, height: h }, isMobile: w < 768, hasTouch: w < 768, extraHTTPHeaders: ORIGIN });

@@ -45,8 +45,12 @@ async function login(api, email) {
     const before = await billing();
     const vs0 = await ven("/__state");
     const st0 = await sb("/__messages");
-    const r = await api.post("/api/chat/video", { data: { partnerId, request: req, fromChat: true, idempotencyKey: crypto.randomUUID(), confirmCredits: true, ...extra } });
-    const j = await r.json();
+    // Rediseño (0030): sin cuota, la petición deja una tarjeta bloqueada (sin llamar a Venice); el toque con el precio
+    // a la vista (offerId + expectedCredits) es lo que genera el vídeo.
+    let r = await api.post("/api/chat/video", { data: { partnerId, request: req, fromChat: true, idempotencyKey: crypto.randomUUID(), ...extra } });
+    let j = await r.json();
+    const card = j.messages?.find((m) => m.status === "locked" && m.offer);
+    if (card) { r = await api.post("/api/chat/video", { data: { partnerId, offerId: card.offer.id, expectedCredits: 5 } }); j = await r.json(); }
     const vs = await ven("/__state");
     const after = await billing();
     const newHolds = after.holds.slice(before.holds.length);
@@ -123,7 +127,8 @@ async function login(api, email) {
     v.status === 422 && v.j.stage === "identity_check" && v.j.rule === "identity_mismatch" && v.queued === 0 && v.edits.length === 2 && released(v) && /No se han descontado créditos/.test(v.j.error) && nothingStored(v),
     `${v.status} ${v.j.stage} ${v.j.rule} ${v.j.error ?? ""}`);
   check("…el registro de consumo queda «failed» con el coste de las 2 imágenes (0,06 $)", ev?.outcome === "failed" && Math.abs(ev?.cost - 0.06) < 1e-9, `${ev?.outcome} ${ev?.cost}`);
-  check("…el aviso queda en el chat como fallo (nunca un envío simulado)", v.j.notice?.status === "failed" && /No se ha podido generar el vídeo/.test(v.j.notice?.content ?? ""));
+  // Rediseño (0030): el fallo se muestra en la propia tarjeta (que permite reintentar), sin añadir avisos al chat.
+  check("…el fallo vuelve a la tarjeta para reintentar (sin aviso aparte ni envío simulado)", !v.j.notice && /No se han descontado créditos/.test(v.j.error ?? "") && v.j.messages === undefined);
 
   for (const [mode, label] of [["unsure", "dudoso (cambio de aspecto que no sabe explicar)"], ["hidden", "cara no comparable (de espaldas, lejos)"], ["low", "«otra persona» con confianza baja"]]) {
     await fetch(VEN + `/__identity?mode=${mode}`);
@@ -159,8 +164,8 @@ async function login(api, email) {
   st = await deliver(v);
   check("el proveedor de vídeo rechaza el vídeo después -> fallido y reserva liberada (sin cobro)", v.status === 200 && st.status === "failed" && (await billing()).holds.at(-1).status === "released", `${st.status}`);
   v = await video("[[new_scene_empty]] un vídeo en la playa");
-  check("plan inválido (imagen nueva sin descripción) con petición concreta -> 503 reintentar, sin reserva ni imagen ni vídeo",
-    v.status === 503 && v.j.rule === "plan_failed" && v.newHolds.length === 0 && v.edits.length === 0 && v.queued === 0, `${v.status} ${v.j.rule}`);
+  check("plan inválido (imagen nueva sin descripción) con petición concreta -> 503 reintentar, reserva liberada, sin cobro, imagen ni vídeo",
+    v.status === 503 && v.j.rule === "plan_failed" && v.newHolds.every((h) => h.status === "released") && v.after.balance === v.before.balance && v.after.reserved === v.before.reserved && v.edits.length === 0 && v.queued === 0, `${v.status} ${v.j.rule}`);
   await sb(`/__credits?user=${uid}&n=-${(await billing()).balance}`);
   v = await video("[[new_scene]] un vídeo en la playa");
   check("sin créditos -> 402 antes de generar ninguna imagen (nada gastado)", v.status === 402 && v.edits.length === 0 && v.queued === 0 && v.identity.length === 0, `${v.status} edits=${v.edits.length}`);
@@ -170,8 +175,10 @@ async function login(api, email) {
   v = await video("[[portrait_scene]] un beso a la cámara");
   q = logs("queued").at(-1);
   check("el retrato ya encaja -> se anima el retrato (sin imagen nueva ni control de identidad)", v.status === 200 && v.edits.length === 0 && v.identity.length === 0 && q?.refSource === "portrait" && v.vs.queueShas.at(-1) === portraitSha, `${v.status} ${q?.refSource}`);
-  const ph = await api.post("/api/chat/photo", { data: { partnerId, request: "una foto en el sofá", fromChat: false, idempotencyKey: crypto.randomUUID(), confirmCredits: true } });
-  const phMsg = (await ph.json()).messages?.find((m) => m.kind === "image");
+  let phj = await (await api.post("/api/chat/photo", { data: { partnerId, request: "una foto en el sofá", fromChat: false, idempotencyKey: crypto.randomUUID() } })).json();
+  const phCard = phj.messages?.find((m) => m.status === "locked" && m.offer);
+  if (phCard) phj = await (await api.post("/api/chat/photo", { data: { partnerId, offerId: phCard.offer.id, expectedCredits: 1 } })).json();
+  const phMsg = phj.messages?.find((m) => m.kind === "image" && m.status === "ready");
   v = await video("");
   q = logs("queued").at(-1);
   check("sin escena concreta («mándame un vídeo») -> se reutiliza la última foto, sin imagen nueva", v.status === 200 && v.edits.length === 0 && v.identity.length === 0 && q?.refSource === "chat_photo" && q?.refMessageId === phMsg?.id, `${v.status} ${q?.refSource}`);
@@ -179,7 +186,7 @@ async function login(api, email) {
   q = logs("queued").at(-1);
   check("foto mencionada por posición -> manda sobre la escena nueva del plan (sin imagen nueva)", v.status === 200 && v.edits.length === 0 && q?.refReason === "explicit_ordinal", `${v.status} ${q?.refReason}`);
   v = await video("un vídeo yendo de la playa a casa y luego a la cama [[plan_infeasible]]");
-  check("varias escenas en 5 s -> no viable: se explica sin moderar, reservar ni generar", v.status === 422 && /5 segundos/.test(v.j.error) && v.newHolds.length === 0 && v.edits.length === 0 && v.queued === 0, `${v.status} ${v.j.error ?? ""}`);
+  check("varias escenas en 5 s -> no viable: se explica sin cobrar (reserva liberada) ni generar", v.status === 422 && /5 segundos/.test(v.j.error) && v.newHolds.every((h) => h.status === "released") && v.after.balance === v.before.balance && v.after.reserved === v.before.reserved && v.edits.length === 0 && v.queued === 0, `${v.status} ${v.j.error ?? ""}`);
 
   await api.dispose();
   console.log(`\n${pass} passed, ${fail} failed`);

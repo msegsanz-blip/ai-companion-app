@@ -4,7 +4,7 @@
 set -euo pipefail
 DIR="$(cd "$(dirname "$0")" && pwd)"
 "$DIR/run-migrations.sh" kascai_test >/dev/null
-for t in accounts billing limits locked-media payments single-use-keys hold-expiry late-settlement account-deletion multi-partner storage-writes media-provenance voice-billing bloque-c-checks memory-d1 compat-0023-deployed partner-identity plans-quotas email-outbox auto-credits; do psql -X -q -d kascai_test -f "$DIR/$t.test.sql" 2>&1; done | sed -n 's/^psql:[^ ]* WARNING:  //p; s/^WARNING:  //p; /ERROR/p'
+for t in accounts billing limits locked-media payments single-use-keys hold-expiry late-settlement account-deletion multi-partner storage-writes media-provenance voice-billing bloque-c-checks memory-d1 compat-0023-deployed partner-identity plans-quotas email-outbox auto-credits locked-offers; do psql -X -q -d kascai_test -f "$DIR/$t.test.sql" 2>&1; done | sed -n 's/^psql:[^ ]* WARNING:  //p; s/^WARNING:  //p; /ERROR/p'
 "$DIR/concurrency.test.sh" kascai_test
 "$DIR/expiry-concurrency.test.sh" kascai_test
 "$DIR/partners-concurrency.test.sh" kascai_test
@@ -25,3 +25,4 @@ for t in accounts billing limits locked-media payments single-use-keys hold-expi
 "$DIR/rollback-0026.test.sh"
 "$DIR/email-dispatch-cron.test.sh"
 "$DIR/migration-0029.test.sh"
+"$DIR/migration-0030.test.sh"

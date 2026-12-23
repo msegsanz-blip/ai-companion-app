@@ -106,7 +106,7 @@ export const portraitContext = (name: string, appearance: string, age?: number) 
 /* --------------------------------------------------------- Trabajos de vídeo */
 
 /** holdId: reserva de cobro del vídeo (Supabase); se confirma al terminar y se libera si falla. */
-export type VideoJob = { queueId: string; model: string; downloadUrl: string | null; messageId: string; issuedAt: number; holdId?: string; frameModel?: string; frameImages?: number };
+export type VideoJob = { queueId: string; model: string; downloadUrl: string | null; messageId: string; issuedAt: number; holdId?: string; frameModel?: string; frameImages?: number; offerId?: string; usageKey?: string };
 
 /**
  * Plazo de una generación de vídeo: mientras no se cumple, un vídeo que Venice sigue procesando se considera activo y

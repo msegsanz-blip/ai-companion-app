@@ -115,7 +115,6 @@ test("cookies: el inventario coincide con las cookies y claves que usa el códig
     ["age_blocked", "app/api/verificar-edad/route.ts"],
     ["kascai_terms", "lib/auth/post-login.ts"],
     ["kascai.partner", "lib/client/api.ts"],
-    ["kascai.voiceHint", "lib/kascai/feature-offer.ts"],
     ["kascai.mediaDraft", "lib/kascai/feature-offer.ts"],
   ]) {
     assert.ok(src(file).includes(name), `${name} ya no está en ${file}`);

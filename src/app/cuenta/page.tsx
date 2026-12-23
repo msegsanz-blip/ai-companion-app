@@ -79,7 +79,7 @@ export default function AccountPage() {
             )}
           </p>
           <p className="mt-3 text-sm text-ink-soft">
-            Tu plan, tus créditos, tus movimientos y el uso automático de créditos están en <Link href="/planes" className="font-semibold text-ink underline">Planes y créditos</Link>.
+            Tu plan, tus prestaciones, tus créditos y tus movimientos están en <Link href="/planes" className="font-semibold text-ink underline">Planes y créditos</Link>.
           </p>
         </section>
 
