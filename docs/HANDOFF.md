@@ -12,7 +12,7 @@
   `messages.status` admite `'locked'`; tabla `content_offers` (RLS: lectura propia; escritura solo con funciones
   definer de `service_role`); `billing_reserve_explicit` (prueba visible → plan → créditos solo con confirmación;
   sin fotos difuminadas ni uso automático), `billing_reserve_voice_explicit`, `offer_create`, `offer_begin` (bloqueo de
-  fila: dos dispositivos o doble toque → una reserva y `in_progress`), `offer_settle`. **No aplicada a Supabase**:
+  fila: dos dispositivos o doble toque → una reserva y `in_progress`), `offer_settle`. **Aplicada en Supabase el 2026-12-23 por el titular** (mensajes 83, tarjetas 0, ofertas 0, monederos 2) y código publicado en Preview (`44397e6`, Vercel success). Antes de aplicarla:
   paquete probado en réplica local en `scratchpad/apply30/` (`aplicar-0030.sql`, `revertir-0030.sql`); pendiente de
   autorización. No se puede publicar el código sin 0030 (Preview comparte Supabase).
 - **Fotos y vídeos**: agotado lo incluido, el servidor guarda un mensaje `locked` + oferta y NO llama a Venice. La

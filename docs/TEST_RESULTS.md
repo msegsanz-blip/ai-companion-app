@@ -1,5 +1,14 @@
 # Resultados de pruebas
 
+## 2026-12-23 · 0030 aplicada y rediseño publicado en Preview
+- `aplicar-0030.sql` ejecutado por el titular en Supabase: mensajes 83, tarjetas_bloqueadas 0, ofertas 0, monederos 2
+  (sin datos modificados; comprobaciones previas y posteriores superadas dentro de la transacción).
+- Push de `3cb5bc0`, `752eee3` y `44397e6` a `claude/kascai-diseno`; despliegue de Vercel Preview: **success**.
+- Comprobación automática de la Preview: **no posible** (protección SSO de Vercel, B-10: todas las rutas responden 302 al
+  inicio de sesión de Vercel). No se ha intentado eludirla. `main` sigue en `27ce0fb`; Producción sin cambios.
+- Validado solo en simulación (Supabase, Venice y Stripe simulados): ver la entrada siguiente y locked-offers 52/52.
+  Pendiente: prueba manual del titular en la Preview con su sesión.
+
 ## 2026-12-23 · Rediseño de consumo: tarjetas bloqueadas, «Escuchar en voz», tiempo y Planes (0030 solo local) — sin coste
 - PostgreSQL 16 local: `npm run test:db` **720 PASS / 0 FAIL**, con `locked-offers.test.sql` (reserva explícita sin uso
   automático, prueba de 1 foto, plan primero, insuficientes sin saldo negativo, clave repetida, doble toque y dos
