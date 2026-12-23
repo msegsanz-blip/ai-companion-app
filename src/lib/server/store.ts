@@ -115,6 +115,14 @@ const toMessage = (r: MessageRow): ChatMessage => ({
   createdAt: r.created_at,
 });
 
+/**
+ * Audio de la pareja aún bloqueado (mensaje de texto en estado 'locked', con su tarjeta «audio»): el texto que se
+ * locutará al desbloquearlo NO se envía al navegador. El servidor lo conserva para la conversación, la memoria y la
+ * síntesis. Usar en toda respuesta que lleve mensajes al navegador.
+ */
+export const isLockedAudio = (m: Pick<ChatMessage, "status" | "kind" | "role">) => m.status === "locked" && m.kind === "text" && m.role === "assistant";
+export const forBrowser = (messages: ChatMessage[]): ChatMessage[] => messages.map((m) => (isLockedAudio(m) ? { ...m, content: "" } : m));
+
 /** Marca qué mensajes tienen contenido bloqueado (lectura con la sesión del usuario: RLS). */
 async function withLockState(session: Session, messages: ChatMessage[]): Promise<ChatMessage[]> {
   return withOffers(session, await withLegacyLocks(session, messages));

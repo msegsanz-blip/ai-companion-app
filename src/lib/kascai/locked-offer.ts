@@ -49,13 +49,15 @@ export const upgradeHelps = (kind: OfferKind, snap: BillingSnapshot | null) => u
 export function offerCardView(kind: OfferKind, name: string, snap: BillingSnapshot | null): OfferCardView {
   const price = snap?.prices[kind] ?? FALLBACK_PRICE[kind];
   const caption = kind === "video_5s" ? "Vídeo · 5 segundos" : null;
-  const what = kind === "photo" ? "foto" : kind === "video_5s" ? "vídeo" : "nota de voz";
-  const article = kind === "video_5s" ? "este" : "esta";
+  const what = kind === "photo" ? "foto" : kind === "video_5s" ? "vídeo" : "audio";
+  // Género gramatical: «esta foto», «este vídeo», «este audio».
+  const masculine = kind !== "photo";
+  const article = masculine ? "este" : "esta";
   if (includedLeft(kind, snap) > 0) {
     return {
-      title: kind === "video_5s" ? `Un vídeo de ${name} para ti` : kind === "photo" ? `Una foto de ${name} para ti` : `Escucha a ${name}`,
+      title: kind === "video_5s" ? `Un vídeo de ${name} para ti` : kind === "photo" ? `Una foto de ${name} para ti` : `Un audio de ${name} para ti`,
       caption,
-      primary: { label: kind === "audio" ? "Escuchar en voz · incluida en tu plan" : `Recibir ${what} · ${kind === "video_5s" ? "incluido" : "incluida"} en tu plan`, action: "unlock" },
+      primary: { label: `Recibir ${what} · ${masculine ? "incluido" : "incluida"} en tu plan`, action: "unlock" },
       secondary: null,
       balanceLine: null,
       price: 0,
@@ -67,9 +69,9 @@ export function offerCardView(kind: OfferKind, name: string, snap: BillingSnapsh
   const balanceLine = balance === null ? null : `Tienes ${creditsText(balance)}`;
   if (balance !== null && balance >= price) {
     return {
-      title: kind === "video_5s" ? `Un vídeo de ${name} para ti` : kind === "photo" ? `Desbloquea esta foto de ${name}` : `Escucha a ${name}`,
+      title: kind === "video_5s" ? `Un vídeo de ${name} para ti` : `Desbloquea ${article} ${what} de ${name}`,
       caption,
-      primary: { label: kind === "audio" ? `Escuchar en voz · ${creditsText(price)}` : `Desbloquear · ${creditsText(price)}`, action: "unlock" },
+      primary: { label: `Desbloquear · ${creditsText(price)}`, action: "unlock" },
       secondary: helps ? { label: "Ver planes", action: "plans" } : null,
       balanceLine,
       price,
@@ -77,13 +79,7 @@ export function offerCardView(kind: OfferKind, name: string, snap: BillingSnapsh
     };
   }
   return {
-    // Voz: con suscripción, lo incluido se agotó este mes; sin ella (prueba o sin plan), cómo conseguirlas.
-    title:
-      kind === "audio"
-        ? snap?.plan
-          ? "Has utilizado las notas de voz incluidas este mes"
-          : "Escucha a tu pareja con un plan de suscripción o utilizando créditos"
-        : `Desbloquea ${article} ${what} de ${name}`,
+    title: `Desbloquea ${article} ${what} de ${name}`,
     caption,
     primary: helps ? { label: "Ver planes", action: "plans" } : { label: "Comprar créditos", action: "buy" },
     secondary: helps ? { label: "Comprar créditos", action: "buy" } : null,
@@ -91,6 +87,17 @@ export function offerCardView(kind: OfferKind, name: string, snap: BillingSnapsh
     price,
     included: false,
   };
+}
+
+/**
+ * Compatibilidad: «Escuchar en voz» en los mensajes anteriores a las tarjetas de audio (texto ya visible). Mismas reglas
+ * de botones; solo cambian los textos.
+ */
+export function listenOfferView(name: string, snap: BillingSnapshot | null): OfferCardView {
+  const v = offerCardView("audio", name, snap);
+  if (v.included) return { ...v, title: `Escucha a ${name}`, primary: { label: "Escuchar en voz · incluida en tu plan", action: "unlock" } };
+  if (v.primary.action === "unlock") return { ...v, title: `Escucha a ${name}`, primary: { label: `Escuchar en voz · ${creditsText(v.price)}`, action: "unlock" } };
+  return { ...v, title: snap?.plan ? "Has utilizado las notas de voz incluidas este mes" : "Escucha a tu pareja con un plan de suscripción o utilizando créditos" };
 }
 
 /* ------------------------------------------------------------------ Tiempo de conversación agotado */

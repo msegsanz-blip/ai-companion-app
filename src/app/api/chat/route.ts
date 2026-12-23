@@ -24,7 +24,7 @@ import { audioExt } from "@/lib/venice/models";
 import { logVoice, SPOKEN_REPLY_MAX_TOKENS, SPOKEN_REPLY_RULE, synthesizeReply, type SpokenReply } from "@/lib/voice/server";
 import { cleanTranscript, deniesVoiceNotes, isVoiceRejection, removeVoiceDenial, toSpokenText, voiceFailureNotice, voiceSafeReply } from "@/lib/voice/text";
 import { wantsSpokenReply } from "@/lib/voice/intent";
-import { DuplicateMessageError, insertMessages, listMessageAudio, messageAudioPath, replayMessage, saveMediaForCharacter, uploadMedia, type Session } from "@/lib/server/store";
+import { DuplicateMessageError, forBrowser, fulfillLockedMessage, insertMessages, listMessageAudio, messageAudioPath, replayMessage, saveMediaForCharacter, uploadMedia, type Session } from "@/lib/server/store";
 import { captureDelivered, offerCreate, release, reserveVoiceExplicit, type VoiceReservation } from "@/lib/server/billing";
 import { aiAbort, aiBegin, aiEnd, chatTick, chatTimeStatus, sourceOf, timeExhaustedResponse, usageBegin, usageFinish, usageLimitResponse } from "@/lib/server/quotas";
 import { asrCost, sumCosts, tokensCost, ttsCost } from "@/lib/server/costs";
@@ -61,7 +61,7 @@ export async function POST(request: Request) {
   let voiceHold: { session: Session; id: string } | null = null;
   let voiceUsage: { session: Session; key: string; source: string | null; credits: number } | null = null;
   let voiceNotice: VoiceNotice | null = null;
-  // Respuesta escrita en lugar de la nota de voz pedida (sin cuota): se le añade «Escuchar en voz» (0030).
+  // Nota de voz pedida sin prestación incluida: la respuesta se guarda como audio BLOQUEADO (tarjeta «audio», 0030).
   let voiceOfferFor: string | null = null;
   // El turno no termina en una respuesta entregada (no se entiende, se bloquea, falla…): no consume tiempo.
   const notDelivered = async (outcome: "failed" | "blocked") => {
@@ -387,10 +387,15 @@ export async function POST(request: Request) {
         return await concurrentDuplicate();
       } else {
         speak = false;
-        // Sin notas incluidas (rediseño 0030): nunca se cobra una nota de voz sin pedirla. La pareja responde por
-        // escrito y el mensaje lleva «Escuchar en voz»; el audio solo se genera si el usuario lo pulsa.
-        if (r.outcome === "confirmation_required" || r.outcome === "insufficient_credits") voiceOfferFor = reply.id;
-        else voiceNotice = voiceUnavailable(r);
+        // Sin notas incluidas (0030): la respuesta pedida en audio no se convierte en una escrita. Se guarda como audio
+        // bloqueado con el texto EXACTO que se locutará al desbloquearlo (nunca se genera otra respuesta), sin llamar al
+        // TTS ni cobrar nada; el navegador solo ve la tarjeta. Una frase de rechazo de la moderación no se cobra como
+        // audio: se entrega escrita, como cualquier rechazo.
+        if ((r.outcome === "confirmation_required" || r.outcome === "insufficient_credits") && out.allowed) {
+          voiceOfferFor = reply.id;
+          reply.content = spokenText;
+          reply.status = "locked";
+        } else voiceNotice = voiceUnavailable(r);
         if (begun === "ok") await usageFinish(ctx.session, usageKey, { outcome: "blocked", source: "none" });
         logVoice({ ref, op: "billing", outcome: r.outcome, kind: r.kind, credits: r.credits, auto: r.auto_enabled });
       }
@@ -484,6 +489,12 @@ export async function POST(request: Request) {
       if (voiceOfferFor) {
         const offerId = await offerCreate(ctx.session, ctx.character.id, voiceOfferFor, "audio", "").catch(() => null);
         if (offerId) messages = messages.map((m) => (m.id === voiceOfferFor ? { ...m, offer: { id: offerId, kind: "audio" as const, status: "open" as const } } : m));
+        else {
+          // Sin tarjeta (fallo de la base de datos) el audio no podría desbloquearse nunca: se muestra la respuesta.
+          const shown = await fulfillLockedMessage(ctx.session, voiceOfferFor, { status: "ready", content: reply.content }).catch(() => null);
+          messages = messages.map((m) => (m.id === voiceOfferFor ? (shown ?? { ...m, status: "ready" as const }) : m));
+          logVoice({ ref, op: "offer", outcome: "create_failed" });
+        }
       }
     }
     if (photo && ctx.mode === "local") messages = [{ ...userMsg, mediaUrl: photo.dataUrl }, ...answers];
@@ -499,7 +510,7 @@ export async function POST(request: Request) {
     // Modo local: memoria y cursor nuevos para el navegador (la respuesta se entrega también si la voz falla).
     const memoryOut = localMemory ? { memory: localMemory.memory, memoryCursor: localMemory.cursor } : {};
     const time = await delivered();
-    return NextResponse.json({ messages, ...memoryOut, ...(audioResult ? { audio: audioResult } : {}), ...(voiceNotice ? { voice: voiceNotice } : {}), ...(time ? { time } : {}) });
+    return NextResponse.json({ messages: forBrowser(messages), ...memoryOut, ...(audioResult ? { audio: audioResult } : {}), ...(voiceNotice ? { voice: voiceNotice } : {}), ...(time ? { time } : {}) });
   } catch (e) {
     // La respuesta no se generó: el turno no consume tiempo y la nota no se cobra.
     await notDelivered("failed");
@@ -519,7 +530,7 @@ async function replayResponse(session: Session, characterId: string, replay: Cha
     const ext = voiced.get(m.id);
     return ext ? { ...m, audioUrl: `/api/media/${messageAudioPath(session, characterId, m.id, ext)}` } : m;
   });
-  return NextResponse.json({ messages, replay: true });
+  return NextResponse.json({ messages: forBrowser(messages), replay: true });
 }
 
 /** Espera, consultando cada 0,5 s y como mucho hasta `deadline`, a que otra petición guarde la respuesta de este mensaje. */

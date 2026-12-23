@@ -2,6 +2,24 @@
 
 **Última sesión:** 2026-12-23 (ver 6b) · Anterior: 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
 
+## Sesión 6c (2026-12-23): audios de la pareja como tercer tipo de tarjeta bloqueada (local, sin push, sin migración)
+
+- **Qué cambia:** sin nota de voz incluida, la respuesta pedida en audio ya NO se entrega escrita con «Escuchar en voz». Se guarda
+  como mensaje `locked` (kind `text`) con el texto hablado EXACTO, más una tarjeta `content_offers` kind `audio` (0030, ya aplicada).
+  No hay llamada al TTS ni cobro hasta pulsar. Con cuota incluida, todo sigue igual: se genera y se entrega directamente.
+- **El texto bloqueado no llega al navegador:** `forBrowser()` (`src/lib/server/store.ts`) lo vacía en `/api/companion`, en la
+  respuesta del chat y en los reintentos (replay). El servidor lo conserva para el historial de la IA, la memoria y la síntesis.
+- **Desbloqueo:** `/api/chat/voice/listen` usa la misma reserva (`offer_begin`), captura, devolución y protección frente a
+  duplicados que fotos y vídeos. Al entregar, el MISMO mensaje pasa a `ready` (`fulfillLockedMessage`) ANTES de cobrar, y
+  devuelve el mensaje con `audioUrl`. Un segundo toque u otro dispositivo recibe el mismo audio (`replay`), sin generar ni cobrar.
+  Si el TTS falla (decisión B1): se libera la reserva, no se cobra, la tarjeta sigue bloqueada y se puede reintentar; nunca se
+  sustituye por una respuesta escrita.
+- **Textos (decisión A):** «Desbloquea este audio de [nombre]», «Desbloquear · N créditos», «Ver planes» / «Comprar créditos»
+  con las mismas reglas que foto y vídeo, y «Recibir audio · incluido en tu plan» tras cambiar de plan. Sin subtítulos.
+- **Tarjeta:** `LockedCard` admite `kind="audio"` (candado y onda estática, sin retrato).
+- **Compatibilidad:** los mensajes anteriores (texto visible y oferta `audio`) conservan «Escuchar en voz» (`listenOfferView`).
+- **Riesgo conocido:** si el TTS rechaza siempre un texto concreto (B-14), esa tarjeta no se podrá desbloquear nunca (sin cobro).
+
 ## Sesión 6b (2026-12-23): rediseño de consumo — tarjetas bloqueadas, voz bajo petición, tiempo y Planes (0030 SOLO local)
 - **Objetivo** (orden de prioridad del usuario): convertir gratuitos en suscriptores, Basic → Premium, vender créditos,
   interrumpir el chat lo mínimo y ningún cobro inesperado ni coste de generación desperdiciado.

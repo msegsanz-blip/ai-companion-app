@@ -199,8 +199,8 @@ async function account(label) {
   // Rediseño (0030): sin notas incluidas no se reserva nada al responder; la nota solo se genera si se pulsa
   // «Escuchar en voz» (/api/chat/voice/listen) y, si el TTS la rechaza, se libera la reserva y no se cobra.
   const offerB = j.messages?.at(-1)?.offer;
-  check("9b. créditos sin notas incluidas: respuesta escrita con «Escuchar en voz», sin reservar ni cobrar nada",
-    r.status() === 200 && !j.audio && offerB?.kind === "audio" && !aB.holds.some((x) => x.key === `voice-${idB}`) && aB.balance === bB.balance && aB.reserved === 0 && aB.turnsOk === bB.turnsOk + 1,
+  check("9b. créditos sin notas incluidas: audio bloqueado (tarjeta «audio», sin texto en el navegador), sin reservar ni cobrar nada",
+    r.status() === 200 && !j.audio && offerB?.kind === "audio" && j.messages.at(-1).status === "locked" && j.messages.at(-1).content === "" && !aB.holds.some((x) => x.key === `voice-${idB}`) && aB.balance === bB.balance && aB.reserved === 0 && aB.turnsOk === bB.turnsOk + 1,
     `${JSON.stringify(offerB)} saldo ${bB.balance}/${bB.reserved}→${aB.balance}/${aB.reserved}`);
   const listenB = (offerId) => B.api.post("/api/chat/voice/listen", { data: { partnerId: B.pid, offerId, expectedCredits: 1 } });
   let lr = await listenB(offerB?.id);
@@ -209,6 +209,9 @@ async function account(label) {
   check("   «Escuchar en voz» con el TTS rechazando el contenido: error sin cobro, reserva liberada y la oferta se puede reintentar",
     lr.status() >= 400 && lr.status() !== 402 && hB?.status === "released" && a1B.balance === bB.balance && a1B.reserved === 0,
     `${lr.status()} ${hB?.status} ${a1B.balance}/${a1B.reserved}`);
+  const lockedB = (await (await B.api.get(`/api/companion?partner=${B.pid}`)).json()).state?.messages?.find((m) => m.id === j.messages.at(-1).id);
+  check("   tras el fallo, la tarjeta sigue BLOQUEADA (no se sustituye por una respuesta escrita) y sin texto en el navegador",
+    lockedB?.status === "locked" && lockedB.content === "" && lockedB.offer?.status === "open" && !lockedB.audioUrl, JSON.stringify(lockedB));
   await fetch(`${VEN}/__reset`);
   const r2B = await sendB("Quiero oír tu voz [[tts_prohibited]]", idB);
   const a2B = await billB();
@@ -224,6 +227,18 @@ async function account(label) {
   check("   después, «Escuchar en voz» sí genera la nota en el mismo mensaje y cobra 1 crédito (3 → 2)",
     r.status() === 200 && lr.status() === 200 && lj.audio?.status === "ok" && lj.audio?.messageId === j.messages.at(-1).id && (await ven("/__state")).speech.length === 1 && aB.balance === bB.balance - 1 && aB.reserved === 0,
     `${lr.status()} ${bB.balance}→${aB.balance}/${aB.reserved}`);
+  const unlocked = lj.messages?.[0];
+  check("   desbloqueado: el MISMO mensaje pasa a «ready» con su texto y su audio (sin respuesta nueva)",
+    unlocked?.id === j.messages.at(-1).id && unlocked.status === "ready" && unlocked.content.length > 0 && !!unlocked.audioUrl && !unlocked.offer, JSON.stringify(unlocked));
+  const reloadedB = (await (await B.api.get(`/api/companion?partner=${B.pid}`)).json()).state?.messages?.find((m) => m.id === unlocked?.id);
+  check("   recargado (otro dispositivo): mensaje entregado con su texto, sin tarjeta", reloadedB?.status === "ready" && reloadedB.content === unlocked?.content && !reloadedB.offer, JSON.stringify(reloadedB));
+  await fetch(`${VEN}/__reset`);
+  const again = await listenB(j.messages.at(-1).offer.id);
+  const aj = await again.json().catch(() => ({}));
+  const a3B = await billB();
+  check("   segundo toque (doble toque u otro dispositivo): el mismo audio, 0 TTS y ningún cobro más",
+    again.status() === 200 && aj.replay === true && aj.audio?.url === unlocked?.audioUrl && (await ven("/__state")).speech.length === 0 && a3B.balance === aB.balance && a3B.reserved === 0,
+    `${again.status()} ${aj.replay} ${a3B.balance}`);
 
   // 10. Móvil (iPhone 390 px y 320 px): «Quiero oír tu voz» → reproductor; fallo del TTS → texto + aviso breve, sin desbordes.
   const browser = await chromium.launch();

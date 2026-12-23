@@ -42,16 +42,17 @@ const wallet = async (uid) => { const b = await sb(`/__billing?user=${uid}`); re
   let r = await send("Mándame un audio [[reply_emoji]]");
   let j = await r.json();
   let st = await ven("/__state");
-  check("sin cuota ni créditos: respuesta escrita, 0 llamadas al TTS y «Escuchar en voz» en el propio mensaje (sin aviso en el pie)",
-    r.status() === 200 && !j.audio && st.speech.length === 0 && !j.voice && j.messages.at(-1).offer?.kind === "audio" && j.messages.at(-1).role === "assistant" && !j.messages.at(-1).audioUrl,
-    `${r.status()} ${JSON.stringify(j.voice)} ${JSON.stringify(j.messages.at(-1).offer)} tts=${st.speech.length}`);
-  check("la oferta no es un mensaje de la pareja (no añade mensajes ni cambia la respuesta)",
-    j.messages.length === 2 && !/crédito|nota de voz/i.test(j.messages.at(-1).content) && j.messages.at(-1).content.includes("Claro que sí"));
+  check("sin cuota ni créditos: audio BLOQUEADO (tarjeta «audio»), 0 llamadas al TTS, sin aviso en el pie",
+    r.status() === 200 && !j.audio && st.speech.length === 0 && !j.voice && j.messages.at(-1).offer?.kind === "audio" && j.messages.at(-1).status === "locked" && j.messages.at(-1).role === "assistant" && !j.messages.at(-1).audioUrl,
+    `${r.status()} ${JSON.stringify(j.voice)} ${JSON.stringify(j.messages.at(-1).offer)} ${j.messages.at(-1).status} tts=${st.speech.length}`);
+  check("el texto del audio bloqueado NO llega al navegador (ni se sustituye por una respuesta escrita)",
+    j.messages.length === 2 && j.messages.at(-1).content === "" && !JSON.stringify(j).includes("Claro que sí"), JSON.stringify(j.messages.at(-1)));
   const stored = (await (await A.api.get(`/api/companion?partner=${A.pid}`)).json()).state?.messages ?? [];
-  check("la oferta no se guarda como texto: la conversación recargada solo tiene el mensaje y la respuesta",
-    stored.length === 2 && stored.every((m) => !/Activar notas de voz|Respuesta por escrito|créditos/i.test(m.content ?? "")) && stored.at(-1).role === "assistant",
-    `${stored.length} ${JSON.stringify(stored.map((m) => m.role))}`);
-  check("la respuesta escrita conserva su formato (no se recorta como si fuera a hablarse)", j.messages.at(-1).content.includes("😘"), j.messages.at(-1).content);
+  check("recargada: el mensaje y la tarjeta bloqueada, sin el texto del audio",
+    stored.length === 2 && stored.at(-1).role === "assistant" && stored.at(-1).status === "locked" && stored.at(-1).content === "" && stored.at(-1).offer?.kind === "audio",
+    `${stored.length} ${JSON.stringify(stored.at(-1))}`);
+  const held = (await sb(`/__messages`)).messages.at(-1);
+  check("el servidor conserva el texto hablado exacto para locutarlo al desbloquear", /Claro que sí/.test(held.content) && !held.content.includes("😘"), held.content);
 
   // 2. Con créditos y sin notas incluidas (rediseño 0030): nunca se gasta un crédito sin pedirlo; se ofrece «Escuchar en voz».
   await fetch(`${SB}/__credits?user=${A.uid}&n=5`);
@@ -59,8 +60,8 @@ const wallet = async (uid) => { const b = await sb(`/__billing?user=${uid}`); re
   r = await send("Mándame un audio [[reply_emoji]]");
   j = await r.json();
   st = await ven("/__state");
-  check("con créditos y sin notas incluidas: respuesta escrita con «Escuchar en voz», 0 TTS, saldo intacto",
-    r.status() === 200 && !j.audio && !j.voice && j.messages.at(-1).offer?.kind === "audio" && st.speech.length === 0 && (await wallet(A.uid)) === "5/0",
+  check("con créditos y sin notas incluidas: audio bloqueado, 0 TTS, saldo intacto (nada se cobra sin pulsar)",
+    r.status() === 200 && !j.audio && !j.voice && j.messages.at(-1).offer?.kind === "audio" && j.messages.at(-1).status === "locked" && st.speech.length === 0 && (await wallet(A.uid)) === "5/0",
     `${JSON.stringify(j.messages.at(-1).offer)} ${await wallet(A.uid)}`);
 
   // 3. Las rutas de autorización automática ya no existen: nada puede activar cobros sin un toque.
@@ -136,7 +137,7 @@ const wallet = async (uid) => { const b = await sb(`/__billing?user=${uid}`); re
   await fetch(`${VEN}/__reset`);
   r = await send("Mándame un audio [[reply_emoji]]");
   j = await r.json();
-  check("cuota agotada: «Escuchar en voz» en el mensaje, 0 TTS, saldo intacto", !j.voice && j.messages?.at(-1)?.offer?.kind === "audio" && (await ven("/__state")).speech.length === 0 && (await wallet(A.uid)) === "5/0");
+  check("cuota agotada: audio bloqueado, 0 TTS, saldo intacto", !j.voice && j.messages?.at(-1)?.offer?.kind === "audio" && j.messages.at(-1).status === "locked" && (await ven("/__state")).speech.length === 0 && (await wallet(A.uid)) === "5/0");
 
   // 11. Tiempo de conversación agotado (0025) ANTES de Whisper y del clasificador (S-5).
   await fetch(`${SB}/__time?user=${A.uid}&trial=1800&extra=0`);
@@ -299,18 +300,19 @@ const wallet = async (uid) => { const b = await sb(`/__billing?user=${uid}`); re
   await page.goto(`/chat?p=${U.pid}`);
   await page.getByLabel("Mensaje para Lucy").fill("Mándame un audio [[reply_emoji]]");
   await page.getByRole("button", { name: "Enviar" }).click();
-  const listen = page.getByTestId("listen-button").last();
+  const card = page.locator('[data-testid="locked-card"][data-kind="audio"]').last();
+  const listen = card.getByTestId("offer-primary");
   await listen.waitFor({ timeout: 20000 }).catch(() => {});
   const bubbles = await page.locator("main").innerText();
-  check("chat: «Escuchar en voz · 1 crédito» en el mensaje, sin aviso en el pie ni ventanas",
-    (await listen.isVisible()) && /Escuchar en voz · 1 crédito/.test(await listen.innerText()) && (await page.getByTestId("voice-offer").count()) === 0 && (await page.getByRole("dialog").count()) === 0);
-  check("chat: la respuesta de la pareja no menciona créditos", !/Activar notas de voz/.test(bubbles) && !/créditos/.test((await page.locator("main p.whitespace-pre-wrap").allInnerTexts()).join(" ")));
+  check("chat: tarjeta «Desbloquea este audio de Lucy» con «Desbloquear · 1 crédito», sin aviso en el pie ni ventanas",
+    (await listen.isVisible()) && /Desbloquea este audio de Lucy/.test(await card.innerText()) && /Desbloquear · 1 crédito/.test(await listen.innerText()) && (await page.getByTestId("voice-offer").count()) === 0 && (await page.getByRole("dialog").count()) === 0);
+  check("chat: el texto del audio no se muestra mientras está bloqueado", !/Claro que sí/.test(bubbles) && !/Activar notas de voz/.test(bubbles));
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/voice-listen-iphone.png` });
   await fetch(`${VEN}/__reset`);
   await listen.click();
   await page.waitForFunction(() => document.querySelectorAll("audio").length > 0, null, { timeout: 20000 }).catch(() => {});
   check("chat: un toque genera la nota en el mismo mensaje (1 crédito, sin confirmación adicional)",
-    (await ven("/__state")).speech.length === 1 && (await wallet(U.uid)) === "1/0" && (await page.getByTestId("listen-button").count()) === 0, await wallet(U.uid));
+    (await ven("/__state")).speech.length === 1 && (await wallet(U.uid)) === "1/0" && (await page.getByTestId("locked-card").count()) === 0, await wallet(U.uid));
   await browser.close();
 
   console.log(`\n${pass} passed, ${fail} failed`);

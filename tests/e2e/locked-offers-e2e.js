@@ -193,57 +193,127 @@ const shot = async (p, name, fullPage = false) => { if (SHOTS) await p.screensho
   await fetch(`${VEN}/__videomode?holdRetrieve=0`);
   await vpage.close();
 
-  // ================= P: Premium sin notas de voz → texto + «Escuchar en voz · 1 crédito».
+  // ================= A: audios de la pareja (tercer tipo de tarjeta). Mismas reglas que foto y vídeo.
+  const audioCard = (pg, id) => pg.locator(`[data-mid="${id}"] [data-testid="locked-card"][data-kind="audio"]`);
+  // Reproductor de la pareja (el mismo de siempre): botón «Reproducir audio de Lucía».
+  const players = (pg) => pg.getByRole("button", { name: /^(Reproducir|Pausar) audio de Lucía$/ }).count();
+  const waitPlayer = (pg, n = 1) => pg.waitForFunction((n) => [...document.querySelectorAll("button[aria-label]")].filter((b) => /^(Reproducir|Pausar) audio de Lucía$/.test(b.getAttribute("aria-label"))).length >= n, n, { timeout: 30000 }).catch(() => {});
+  const askAudio = (ctx, pid, content = "Mándame un audio") => call(ctx, "/api/chat", { partnerId: pid, message: { id: crypto.randomUUID(), content } });
+
+  // A1. Premium con las notas agotadas y 2 créditos → tarjeta «Desbloquea este audio de Lucía» · «Desbloquear · 1 crédito».
   const P = await newUser("premium");
   await sb(`/__plan?user=${P.uid}&id=premium`);
   await sb(`/__usage?user=${P.uid}&audio=30`);
   await setCredits(P.uid, 2);
   await fetch(`${VEN}/__reset`);
-  r = await call(P.ctx, "/api/chat", { partnerId: P.pid, message: { id: crypto.randomUUID(), content: "Mándame un audio" } });
+  r = await askAudio(P.ctx, P.pid);
   const reply = r.body.messages?.at(-1);
-  check("voz agotada: responde por escrito, sin TTS y con la oferta «audio» en el mensaje", r.status === 200 && !r.body.audio && !r.body.voice && reply?.offer?.kind === "audio" && (await ven("/__state")).speech.length === 0, `${r.status} ${JSON.stringify(reply?.offer)}`);
+  check("audio sin cuota: tarjeta bloqueada «audio», sin TTS, sin cobro y SIN el texto en el navegador",
+    r.status === 200 && !r.body.audio && !r.body.voice && reply?.status === "locked" && reply.offer?.kind === "audio" && reply.content === "" && (await ven("/__state")).speech.length === 0 && (await wallet(P.uid)) === "2/0",
+    `${r.status} ${JSON.stringify(reply)}`);
   const lp = await P.ctx.newPage();
   await lp.goto(`${BASE}/chat?p=${P.pid}`); await idle(lp);
-  const lb = lp.getByTestId("listen-button").last();
-  await lb.scrollIntoViewIfNeeded();
-  check("UI: «Escuchar en voz · 1 crédito» discreto bajo el mensaje", (await lb.innerText()).includes("Escuchar en voz · 1 crédito"));
-  await shot(lp, "5-voz-agotada");
-  await lb.click();
-  await lp.waitForFunction(() => !!document.querySelector("audio"), null, { timeout: 30000 }).catch(() => {});
-  check("UI: un toque genera la nota en el mismo mensaje y cobra 1 crédito", (await wallet(P.uid)) === "1/0" && (await ven("/__state")).speech.length === 1, await wallet(P.uid));
+  let ac = audioCard(lp, reply.id);
+  await ac.scrollIntoViewIfNeeded();
+  check("UI: «Desbloquea este audio de Lucía», candado, onda estática y «Desbloquear · 1 crédito»",
+    (await ac.innerText()).includes("Desbloquea este audio de Lucía") && (await ac.getByTestId("offer-primary").innerText()) === "Desbloquear · 1 crédito" && (await ac.locator("audio").count()) === 0 && !/notas de voz incluidas|suscripción/.test(await ac.innerText()));
+  check("UI: el texto del audio no aparece en la página bloqueada", !(await lp.content()).includes("Claro que sí"));
+  await shot(lp, "5-audio-bloqueado");
+  // Segundo dispositivo abierto antes del desbloqueo.
+  const lp2 = await P.ctx.newPage();
+  await lp2.goto(`${BASE}/chat?p=${P.pid}`); await idle(lp2);
+  // Doble toque: una sola generación y un solo cobro.
+  await ac.getByTestId("offer-primary").dblclick();
+  await waitPlayer(lp);
+  check("UI: un toque (doble) genera el audio una sola vez, cobra 1 crédito y lo sustituye por el reproductor en el mismo mensaje",
+    (await wallet(P.uid)) === "1/0" && (await ven("/__state")).speech.length === 1 && (await audioCard(lp, reply.id).count()) === 0 && (await players(lp)) >= 1,
+    `${await wallet(P.uid)} tts=${(await ven("/__state")).speech.length}`);
+  await shot(lp, "5b-audio-desbloqueado");
+  // Otro dispositivo pulsa la tarjeta que aún ve: el mismo audio, sin generar ni cobrar otra vez.
+  await audioCard(lp2, reply.id).getByTestId("offer-primary").click();
+  await waitPlayer(lp2);
+  check("otro dispositivo: recibe el mismo audio, 0 TTS más y ningún cobro más", (await wallet(P.uid)) === "1/0" && (await ven("/__state")).speech.length === 1 && (await players(lp2)) >= 1);
+  await lp2.reload(); await idle(lp2);
+  check("recargado: el audio sigue entregado (persistencia), sin tarjeta", (await players(lp2)) >= 1 && (await audioCard(lp2, reply.id).count()) === 0);
+  await lp2.close();
+  // Sin créditos y Premium (ningún plan da más notas): solo «Comprar créditos».
   await setCredits(P.uid, 0);
-  r = await call(P.ctx, "/api/chat", { partnerId: P.pid, message: { id: crypto.randomUUID(), content: "Mándame otro audio" } });
+  r = await askAudio(P.ctx, P.pid, "Mándame otro audio");
   await lp.reload(); await idle(lp);
-  const nc = lp.locator('[data-testid="listen-offer"][data-state="no-credits"]').last();
-  check("Premium sin créditos: «Has utilizado las notas de voz incluidas este mes. Puedes seguir hablando por escrito»", (await nc.innerText()).includes("Has utilizado las notas de voz incluidas este mes") && (await nc.innerText()).includes("Puedes seguir hablando por escrito"));
-  check("Premium sin saldo (ningún plan da más notas): solo «Comprar créditos», sin «Ver planes»",
-    (await nc.getByTestId("offer-primary").getAttribute("data-action")) === "buy" && (await nc.getByTestId("offer-secondary").count()) === 0);
+  ac = audioCard(lp, r.body.messages.at(-1).id);
+  check("Premium sin saldo: «Desbloquea este audio de Lucía» y solo «Comprar créditos», sin «Ver planes»",
+    (await ac.innerText()).includes("Desbloquea este audio de Lucía") && (await ac.getByTestId("offer-primary").getAttribute("data-action")) === "buy" && (await ac.getByTestId("offer-secondary").count()) === 0);
+  await ac.getByTestId("offer-primary").click();
+  await lp.waitForURL(/\/planes/, { timeout: 10000 }).catch(() => {});
+  check("«Comprar créditos» lleva a Planes (créditos)", /\/planes/.test(lp.url()), lp.url());
   await lp.close();
 
-  // ================= V: gratuito y Basic sin notas ni saldo → la suscripción va primero («Ver planes»), luego créditos.
-  for (const [label, setup, text] of [
-    ["voz-gratis", async () => {}, "Escucha a tu pareja con un plan de suscripción o utilizando créditos"],
-    ["voz-basic", async (u) => { await sb(`/__plan?user=${u}&id=basic`); await sb(`/__usage?user=${u}&audio=10`); }, "Has utilizado las notas de voz incluidas este mes"],
+  // A2. Gratuito y Basic sin notas ni saldo → «Ver planes» primero y «Comprar créditos» después.
+  for (const [label, setup] of [
+    ["voz-gratis", async () => {}],
+    ["voz-basic", async (u) => { await sb(`/__plan?user=${u}&id=basic`); await sb(`/__usage?user=${u}&audio=10`); }],
   ]) {
     const V = await newUser(label);
     await setup(V.uid);
     await setCredits(V.uid, 0);
     await fetch(`${VEN}/__reset`);
-    r = await call(V.ctx, "/api/chat", { partnerId: V.pid, message: { id: crypto.randomUUID(), content: "Mándame un audio" } });
+    r = await askAudio(V.ctx, V.pid);
     const vp = await V.ctx.newPage();
     await vp.goto(`${BASE}/chat?p=${V.pid}`); await idle(vp);
-    const vo = vp.locator('[data-testid="listen-offer"][data-state="no-credits"]').last();
+    const vo = audioCard(vp, r.body.messages?.at(-1)?.id);
     await vo.waitFor({ timeout: 10000 }).catch(() => {});
-    check(`${label}: sin saldo, «${text}», «Ver planes» primero y «Comprar créditos» después; 0 TTS`,
-      r.status === 200 && (await vo.innerText()).includes(text) && !/incluidas en tu plan/.test(await vo.innerText()) && r.body.messages?.at(-1)?.offer?.kind === "audio" && (await ven("/__state")).speech.length === 0
+    check(`${label}: sin saldo, «Desbloquea este audio de Lucía», «Ver planes» primero y «Comprar créditos» después; 0 TTS`,
+      r.status === 200 && (await vo.innerText()).includes("Desbloquea este audio de Lucía") && r.body.messages?.at(-1)?.offer?.kind === "audio" && (await ven("/__state")).speech.length === 0
         && (await vo.getByTestId("offer-primary").getAttribute("data-action")) === "plans" && (await vo.getByTestId("offer-primary").innerText()) === "Ver planes"
         && (await vo.getByTestId("offer-secondary").getAttribute("data-action")) === "buy",
-      `${r.status} ${await vo.innerText().catch(() => "sin oferta")}`);
+      `${r.status} ${await vo.innerText().catch(() => "sin tarjeta")}`);
+    if (label === "voz-gratis") await shot(vp, "5c-audio-sin-saldo");
     await vo.getByTestId("offer-primary").click();
     await vp.waitForURL(/\/planes/, { timeout: 10000 }).catch(() => {});
     check(`${label}: «Ver planes» lleva a Planes`, /\/planes/.test(vp.url()), vp.url());
+    // Tras cambiar de plan (notas incluidas): «Recibir audio · incluido en tu plan», usa la cuota y no los créditos.
+    if (label === "voz-basic") {
+      await sb(`/__plan?user=${V.uid}&id=premium`);
+      await setCredits(V.uid, 3);
+      await vp.goto(`${BASE}/chat?p=${V.pid}`); await idle(vp);
+      const inc = audioCard(vp, r.body.messages.at(-1).id);
+      check("tras pasar a Premium: «Recibir audio · incluido en tu plan» (un toque)", (await inc.getAttribute("data-included")) === "1" && (await inc.getByTestId("offer-primary").innerText()) === "Recibir audio · incluido en tu plan");
+      await inc.getByTestId("offer-primary").click();
+      await waitPlayer(vp);
+      const vb = await sb(`/__billing?user=${V.uid}`);
+      const vh = vb.holds.filter((h) => h.kind?.startsWith("audio")).at(-1);
+      check("… se usa la cuota del plan (créditos intactos) y aparece el reproductor", (await wallet(V.uid)) === "3/0" && vh?.source === "plan" && (await players(vp)) >= 1, `${await wallet(V.uid)} ${vh?.source}`);
+    }
     await vp.close();
   }
+
+  // A3. Fallo del TTS al desbloquear (B1): la tarjeta sigue bloqueada con su error, no se cobra y se puede reintentar.
+  const AF = await newUser("voz-fallo");
+  await setCredits(AF.uid, 2);
+  await fetch(`${VEN}/__reset`);
+  r = await askAudio(AF.ctx, AF.pid, "Mándame un audio [[tts_prohibited]]");
+  const afid = r.body.messages?.at(-1)?.id;
+  const afp = await AF.ctx.newPage();
+  await afp.goto(`${BASE}/chat?p=${AF.pid}`); await idle(afp);
+  const afc = audioCard(afp, afid);
+  await afc.getByTestId("offer-primary").click();
+  await afc.getByTestId("locked-error").waitFor({ timeout: 20000 }).catch(() => {});
+  const afb = await sb(`/__billing?user=${AF.uid}`);
+  check("fallo al generar: la tarjeta sigue bloqueada con «No se ha cobrado nada», reserva liberada, saldo intacto",
+    (await afc.count()) === 1 && /No se ha cobrado nada/.test(await afc.getByTestId("locked-error").innerText().catch(() => "")) && (await wallet(AF.uid)) === "2/0" && afb.holds.filter((h) => h.kind?.startsWith("audio")).every((h) => h.status === "released"),
+    `${await wallet(AF.uid)}`);
+  check("… no se sustituye por una respuesta escrita y el botón permite reintentar", !(await afp.content()).includes("TTSPROHIBITED") && (await afc.getByTestId("offer-primary").isEnabled()) && (await afc.getByTestId("offer-primary").innerText()) === "Desbloquear · 1 crédito");
+  await shot(afp, "5d-audio-fallo");
+  await afp.reload(); await idle(afp);
+  check("… recargado: sigue la tarjeta bloqueada (sin texto)", (await audioCard(afp, afid).count()) === 1 && !(await afp.content()).includes("TTSPROHIBITED"));
+  await afp.close();
+
+  // A4. Con nota incluida en el plan: se genera y entrega directamente, como siempre (sin tarjeta).
+  const AI = await newUser("voz-incluida");
+  await sb(`/__plan?user=${AI.uid}&id=premium`);
+  await fetch(`${VEN}/__reset`);
+  r = await askAudio(AI.ctx, AI.pid);
+  check("con nota incluida: audio generado y entregado directamente, sin tarjeta", r.status === 200 && r.body.audio?.status === "ok" && !r.body.messages.some((m) => m.status === "locked") && (await ven("/__state")).speech.length === 1);
 
   // ================= T: tiempo de conversación. Aviso ≈10 % y tarjeta de tiempo agotado.
   const T = await newUser("time");
@@ -296,6 +366,16 @@ const shot = async (p, name, fullPage = false) => { if (SHOTS) await p.screensho
     const overflow = await p.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
     check(`móvil ${w} px: la tarjeta cabe y no hay desplazamiento horizontal`, !!box && box.x >= 0 && box.x + box.width <= w && !overflow, JSON.stringify(box));
     await ctx.close();
+    const actx = await b.newContext({ storageState: await AF.ctx.storageState(), viewport: { width: w, height: 760 }, isMobile: true, hasTouch: true, extraHTTPHeaders: ORIGIN });
+    const ap = await actx.newPage();
+    await ap.goto(`${BASE}/chat?p=${AF.pid}`); await idle(ap);
+    const a = ap.locator('[data-testid="locked-card"][data-kind="audio"]').last();
+    await a.scrollIntoViewIfNeeded();
+    const abox = await a.boundingBox();
+    const aover = await ap.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+    check(`móvil ${w} px: la tarjeta de audio cabe y no hay desplazamiento horizontal`, !!abox && abox.x >= 0 && abox.x + abox.width <= w && !aover, JSON.stringify(abox));
+    if (w === 320 || w === 430) await shot(ap, `5e-audio-${w}`);
+    await actx.close();
   }
 
   await b.close();

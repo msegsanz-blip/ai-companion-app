@@ -4,7 +4,7 @@ import { isIdentity, voiceById, voiceFitsIdentity, voiceFor } from "@/lib/voice/
 import { isValidCharacterAge } from "@/lib/persona";
 import { moderateText, MAX_APPEARANCE_LENGTH } from "@/lib/safety/moderation";
 import { badRequest, decodeImageDataUrl, errorResponse, portraitContext, readJson, sameOrigin, verifyImageSignature } from "@/lib/server/http";
-import { createCharacter, deletePartner, getSession, isSupabaseConfigured, isUuid, listPartners, loadCompanion } from "@/lib/server/store";
+import { createCharacter, deletePartner, forBrowser, getSession, isSupabaseConfigured, isUuid, listPartners, loadCompanion } from "@/lib/server/store";
 import { scheduleMemoryRefresh } from "@/lib/server/memory";
 import { chatTimeStatus } from "@/lib/server/quotas";
 import { resolveTimeZone } from "@/lib/memory";
@@ -46,7 +46,7 @@ export async function GET(request: Request) {
         via: "load",
       });
     }
-    return NextResponse.json({ mode: mode(), state, partners, partnerId: chosen?.id ?? null, blocked: chosen ? !chosen.active : false, features: appFeatures(), time });
+    return NextResponse.json({ mode: mode(), state: state ? { ...state, messages: forBrowser(state.messages) } : null, partners, partnerId: chosen?.id ?? null, blocked: chosen ? !chosen.active : false, features: appFeatures(), time });
   } catch (e) {
     return errorResponse(e);
   }

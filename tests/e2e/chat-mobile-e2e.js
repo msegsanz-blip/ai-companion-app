@@ -165,8 +165,8 @@ const shot = async (p, name) => { if (SHOTS) await p.screenshot({ path: `${SHOTS
   await boxA.fill("Mándame una nota de voz, porfa");
   await pA.click("[aria-label=Enviar]");
   await idle(pA);
-  // Rediseño (0030): sin aviso de voz en el pie; la oferta va en el propio mensaje («Escuchar en voz»).
-  const offer = (await pA.getByTestId("listen-offer").count()) > 0 && (await pA.getByTestId("voice-offer").count()) === 0;
+  // 0030: sin aviso de voz en el pie; el audio pedido sin cuota es una tarjeta bloqueada en el propio mensaje.
+  const offer = (await pA.locator('[data-testid="locked-card"][data-kind="audio"]').count()) > 0 && (await pA.getByTestId("voice-offer").count()) === 0;
   // Tras enviar, el teclado sigue abierto (los accesos rápidos se ocultan): se cierra como haría el usuario.
   await pA.evaluate(() => document.activeElement?.blur());
   await pA.waitForTimeout(450);

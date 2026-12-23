@@ -21,7 +21,7 @@ import { InfoSheet, useChatScroll, useKeyboardViewport } from "@/components/kasc
 import { useConfirmSheet } from "@/components/kascai/sheet";
 import { ListenOffer, LockedCard } from "@/components/kascai/chat/locked-card";
 import { MEDIA_DRAFT_KEY, readDraft, type Feature } from "@/lib/kascai/feature-offer";
-import { offerCardView, timeCardView, timeUpgradeHelps, type CardAction } from "@/lib/kascai/locked-offer";
+import { listenOfferView, offerCardView, timeCardView, timeUpgradeHelps, type CardAction } from "@/lib/kascai/locked-offer";
 import { messageFor, publicText, supportCodeFrom } from "@/lib/kascai/errors";
 import { classifyVideoPoll, startVideoPolling, VIDEO_POLL_TIMEOUT_MS } from "@/lib/kascai/video-poll";
 import { ErrorScreen } from "@/components/kascai/error-screen";
@@ -678,9 +678,13 @@ export default function ChatPage() {
     const pid = character.id;
     try {
       if (offer.kind === "audio") {
-        const r = await api<{ audio: SpokenAudio }>("/api/chat/voice/listen", { body: { partnerId: pid, offerId: offer.id, expectedCredits: price } });
-        if (partnerRef.current === pid && r.audio.url) {
-          setMessages((list) => list.map((x) => (x.id === m.id ? { ...x, audioUrl: r.audio.url, offer: undefined } : x)));
+        // La tarjeta de audio se sustituye por el reproductor EN EL MISMO MENSAJE (texto y audio llegan juntos al entregar).
+        const r = await api<{ audio?: SpokenAudio; messages?: ChatMessage[] }>("/api/chat/voice/listen", { body: { partnerId: pid, offerId: offer.id, expectedCredits: price } });
+        const next = r.messages?.find((x) => x.id === m.id);
+        const url = r.audio?.url ?? next?.audioUrl;
+        if (partnerRef.current === pid && url) {
+          if (next) replaceMessage(m.id, { ...next, audioUrl: url, offer: undefined });
+          else setMessages((list) => list.map((x) => (x.id === m.id ? { ...x, audioUrl: url, offer: undefined } : x)));
           setAutoplayId(m.id);
         }
       } else {
@@ -689,7 +693,7 @@ export default function ChatPage() {
         if (partnerRef.current === pid && next) replaceMessage(m.id, next);
       }
     } catch (e) {
-      const what = offer.kind === "photo" ? "la foto" : offer.kind === "video_5s" ? "el vídeo" : "la nota de voz";
+      const what = offer.kind === "photo" ? "la foto" : offer.kind === "video_5s" ? "el vídeo" : "el audio";
       const text =
         e instanceof ApiError && e.status === 409 && e.code === "in_progress"
           ? `Ya se está preparando ${what}.`
@@ -879,21 +883,23 @@ export default function ChatPage() {
               unlockText={legacyIncluded ? "Desbloquear · incluida en tu plan" : `Desbloquear · ${creditsText(legacyPrice)}`}
               error={offerError[m.id]}
               card={
-                m.status === "locked" && m.offer && m.offer.kind !== "audio" ? (
+                m.status === "locked" && m.offer ? (
                   <LockedCard
                     kind={m.offer.kind}
                     portraitUrl={character.portraitUrl}
                     view={offerCardView(m.offer.kind, character.name, billing)}
                     busy={Boolean(offerBusy[m.id]) || m.offer.status === "processing"}
-                    error={offerError[m.id] ?? (m.content || null)}
+                    // Foto o vídeo: el motivo de un fallo anterior va en el contenido. Audio: nunca (el texto no llega al navegador).
+                    error={offerError[m.id] ?? (m.offer.kind === "audio" ? null : m.content || null)}
                     onAction={(a, price) => offerAction(m, a, price)}
                   />
                 ) : undefined
               }
               listen={
                 // Sin el resumen de facturación aún no se sabe si un plan ayuda: no se muestra nada (nunca «Comprar créditos» por defecto).
-                m.offer?.kind === "audio" && !m.audioUrl && mode === "supabase" && billing ? (
-                  <ListenOffer view={offerCardView("audio", character.name, billing)} busy={Boolean(offerBusy[m.id])} error={offerError[m.id]} onAction={(a, price) => offerAction(m, a, price)} />
+                // Compatibilidad: mensajes anteriores a las tarjetas de audio (texto ya visible) con «Escuchar en voz».
+                m.offer?.kind === "audio" && m.status !== "locked" && !m.audioUrl && mode === "supabase" && billing ? (
+                  <ListenOffer view={listenOfferView(character.name, billing)} busy={Boolean(offerBusy[m.id])} error={offerError[m.id]} onAction={(a, price) => offerAction(m, a, price)} />
                 ) : undefined
               }
             />

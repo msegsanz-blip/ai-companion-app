@@ -1,5 +1,23 @@
 # Resultados de pruebas
 
+## 2026-12-23 · Audios de la pareja como tarjeta bloqueada (tercer tipo) — solo simulado, sin coste
+
+- `npm test` 518/518 · `tsc`, `eslint` y `build` OK · sin cambios en `supabase/` (no aplica `test:db`).
+- E2E con simuladores (Supabase, Venice y Stripe falsos), todo PASS: chat-mobile 86 · offer 55 · storage 14 · quotas 81 ·
+  identity 60 · age 36 · voice-incident 36 · voice-billing 39 · partner-texts 11 · errors 72 · video-new-scene 31 · f3 19 · f4 47 ·
+  locked-offers 65.
+- Audio cubierto como foto y vídeo:
+  - con y sin créditos; gratuito, Basic y Premium;
+  - «Ver planes» primero y navegación a Planes;
+  - tras cambiar de plan («Recibir audio · incluido en tu plan», usa la cuota);
+  - doble toque y otro dispositivo (un cobro y una generación);
+  - persistencia al recargar;
+  - fallo del TTS (sin cobro, tarjeta bloqueada, reintento posible);
+  - texto no enviado al navegador;
+  - nota incluida entregada directamente;
+  - 320/375/390/430 px sin desbordes.
+- Ninguna llamada real a Venice ni pagos.
+
 ## 2026-12-23 · 0030 aplicada y rediseño publicado en Preview
 - `aplicar-0030.sql` ejecutado por el titular en Supabase: mensajes 83, tarjetas_bloqueadas 0, ofertas 0, monederos 2
   (sin datos modificados; comprobaciones previas y posteriores superadas dentro de la transacción).
