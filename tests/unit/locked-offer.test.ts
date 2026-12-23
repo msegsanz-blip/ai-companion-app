@@ -60,7 +60,7 @@ test("tras cambiar de plan: la tarjeta se recibe con lo incluido, con un toque y
 test("nota de voz: «Escuchar en voz · 1 crédito» con saldo; sin él, aviso breve con opciones", () => {
   assert.equal(offerCardView("audio", "Lucía", basic({ audio: 10 }, 3)).primary.label, "Escuchar en voz · 1 crédito");
   const none = offerCardView("audio", "Lucía", basic({ audio: 10 }, 0));
-  assert.deepEqual([none.title, none.primary.action, none.secondary?.action], ["Has utilizado las notas de voz incluidas en tu plan", "plans", "buy"]);
+  assert.deepEqual([none.title, none.primary.action, none.secondary?.action], ["Has utilizado las notas de voz incluidas este mes", "plans", "buy"]);
   assert.equal(offerCardView("audio", "Lucía", premium({ audio: 30 }, 0)).primary.action, "buy");
   assert.equal(offerCardView("audio", "Lucía", premium({ audio: 2 })).primary.label, "Escuchar en voz · incluida en tu plan");
 });
@@ -92,13 +92,15 @@ test("notas de voz sin saldo suficiente: «Ver planes» primero siempre que un p
   const buy = { label: "Comprar créditos", action: "buy" };
   // Gratuito (prueba o sin suscripción) sin créditos: Basic y Premium incluyen notas de voz.
   let v = offerCardView("audio", "Lucía", free(0));
-  assert.deepEqual([v.primary, v.secondary], [plansFirst, buy]);
+  assert.deepEqual([v.title, v.primary, v.secondary], ["Escucha a tu pareja con un plan de suscripción o utilizando créditos", plansFirst, buy]);
+  assert.doesNotMatch(v.title, /incluidas|tu plan/);
   // Basic con las 10 notas usadas y sin créditos: Premium incluye 30 → planes primero.
   v = offerCardView("audio", "Lucía", basic({ audio: 10 }, 0));
   assert.deepEqual([v.primary, v.secondary], [plansFirst, buy]);
   // Premium agotado (ningún plan da más): solo «Comprar créditos».
+  assert.equal(v.title, "Has utilizado las notas de voz incluidas este mes");
   v = offerCardView("audio", "Lucía", premium({ audio: 30 }, 0));
-  assert.deepEqual([v.primary, v.secondary], [buy, null]);
+  assert.deepEqual([v.title, v.primary, v.secondary], ["Has utilizado las notas de voz incluidas este mes", buy, null]);
   // Catálogo en el que ningún plan incluye voz: no se ofrece un plan que no la da.
   const noVoice = plans.map((p) => ({ ...p, audio: 0 }));
   v = offerCardView("audio", "Lucía", { ...free(0), plans: noVoice });

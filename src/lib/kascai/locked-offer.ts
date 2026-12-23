@@ -77,7 +77,13 @@ export function offerCardView(kind: OfferKind, name: string, snap: BillingSnapsh
     };
   }
   return {
-    title: kind === "audio" ? "Has utilizado las notas de voz incluidas en tu plan" : `Desbloquea ${article} ${what} de ${name}`,
+    // Voz: con suscripción, lo incluido se agotó este mes; sin ella (prueba o sin plan), cómo conseguirlas.
+    title:
+      kind === "audio"
+        ? snap?.plan
+          ? "Has utilizado las notas de voz incluidas este mes"
+          : "Escucha a tu pareja con un plan de suscripción o utilizando créditos"
+        : `Desbloquea ${article} ${what} de ${name}`,
     caption,
     primary: helps ? { label: "Ver planes", action: "plans" } : { label: "Comprar créditos", action: "buy" },
     secondary: helps ? { label: "Comprar créditos", action: "buy" } : null,

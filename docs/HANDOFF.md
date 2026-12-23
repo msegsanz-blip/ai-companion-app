@@ -25,8 +25,9 @@
 - **Prueba gratuita**: 1 foto visible incluida; después, tarjetas (sin las «3 fotos difuminadas», que no se generan).
   Las fotos difuminadas antiguas (`media_items.locked`) se siguen desbloqueando con `billing_unlock`.
 - **Voz**: agotadas las notas, responde por escrito con «Escuchar en voz · 1 crédito» discreto en el mensaje
-  (`/api/chat/voice/listen`); sin créditos: «Has utilizado las notas de voz incluidas en tu plan. Puedes seguir
-  hablando por escrito», con Ver planes / Comprar créditos.
+  (`/api/chat/voice/listen`); sin créditos: «Has utilizado las notas de voz incluidas este mes» (Basic/Premium) o
+  «Escucha a tu pareja con un plan de suscripción o utilizando créditos» (gratuito o sin suscripción), seguido de
+  «Puedes seguir hablando por escrito», con «Ver planes» primero si un plan da más notas y «Comprar créditos».
 - **Tiempo**: aviso cerrable con ≈10 % restante («Te queda poco tiempo de conversación este mes»); agotado: «Sigue
   conversando» / «Has utilizado el tiempo incluido en tu plan» / «Añadir 1 hora · 2 créditos» (un toque, clave de
   idempotencia) + Ver planes / Comprar créditos según convenga.
