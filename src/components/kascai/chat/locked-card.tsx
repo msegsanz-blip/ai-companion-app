@@ -40,17 +40,17 @@ export function LockedCard({
           <Icon name="lock" className="h-4 w-4" />
         </span>
         {video && !busy && (
-          <span className="absolute left-1/2 top-[38%] flex h-14 w-14 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-paper/25 text-paper backdrop-blur-sm" aria-hidden>
+          <span className="absolute left-1/2 top-1/4 flex h-14 w-14 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-paper/25 text-paper backdrop-blur-sm" aria-hidden>
             <Icon name="play" className="ml-0.5 h-6 w-6" />
           </span>
         )}
         {busy && (
-          <div role="status" className="absolute inset-x-0 top-[38%] flex -translate-y-1/2 flex-col items-center gap-2 px-6 text-center text-xs text-paper">
+          <div role="status" className="absolute inset-x-0 top-1/4 flex -translate-y-1/2 flex-col items-center gap-2 px-6 text-center text-xs text-paper">
             <span className="h-6 w-6 animate-spin rounded-full border-2 border-paper border-t-transparent" />
             {video ? "Preparando tu vídeo… suele tardar unos minutos. Puedes seguir conversando." : "Preparando tu foto…"}
           </div>
         )}
-        <div className="absolute inset-x-0 bottom-0 flex flex-col gap-2 p-3 text-paper">
+        <div className="absolute inset-x-0 bottom-0 flex min-h-[50%] flex-col items-center justify-center gap-3 px-3 py-4 text-center text-paper">
           {view.caption && <span className="text-[11px] font-medium uppercase tracking-wide text-paper/80">{view.caption}</span>}
           <p className="text-[15px] font-semibold leading-snug">{view.title}</p>
           {error && !busy && (
@@ -69,15 +69,15 @@ export function LockedCard({
             {view.primary.label}
           </button>
           {(view.secondary || view.balanceLine) && (
-            <div className="flex min-h-8 items-center justify-between gap-2 text-xs">
+            <div className={`flex min-h-8 w-full items-center gap-2 text-xs [&>span:empty]:hidden ${view.secondary && view.balanceLine ? "justify-between" : "justify-center"}`}>
               {view.secondary ? (
-                <button type="button" data-testid="offer-secondary" data-action={view.secondary.action} disabled={busy} onClick={() => onAction(view.secondary!.action, view.price)} className="min-h-8 font-semibold underline underline-offset-2 disabled:opacity-60">
+                <button type="button" data-testid="offer-secondary" data-action={view.secondary.action} disabled={busy} onClick={() => onAction(view.secondary!.action, view.price)} className="min-h-8 shrink-0 whitespace-nowrap font-semibold underline underline-offset-2 disabled:opacity-60">
                   {view.secondary.label}
                 </button>
               ) : (
                 <span />
               )}
-              {view.balanceLine && <span data-testid="offer-balance" className="text-paper/75">{view.balanceLine}</span>}
+              {view.balanceLine && <span data-testid="offer-balance" className={`text-paper/75 ${view.secondary ? "text-right" : ""}`}>{view.balanceLine}</span>}
             </div>
           )}
         </div>
