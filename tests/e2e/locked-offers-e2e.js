@@ -216,7 +216,31 @@ const shot = async (p, name, fullPage = false) => { if (SHOTS) await p.screensho
   await lp.reload(); await idle(lp);
   const nc = lp.locator('[data-testid="listen-offer"][data-state="no-credits"]').last();
   check("sin créditos: «Has utilizado las notas de voz incluidas en tu plan. Puedes seguir hablando por escrito»", (await nc.innerText()).includes("Has utilizado las notas de voz incluidas en tu plan") && (await nc.innerText()).includes("Puedes seguir hablando por escrito"));
+  check("Premium sin saldo (ningún plan da más notas): solo «Comprar créditos», sin «Ver planes»",
+    (await nc.getByTestId("offer-primary").getAttribute("data-action")) === "buy" && (await nc.getByTestId("offer-secondary").count()) === 0);
   await lp.close();
+
+  // ================= V: gratuito y Basic sin notas ni saldo → la suscripción va primero («Ver planes»), luego créditos.
+  for (const [label, setup] of [["voz-gratis", async () => {}], ["voz-basic", async (u) => { await sb(`/__plan?user=${u}&id=basic`); await sb(`/__usage?user=${u}&audio=10`); }]]) {
+    const V = await newUser(label);
+    await setup(V.uid);
+    await setCredits(V.uid, 0);
+    await fetch(`${VEN}/__reset`);
+    r = await call(V.ctx, "/api/chat", { partnerId: V.pid, message: { id: crypto.randomUUID(), content: "Mándame un audio" } });
+    const vp = await V.ctx.newPage();
+    await vp.goto(`${BASE}/chat?p=${V.pid}`); await idle(vp);
+    const vo = vp.locator('[data-testid="listen-offer"][data-state="no-credits"]').last();
+    await vo.waitFor({ timeout: 10000 }).catch(() => {});
+    check(`${label}: sin saldo, «Ver planes» primero y «Comprar créditos» después; 0 TTS`,
+      r.status === 200 && r.body.messages?.at(-1)?.offer?.kind === "audio" && (await ven("/__state")).speech.length === 0
+        && (await vo.getByTestId("offer-primary").getAttribute("data-action")) === "plans" && (await vo.getByTestId("offer-primary").innerText()) === "Ver planes"
+        && (await vo.getByTestId("offer-secondary").getAttribute("data-action")) === "buy",
+      `${r.status} ${await vo.innerText().catch(() => "sin oferta")}`);
+    await vo.getByTestId("offer-primary").click();
+    await vp.waitForURL(/\/planes/, { timeout: 10000 }).catch(() => {});
+    check(`${label}: «Ver planes» lleva a Planes`, /\/planes/.test(vp.url()), vp.url());
+    await vp.close();
+  }
 
   // ================= T: tiempo de conversación. Aviso ≈10 % y tarjeta de tiempo agotado.
   const T = await newUser("time");

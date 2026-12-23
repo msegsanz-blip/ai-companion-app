@@ -891,7 +891,8 @@ export default function ChatPage() {
                 ) : undefined
               }
               listen={
-                m.offer?.kind === "audio" && !m.audioUrl && mode === "supabase" ? (
+                // Sin el resumen de facturación aún no se sabe si un plan ayuda: no se muestra nada (nunca «Comprar créditos» por defecto).
+                m.offer?.kind === "audio" && !m.audioUrl && mode === "supabase" && billing ? (
                   <ListenOffer view={offerCardView("audio", character.name, billing)} busy={Boolean(offerBusy[m.id])} error={offerError[m.id]} onAction={(a, price) => offerAction(m, a, price)} />
                 ) : undefined
               }

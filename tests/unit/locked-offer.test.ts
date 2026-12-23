@@ -86,3 +86,26 @@ test("tiempo agotado: «Añadir 1 hora · 2 créditos» con saldo; «Ver planes�
   assert.equal(timeUpgradeHelps(plans, { id: "basic", includedTotal: 72000 }), true);
   assert.equal(timeUpgradeHelps(plans, { id: "premium", includedTotal: 180000 }), false);
 });
+
+test("notas de voz sin saldo suficiente: «Ver planes» primero siempre que un plan las incluya (más que el actual)", () => {
+  const plansFirst = { label: "Ver planes", action: "plans" };
+  const buy = { label: "Comprar créditos", action: "buy" };
+  // Gratuito (prueba o sin suscripción) sin créditos: Basic y Premium incluyen notas de voz.
+  let v = offerCardView("audio", "Lucía", free(0));
+  assert.deepEqual([v.primary, v.secondary], [plansFirst, buy]);
+  // Basic con las 10 notas usadas y sin créditos: Premium incluye 30 → planes primero.
+  v = offerCardView("audio", "Lucía", basic({ audio: 10 }, 0));
+  assert.deepEqual([v.primary, v.secondary], [plansFirst, buy]);
+  // Premium agotado (ningún plan da más): solo «Comprar créditos».
+  v = offerCardView("audio", "Lucía", premium({ audio: 30 }, 0));
+  assert.deepEqual([v.primary, v.secondary], [buy, null]);
+  // Catálogo en el que ningún plan incluye voz: no se ofrece un plan que no la da.
+  const noVoice = plans.map((p) => ({ ...p, audio: 0 }));
+  v = offerCardView("audio", "Lucía", { ...free(0), plans: noVoice });
+  assert.deepEqual([v.primary, v.secondary], [buy, null]);
+  // Con saldo suficiente, el toque genera la nota (1 crédito) y «Ver planes» sigue disponible si ayuda.
+  v = offerCardView("audio", "Lucía", free(1));
+  assert.deepEqual([v.primary, v.secondary], [{ label: "Escuchar en voz · 1 crédito", action: "unlock" }, plansFirst]);
+  v = offerCardView("audio", "Lucía", basic({ audio: 10 }, 3));
+  assert.deepEqual(v.secondary, plansFirst);
+});
