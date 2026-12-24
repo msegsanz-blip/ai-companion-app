@@ -19,13 +19,17 @@ const apiBase = () => (process.env.ELEVENLABS_API_BASE?.trim() || "https://api.e
 /** Rechazo por el contenido del texto (y no un fallo técnico): solo con un motivo de moderación explícito. */
 const POLICY = /moderat|content[_ ]?polic|prohibited|safety|violat|not allowed|blocked/i;
 
-function detailOf(body: string): { code: string; message: string } {
+/**
+ * Error de ElevenLabs: `detail.status` es el código concreto (p. ej. `quota_exceeded`, `api_key_id_used_as_api_key`) y
+ * `detail.type` la categoría (`authentication_error`, `validation_error`…). El mensaje nunca contiene la clave.
+ */
+function detailOf(body: string): { code: string; type: string; message: string } {
   try {
-    const d = JSON.parse(body) as { detail?: string | { code?: string; status?: string; message?: string } };
-    if (typeof d.detail === "string") return { code: "", message: d.detail.slice(0, 160) };
-    return { code: String(d.detail?.code ?? d.detail?.status ?? ""), message: String(d.detail?.message ?? "").replace(/\s+/g, " ").slice(0, 160) };
+    const d = JSON.parse(body) as { detail?: string | { code?: string; status?: string; type?: string; message?: string } };
+    if (typeof d.detail === "string") return { code: "", type: "", message: d.detail.slice(0, 160) };
+    return { code: String(d.detail?.status ?? d.detail?.code ?? ""), type: String(d.detail?.type ?? ""), message: String(d.detail?.message ?? "").replace(/\s+/g, " ").slice(0, 160) };
   } catch {
-    return { code: "", message: body.replace(/\s+/g, " ").slice(0, 160) };
+    return { code: "", type: "", message: body.replace(/\s+/g, " ").slice(0, 160) };
   }
 }
 
@@ -48,7 +52,7 @@ export async function synthesizeElevenLabs(opts: { text: string; voice: string; 
     throw new VeniceError("No se pudo conectar con ElevenLabs.", 502, "upstream");
   }
   if (!res.ok) {
-    const { code, message } = detailOf(await res.text().catch(() => ""));
+    const { code, type, message } = detailOf(await res.text().catch(() => ""));
     const what = `TTS ${res.status}: ${[code, message].filter(Boolean).join(" ") || "error de ElevenLabs"}`;
     if (POLICY.test(`${code} ${message}`)) throw new VeniceError(what, 422, "content_policy");
     // Como Venice: un 401/402 del PROVEEDOR nunca llega como 401/402 (en Kascai significan «inicia sesión» o «paga»).
@@ -56,7 +60,13 @@ export async function synthesizeElevenLabs(opts: { text: string; voice: string; 
       console.error(JSON.stringify({ event: "elevenlabs_insufficient_balance", status: res.status }));
       throw new VeniceError(what, 503, "insufficient_balance");
     }
-    if (res.status === 401 || res.status === 403) throw new VeniceError(what, 502, "unauthorized");
+    // Clave inválida, revocada, sin permiso o con restricción de IP. ElevenLabs puede responderlo con 400 (p. ej. el
+    // identificador de la clave en lugar de la clave, `api_key_id_used_as_api_key`): es un fallo de configuración, no
+    // una petición mal formada. Aviso operativo explícito para detectarlo sin el código de soporte.
+    if (res.status === 401 || res.status === 403 || type === "authentication_error" || type === "authorization_error") {
+      console.error(JSON.stringify({ event: "elevenlabs_unauthorized", status: res.status, code: code || null }));
+      throw new VeniceError(what, 502, "unauthorized");
+    }
     if (res.status === 429) throw new VeniceError(what, 429, "rate_limited");
     if (res.status === 404) throw new VeniceError(what, 404, "model_unavailable");
     if (res.status === 400 || res.status === 422) throw new VeniceError(what, 400, "bad_request");

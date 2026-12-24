@@ -111,12 +111,15 @@ Es pública (`NEXT_PUBLIC_`) porque el selector de voces del navegador necesita 
 2. **Add New**, la clave secreta:
    - Key: `ELEVENLABS_API_KEY`
    - Value: una clave de ElevenLabs con permiso de **Text to Speech** (y nada más). Conviene ponerle un límite de créditos en ElevenLabs.
+     Es el valor secreto que empieza por `sk_` y que ElevenLabs muestra solo al crear o rotar la clave; **no** el identificador de la clave que aparece en la lista.
    - Environments: **solo Preview**. Marca **Sensitive**.
 3. Cambia `NEXT_PUBLIC_VOICE_TTS_PROVIDER` a `elevenlabs`, **solo en Preview**.
 4. **Redeploy** de la rama.
 5. Comprueba:
    - **Selector de voz:** las muestras se cargan desde `/voices/elevenlabs/…` y se ven solo las ocho descripciones.
    - **Registro del servidor:** la primera nota de voz muestra `"model":"eleven_v4"`.
+
+**Si todas las notas fallan («error temporal»):** busca en los registros `elevenlabs_unauthorized` o una línea `"op":"tts"` con `"code":"unauthorized"`. Significa que la clave no es válida, está caducada, no tiene permiso de Text to Speech o tiene restricción de IP. Caso real del 2026-12-24: la variable llevaba el identificador de la clave y ElevenLabs respondía 400 `api_key_id_used_as_api_key`; se resolvió poniendo la clave `sk_…` y haciendo Redeploy. Que la clave no pueda leer modelos ni voces (`missing_permissions`) es normal si solo tiene permiso de Text to Speech.
 
 **Volver atrás:** cambia `NEXT_PUBLIC_VOICE_TTS_PROVIDER` a `xai` (o bórrala para Gemini) y haz **Redeploy**. La clave de ElevenLabs puede quedarse o borrarse: sin el proveedor activo no se usa. Los audios de ElevenLabs ya enviados (MP3) se siguen reproduciendo.
 

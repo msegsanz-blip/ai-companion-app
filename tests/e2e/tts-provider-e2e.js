@@ -221,6 +221,14 @@ const lastReq = async () => (await get(VEN, "/__state")).speechReq?.at(-1);
     check("ElevenLabs sin saldo de la clave: respuesta escrita y sin descontar la nota", r.status() === 200 && j.audio?.status !== "ok" && (await billing()).audioPlan === notesQ && !!j.messages?.at(-1)?.content, `${j.audio?.status} ${notesQ} → ${(await billing()).audioPlan}`);
     const qLog = logEvents(LOG, "voice").filter((e) => e.op === "tts").at(-1);
     check("ElevenLabs sin saldo: registrado como insufficient_balance", qLog?.code === "insufficient_balance", JSON.stringify(qLog));
+    // Clave mal configurada (identificador en lugar de la clave): ElevenLabs responde 400, pero es autenticación, no petición.
+    const notesK = (await billing()).audioPlan;
+    r = await send("Mándame un audio [[tts_key_id]]");
+    j = await r.json();
+    check("ElevenLabs clave inválida (400): respuesta escrita y sin descontar la nota", r.status() === 200 && j.audio?.status !== "ok" && (await billing()).audioPlan === notesK && !!j.messages?.at(-1)?.content, `${j.audio?.status} ${notesK} → ${(await billing()).audioPlan}`);
+    const kLog = logEvents(LOG, "voice").filter((e) => e.op === "tts").at(-1);
+    check("ElevenLabs clave inválida: registrada como unauthorized (no bad_request)", kLog?.code === "unauthorized", JSON.stringify(kLog));
+    check("ElevenLabs clave inválida: aviso operativo sin la clave", logEvents(LOG, "elevenlabs_unauthorized").some((e) => e.code === "api_key_id_used_as_api_key") && !fs.readFileSync(LOG, "utf8").includes(process.env.ELEVENLABS_API_KEY ?? "clave-inexistente"), "");
   } else {
     check("Gemini: la regla hablada no menciona etiquetas de voz", !/\[pause\]|<soft>|etiqueta/.test(ruleText), ruleText.slice(-160));
   }

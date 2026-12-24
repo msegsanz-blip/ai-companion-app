@@ -1,7 +1,7 @@
 // Fake Venice for free moderation / visual-age tests. Records what every model receives.
 // Markers in the texts drive the fake decisions: [[minor]] [[uncertain]] [[down]] [[composer_girl]]
 // [[provider_reject]] [[blur]] [[venice_402]] (saldo del proveedor agotado) [[reply_affection]] [[reply_minor]] [[tts_reject]]
-// Voz: [[tts_prohibited]] [[tts_content_blocked]] [[tts_bad_voice]] [[tts_500]] [[tts_deprecated]] (cabeceras x-venice-deprecated) [[tts_timeout]] [[tts_slow]] (1,5 s) [[reply_long]] [[reply_emoji]] [[reply_tags]] [[reply_bad_tags]] [[reply_eleven_tags]] [[tts_quota]] (ElevenLabs); nota de voz con «HALLUCINATE», «ASRROMANTIC», «ASRSENSUAL» o «ASRFAIL» (500) en los bytes; [[deny_voice]] [[deny_voice_twice]] [[deny_voice_trim]] [[long_tts_fail]].
+// Voz: [[tts_prohibited]] [[tts_content_blocked]] [[tts_bad_voice]] [[tts_500]] [[tts_deprecated]] (cabeceras x-venice-deprecated) [[tts_timeout]] [[tts_slow]] (1,5 s) [[reply_long]] [[reply_emoji]] [[reply_tags]] [[reply_bad_tags]] [[reply_eleven_tags]] [[tts_quota]] [[tts_key_id]] (ElevenLabs); nota de voz con «HALLUCINATE», «ASRROMANTIC», «ASRSENSUAL» o «ASRFAIL» (500) en los bytes; [[deny_voice]] [[deny_voice_twice]] [[deny_voice_trim]] [[long_tts_fail]].
 // Vídeo: [[video_late]] termina VID.lateMs después de encolarse; /__videomode?lateMs=ms&fail=N&kind=500|nonjson|reset|429&slowBody=ms&holdRetrieve=ms
 //   (fail: las N siguientes consultas fallan de forma transitoria; slowBody: el MP4 tarda ese tiempo en descargarse;
 //   reset: la descarga se corta a mitad). Tras /video/complete, consultar ese trabajo devuelve 404 (medio borrado).
@@ -174,6 +174,7 @@ http.createServer(async (req, res) => {
     if (lastUser.includes("me quieres")) return json(res, 200, reply("Te quiero muchísimo, mi amor. Ojalá estuvieras aquí conmigo ahora mismo."));
     if (lastUser.includes("[[tts_500]]")) return json(res, 200, reply("Respuesta normal TTS500."));
     if (lastUser.includes("[[tts_quota]]")) return json(res, 200, reply("Respuesta normal TTSQUOTA."));
+    if (lastUser.includes("[[tts_key_id]]")) return json(res, 200, reply("Respuesta normal TTSKEYID."));
     if (lastUser.includes("[[tts_deprecated]]")) return json(res, 200, reply("Te lo digo con mi voz TTSDEPRECATED."));
     if (lastUser.includes("[[tts_timeout]]")) return json(res, 200, reply("Respuesta normal TTSSLOW."));
     if (lastUser.includes("[[tts_slow]]")) return json(res, 200, reply("Respuesta normal TTSDELAY."));
@@ -281,6 +282,8 @@ http.createServer(async (req, res) => {
     if (!req.headers["xi-api-key"]) return json(res, 401, { detail: { status: "invalid_api_key", message: "Invalid API key" } });
     if (!ELEVEN_VOICES.includes(input.voice_id)) return json(res, 400, { detail: { status: "voice_not_found", message: `A voice with the voice_id ${input.voice_id} was not found.` } });
     if (input.text.includes("TTSPROHIBITED")) return json(res, 400, { detail: { status: "content_moderation", message: "The text violates our content policy." } });
+    // Respuesta real de ElevenLabs (2026-12-24) cuando la variable lleva el identificador de la clave y no la clave: un 400.
+    if (input.text.includes("TTSKEYID")) return json(res, 400, { detail: { type: "authentication_error", code: "invalid_api_key", status: "api_key_id_used_as_api_key", message: "API key ID used as API key - only valid API keys can be used." } });
     if (input.text.includes("TTSQUOTA")) return json(res, 401, { detail: { status: "quota_exceeded", message: "This request exceeds your API key quota." } });
     if (input.text.includes("TTS500")) return json(res, 500, { detail: { status: "internal_error", message: "Internal server error" } });
     if (input.text.includes("TTSMEASURE")) { res.writeHead(200, { "Content-Type": "audio/mpeg" }); return res.end(mp3Of(input.text.length / 10)); }
