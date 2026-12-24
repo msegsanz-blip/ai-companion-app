@@ -54,6 +54,8 @@ http.createServer(async (req, res) => {
   if (path.startsWith("/__memmode")) { const q = new URL(path, "http://x").searchParams; MEM = { fail: Number(q.get("fail") ?? 0), wipe: Number(q.get("wipe") ?? 0), inject: Number(q.get("inject") ?? 0), slow: Number(q.get("slow") ?? 0) }; return json(res, 200, MEM); }
   // Veredicto del control de edad de imágenes para las siguientes llamadas: adult | minor | down.
   // Planificador de vídeo caído (fallo técnico) para todas las peticiones, también las vacías: /__plandown?on=1.
+  // Fallo transitorio del TTS (cualquier proveedor): las N siguientes síntesis responden 500. /__ttsfail?n=N
+  if (path.startsWith("/__ttsfail")) { S.ttsFail = Number(new URL(path, "http://x").searchParams.get("n") ?? 0); return json(res, 200, {}); }
   if (path.startsWith("/__plandown")) { S.planDown = new URL(path, "http://x").searchParams.get("on") === "1"; return json(res, 200, {}); }
   if (path.startsWith("/__identity")) { S.identityMode = new URL(path, "http://x").searchParams.get("mode") ?? "same"; S.identitySince = S.identity.length; return json(res, 200, {}); }
   if (path.startsWith("/__agecheck")) { const q = new URL(path, "http://x").searchParams; S.ageVerdict = q.get("verdict") ?? "adult"; S.ageDelay = Number(q.get("delay") ?? 0); return json(res, 200, {}); }
@@ -242,6 +244,7 @@ http.createServer(async (req, res) => {
   if (path === "/video/complete") { (S.completes ??= []).push(body.queue_id); return json(res, 200, { success: true }); }
   if (path === "/audio/speech") {
     S.speech.push(body.input);
+    if (S.ttsFail > 0) { S.ttsFail--; return json(res, 500, { error: "Internal server error" }); }
     (S.speechReq ??= []).push({ model: body.model, voice: body.voice, format: body.response_format ?? null, language: body.language ?? null });
     // Modelo que desaparece sin sustituto (retirada sin redirección): 404 como Venice.
     if (body.model.startsWith("tts-desaparecido")) return json(res, 404, { error: `The model \`${body.model}\` does not exist.` });
@@ -274,6 +277,7 @@ http.createServer(async (req, res) => {
     const format = new URL(path, "http://x").searchParams.get("output_format");
     S.speech.push(input.text);
     (S.speechReq ??= []).push({ model: body.model_id, voice: input.voice_id, format, language: null, inputs: body.inputs?.length ?? 0, key: req.headers["xi-api-key"] ? "present" : "missing", provider: "elevenlabs" });
+    if (S.ttsFail > 0) { S.ttsFail--; return json(res, 500, { detail: { status: "internal_error", message: "Internal server error" } }); }
     if (!req.headers["xi-api-key"]) return json(res, 401, { detail: { status: "invalid_api_key", message: "Invalid API key" } });
     if (!ELEVEN_VOICES.includes(input.voice_id)) return json(res, 400, { detail: { status: "voice_not_found", message: `A voice with the voice_id ${input.voice_id} was not found.` } });
     if (input.text.includes("TTSPROHIBITED")) return json(res, 400, { detail: { status: "content_moderation", message: "The text violates our content policy." } });

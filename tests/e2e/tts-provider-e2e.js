@@ -102,6 +102,26 @@ const lastReq = async () => (await get(VEN, "/__state")).speechReq?.at(-1);
   const after = (await (await api.get(`/api/companion?partner=${cj.partnerId}`)).json()).state?.messages?.find((m) => m.id === card?.id);
   check("rechazo del proveedor: 0 créditos, reserva liberada y tarjeta aún bloqueada (se puede reintentar)", r.status() !== 200 && (await wallet()) === "4/0" && holds.at(-1)?.status === "released" && after?.status === "locked", `${r.status()} ${await wallet()} ${holds.at(-1)?.status} ${after?.status}`);
 
+  // 4a. Fallo técnico al desbloquear: sin transcripción, sin respuesta escrita automática, sin cobro; se puede reintentar.
+  await fetch(`${VEN}/__reset`);
+  r = await send("Mándame un audio [[reply_emoji]]");
+  j = await r.json();
+  card = j.messages?.at(-1);
+  const hidden = (await sb("/__messages")).messages.find((m) => m.id === card?.id)?.content ?? "";
+  const nMsgs = (await (await api.get(`/api/companion?partner=${cj.partnerId}`)).json()).state?.messages?.length;
+  const wF = await wallet();
+  await fetch(`${VEN}/__ttsfail?n=1`);
+  r = await listen(card?.offer?.id);
+  const failBody = await r.text();
+  const afterFail = (await (await api.get(`/api/companion?partner=${cj.partnerId}`)).json()).state;
+  const cardAfter = afterFail?.messages?.find((m) => m.id === card?.id);
+  check("fallo al desbloquear: 503 sin transcripción ni texto del audio en la respuesta", r.status() === 503 && hidden.length > 10 && !failBody.includes(hidden.slice(0, 20)) && !/"messages"/.test(failBody), `${r.status()} ${failBody.slice(0, 160)}`);
+  check("fallo al desbloquear: la tarjeta sigue bloqueada y sin texto; no aparece ninguna respuesta escrita nueva", cardAfter?.status === "locked" && !cardAfter.content && afterFail.messages.length === nMsgs, `${cardAfter?.status} ${afterFail?.messages?.length}/${nMsgs}`);
+  check("fallo al desbloquear: 0 créditos y reserva liberada", (await wallet()) === wF && (await billing()).holds.filter((h) => h.kind?.startsWith("audio")).at(-1)?.status === "released", `${wF} → ${await wallet()}`);
+  r = await listen(card?.offer?.id);
+  j = await r.json();
+  check("reintento tras el fallo: se entrega el audio en la misma tarjeta y se cobra 1 crédito", r.status() === 200 && j.messages?.at(-1)?.id === card?.id && j.messages.at(-1).status === "ready" && !!j.audio?.url && Number(wF.split("/")[0]) - 1 === Number((await wallet()).split("/")[0]), `${r.status()} ${wF} → ${await wallet()}`);
+
   // 4b. Etiquetas de expresión (solo xAI): llegan al audio y nunca al chat, al historial ni a la transcripción.
   const TAG_RE = /\[[a-z-]+\]|<\/?[a-z-]+>/;
   const visible = async (id) => (await (await api.get(`/api/companion?partner=${cj.partnerId}`)).json()).state?.messages?.find((m) => m.id === id);

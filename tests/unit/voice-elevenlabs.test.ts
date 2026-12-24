@@ -125,3 +125,16 @@ test("coste estimado de Eleven v4: 0,08 $ por 1.000 caracteres (GET /v1/models d
   assert.equal(ttsCost("eleven_v4", 250), 0.02);
   assert.equal(ttsCost("tts-xai-v1", 1_000_000), 18.75);
 });
+
+test("muestras de ElevenLabs: una por voz aprobada, MP3 reales con la misma frase neutra", async () => {
+  const { existsSync, readFileSync } = await import("node:fs");
+  const shown = profilesFor("elevenlabs");
+  assert.equal(new Set(shown.map((v) => voiceSample(v, "elevenlabs"))).size, 8);
+  for (const v of shown) {
+    const f = `public${voiceSample(v, "elevenlabs")}`;
+    assert.ok(existsSync(f), f);
+    const b = readFileSync(f);
+    assert.ok(b.subarray(0, 3).toString("latin1") === "ID3" || (b[0] === 0xff && (b[1] & 0xe0) === 0xe0), f);
+    assert.ok(b.length > 30_000, `${f}: demasiado pequeño`);
+  }
+});

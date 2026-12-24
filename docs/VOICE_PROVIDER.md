@@ -101,7 +101,8 @@ Es pública (`NEXT_PUBLIC_`) porque el selector de voces del navegador necesita 
 - **Regla hablada:** la misma libertad que con xAI (tan explícita como el chat escrito) y la misma forma de expresión, con las etiquetas de v4 validadas en español: `[warmly]`, `[softly]`, `[breathy]`, `[whispers]`, `[sighs]`, `[exhales]`, `[laughs]` y `[chuckles]`. Van delante de la frase a la que afectan, o al final si son un sonido como la risa. Las de xAI no se envían a ElevenLabs, ni al revés.
 - **Igual que con xAI:** como mucho cuatro etiquetas, solo en el audio, texto limpio si algo no cuadra, y tarjetas bloqueadas con las etiquetas guardadas solo en el servidor.
 - **Errores:** se traducen a los mismos códigos que el resto de proveedores. Un rechazo por contenido es `content_policy`; si se agota la cuota de la clave, `insufficient_balance`. En todos los casos la respuesta va escrita y no se cobra la nota.
-- **Muestras del selector:** `public/voices/elevenlabs/<voice_id>.mp3`, con la misma frase neutra que las demás.
+- **Muestras del selector:** `public/voices/elevenlabs/<voice_id>.mp3`, con la misma frase neutra que las demás. Generadas con autorización del titular el 2026-12-24: 8 audios de 4,4 a 4,8 s, 216 créditos de ElevenLabs (≈0,044 $), ninguno rechazado.
+- **Si falla una nota bloqueada al desbloquearla** (con cualquier proveedor): la respuesta es un error genérico sin el texto del audio, la tarjeta sigue bloqueada y sin texto, no se crea ninguna respuesta escrita, la reserva se libera (0 créditos) y el mismo botón permite reintentarlo. Lo comprueba `tests/e2e/tts-provider-e2e.js` (paso 4a, con un fallo transitorio del simulador).
 - **Coste estimado** en el registro de consumo: 0,08 $ por 1.000 caracteres (`src/lib/server/costs.ts`). No cambia ningún precio ni crédito de Kascai.
 
 ## Activar ElevenLabs en Preview (pasos manuales en Vercel)
