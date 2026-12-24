@@ -1,5 +1,6 @@
 import "server-only";
 import { synthesizeSpeech } from "@/lib/venice/client";
+import { synthesizeElevenLabs } from "@/lib/elevenlabs/client";
 import { VeniceError, veniceModels, voiceLimits } from "@/lib/venice/config";
 import { assertWithinLimit, recordUsage } from "@/lib/server/usage";
 import { ttsCost } from "@/lib/server/costs";
@@ -33,9 +34,9 @@ export const SPOKEN_REPLY_RULE = spokenReplyRule(voiceLimits.noteTargetChars);
 
 /**
  * Tokens máximos de una respuesta que se va a hablar (≈ 260-300 caracteres en español: una nota de 20 s como mucho).
- * Con xAI, unos pocos más para sus etiquetas de expresión, que no son texto hablado.
+ * Con xAI y ElevenLabs, unos pocos más para sus etiquetas de expresión, que no son texto hablado.
  */
-export const SPOKEN_REPLY_MAX_TOKENS = ttsProvider === "xai" ? 125 : 110;
+export const SPOKEN_REPLY_MAX_TOKENS = ttsProvider === "gemini" ? 110 : 125;
 
 export type SpokenReply =
   | { ok: true; bytes: Uint8Array; mime: string; text: string; seconds: number | null; chars: number; retried: boolean }
@@ -51,7 +52,7 @@ export type SpokenReply =
 export async function synthesizeReply(opts: { ref: string; text: string; speech?: string; character: { voiceId?: string; appearance: string } }): Promise<SpokenReply> {
   const { ref } = opts;
   let text = opts.text;
-  // Con xAI, el mismo texto con sus etiquetas de expresión (./speech-tags.ts). Solo se envía al TTS: lo que se devuelve
+  // Con xAI o ElevenLabs, el mismo texto con sus etiquetas de expresión (./speech-tags.ts). Solo se envía al TTS: lo que se devuelve
   // y se guarda es siempre `text`. Si el audio se rehace más corto, va sin etiquetas.
   let speech = opts.speech && opts.speech.length <= voiceLimits.ttsMaxChars && stripSpeechTags(opts.speech) === text ? opts.speech : text;
   const voice = partnerVoice(opts.character);
@@ -73,7 +74,10 @@ export async function synthesizeReply(opts: { ref: string; text: string; speech?
   let chars = 0;
   try {
     for (let attempt = 1; ; attempt++) {
-      const audio = await synthesizeSpeech({ text: speech, voice: voice.voice, language: voice.language, timeoutMs: voiceLimits.ttsTimeoutMs });
+      const audio =
+        ttsProvider === "elevenlabs"
+          ? await synthesizeElevenLabs({ text: speech, voice: voice.voice, timeoutMs: voiceLimits.ttsTimeoutMs })
+          : await synthesizeSpeech({ text: speech, voice: voice.voice, language: voice.language, timeoutMs: voiceLimits.ttsTimeoutMs });
       chars += speech.length;
       const tags = speech === text ? 0 : (speech.match(/\[[a-z-]+\]|<[a-z-]+>/g) ?? []).length;
       const seconds = audioDurationSeconds(audio.bytes, audio.mime);

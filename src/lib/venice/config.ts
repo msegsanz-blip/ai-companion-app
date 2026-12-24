@@ -8,7 +8,7 @@ import "server-only";
  * (noviembre 2026), priorizando calidad y bajo coste. Todos se pueden cambiar con
  * variables de entorno sin tocar código.
  */
-import { DEFAULT_MODELS, resolveModel, XAI_TTS_MODEL } from "./models";
+import { DEFAULT_MODELS, ELEVENLABS_TTS_MODEL, resolveModel, XAI_TTS_MODEL } from "./models";
 import { ttsProvider } from "@/lib/voice/catalog";
 import { photoSafeModeFor, portraitSafeModeFor } from "./safe-mode";
 
@@ -47,8 +47,15 @@ export const veniceModels = {
    * WAV. Privacidad «anonymized»: Google ve el texto, pero no quién lo envía.
    * Con `NEXT_PUBLIC_VOICE_TTS_PROVIDER=xai`: xAI TTS v1 (`VENICE_TTS_XAI_MODEL` para otro modelo de xAI). Gemini y su
    * variable `VENICE_TTS_MODEL` se conservan intactos para volver atrás (docs/VOICE_PROVIDER.md).
+   * Con `NEXT_PUBLIC_VOICE_TTS_PROVIDER=elevenlabs`: Eleven v4 directamente en ElevenLabs, no en Venice
+   * (`ELEVENLABS_TTS_MODEL` para otro modelo; src/lib/elevenlabs/client.ts).
    */
-  tts: ttsProvider === "xai" ? model("VENICE_TTS_XAI_MODEL", XAI_TTS_MODEL) : model("VENICE_TTS_MODEL", DEFAULT_MODELS.tts),
+  tts:
+    ttsProvider === "elevenlabs"
+      ? process.env.ELEVENLABS_TTS_MODEL?.trim() || ELEVENLABS_TTS_MODEL
+      : ttsProvider === "xai"
+        ? model("VENICE_TTS_XAI_MODEL", XAI_TTS_MODEL)
+        : model("VENICE_TTS_MODEL", DEFAULT_MODELS.tts),
   /** Transcripción de las notas de voz del usuario (privado, sin retención; 0,0001 $ por segundo). */
   asr: model("VENICE_ASR_MODEL", DEFAULT_MODELS.asr),
   /** Vídeo: imagen a vídeo con el retrato como primer fotograma (5 s a 720p ≈ 0,28 $). */

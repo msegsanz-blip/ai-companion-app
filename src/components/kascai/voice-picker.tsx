@@ -134,7 +134,7 @@ export function VoicePicker({
                 </span>
                 <span className="min-w-0">
                   <span className="block font-semibold leading-tight">{v.label}</span>
-                  <span className="block text-xs leading-snug text-ink-soft">{v.description}</span>
+                  {v.description && <span className="block text-xs leading-snug text-ink-soft">{v.description}</span>}
                   {error && (
                     <span className="mt-0.5 flex items-center gap-1 text-xs text-brand-deep">
                       <Icon name="alert" className="h-3.5 w-3.5 shrink-0" />

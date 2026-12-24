@@ -16,11 +16,14 @@ const get = async (base, p) => (await fetch(base + p)).json();
 const row = (id) => post(SB, "/__character-set", { id, patch: {} });
 // Proveedor de voz con el que se compiló la app (NEXT_PUBLIC_VOICE_TTS_PROVIDER): cambia solo qué muestras se piden.
 const XAI = process.env.NEXT_PUBLIC_VOICE_TTS_PROVIDER === "xai";
-const SAMPLE_NAMES = XAI ? ["carina", "iris", "eve", "luna", "altair", "zenith", "rigel", "helios"] : ["achird", "algieba", "puck", "charon", "autonoe", "vindemiatrix", "gacrux", "sulafat"];
-const DEEP_SAMPLE = XAI ? "xai/eve.mp3" : "gacrux.mp3";
-const WARM_SAMPLE = XAI ? "xai/luna.mp3" : "sulafat.mp3";
+const ELEVEN = process.env.NEXT_PUBLIC_VOICE_TTS_PROVIDER === "elevenlabs";
+const ELEVEN_IDS = ["KDG2CWzkFgcZz4Vqbu8m", "1eHrpOW5l98cxiSRjbzJ", "Ir1QNHvhaJXbAGhT50w3", "9EU0h6CVtEDS6vriwwq5", "W5JElH3dK1UYYAiHH7uh", "1MxuWc12WPRxDkgfT3kj", "o0SveC0zgHFuCsEO3vHR", "htFfPSZGJwjBv1CL0aMD"];
+const SAMPLE_NAMES = ELEVEN ? ELEVEN_IDS : XAI ? ["carina", "iris", "eve", "luna", "altair", "zenith", "rigel", "helios"] : ["achird", "algieba", "puck", "charon", "autonoe", "vindemiatrix", "gacrux", "sulafat"];
+const DEEP_SAMPLE = ELEVEN ? "elevenlabs/Ir1QNHvhaJXbAGhT50w3.mp3" : XAI ? "xai/eve.mp3" : "gacrux.mp3";
+const WARM_SAMPLE = ELEVEN ? "elevenlabs/KDG2CWzkFgcZz4Vqbu8m.mp3" : XAI ? "xai/luna.mp3" : "sulafat.mp3";
 // Etiquetas visibles de Mujer según el proveedor (con xAI, el adjetivo aprobado de cada voz).
-const WOMAN_LABELS = XAI ? ["Cálida", "Dulce", "Alegre", "Sensual"] : ["Cálida", "Serena", "Alegre", "Profunda"];
+// Con ElevenLabs, solo la descripción aprobada (orden del selector: Dulce, Alegre, Sensual, Latina; ids f-calida y f-serena = Dulce y Latina).
+const WOMAN_LABELS = ELEVEN ? ["Dulce", "Latina", "Alegre", "Sensual"] : XAI ? ["Cálida", "Dulce", "Alegre", "Sensual"] : ["Cálida", "Serena", "Alegre", "Profunda"];
 const L = { calida: WOMAN_LABELS[0], serena: WOMAN_LABELS[1] };
 let pass = 0,
   fail = 0;
@@ -184,7 +187,7 @@ async function account(browser, label, viewport) {
     check("muestra: las 12 voces reproducen su archivo (avanza el audio)", played.length === 12 && played.every((x) => x.endsWith(":ok")), played.join(" "));
     check("muestra: ninguna tarjeta en estado de error", (await p.locator("text=Muestra no disponible").count()) === 0);
     const srcs = await p.evaluate(() => window.__audio.plays.map((s) => s.split("/").pop()));
-    check(`muestra: cada perfil pide la muestra de su voz de ${XAI ? "xAI" : "Gemini"}`, SAMPLE_NAMES.every((g) => srcs.includes(`${g}.mp3`)), [...new Set(srcs)].join(","));
+    check(`muestra: cada perfil pide la muestra de su voz de ${ELEVEN ? "ElevenLabs" : XAI ? "xAI" : "Gemini"}`, SAMPLE_NAMES.every((g) => srcs.includes(`${g}.mp3`)), [...new Set(srcs)].join(","));
     // Estado de error: si el archivo no llega (simulado), se avisa sin romper la pantalla.
     await p.route(`**/voices/${DEEP_SAMPLE}`, (route) => route.fulfill({ status: 404, body: "" }));
     await btnFor("f-calida").click(); // «Profunda» era la última en sonar: se empieza otra para que el clic la cargue de nuevo
@@ -198,7 +201,7 @@ async function account(browser, label, viewport) {
     check("muestra: escuchar no hace ninguna petición a la API de Kascai (ni créditos ni TTS)", apiReqs.length === 0 && listenReqs.some((u) => u.includes("/voices/")), `${listenReqs.length} peticiones, ${apiReqs.length} a /api/`);
     const pr = await probe();
     check("muestra: nunca suenan dos a la vez (un único elemento de audio)", pr.max <= 1, `max=${pr.max}`);
-    check("muestra: solo se piden archivos estáticos /voices/*.mp3", pr.plays.length >= 14 && pr.plays.every((s) => (XAI ? /\/voices\/xai\/[a-z]+\.mp3$/ : /\/voices\/[a-z]+\.mp3$/).test(s)), `${pr.plays.length} reproducciones`);
+    check("muestra: solo se piden archivos estáticos /voices/*.mp3", pr.plays.length >= 14 && pr.plays.every((s) => (ELEVEN ? /\/voices\/elevenlabs\/[A-Za-z0-9]{20}\.mp3$/ : XAI ? /\/voices\/xai\/[a-z]+\.mp3$/ : /\/voices\/[a-z]+\.mp3$/).test(s)), `${pr.plays.length} reproducciones`);
     check("muestra: escuchar no llama a Venice (0 llamadas de pago)", paidCalls(await get(VEN, "/__state")) === venBefore);
     const sample = await A.api.get(`${BASE}/voices/${WARM_SAMPLE}`);
     check("muestra: el archivo se sirve como audio/mpeg", sample.status() === 200 && /audio\/mpeg/.test(sample.headers()["content-type"] ?? ""), `${sample.status()} ${sample.headers()["content-type"]}`);
@@ -246,7 +249,7 @@ async function account(browser, label, viewport) {
     await q.getByRole("button", { name: "Editar" }).click();
     await q.waitForSelector("text=Sin indicar");
     check("antigua: identidad sin marcar y aviso de que el chat sigue funcionando", (await q.getByRole("radio", { checked: true }).count()) === 0 && /chat funciona con normalidad/.test(await q.locator("main").innerText()));
-    check("antigua: muestra su voz actual sin tarjetas hasta elegir identidad", /Voz actual: Cálida/.test(await q.locator("main").innerText()) && (await q.locator("li[data-voice]").count()) === 0);
+    check("antigua: muestra su voz actual sin tarjetas hasta elegir identidad", new RegExp(`Voz actual: ${L.calida}`).test(await q.locator("main").innerText()) && (await q.locator("li[data-voice]").count()) === 0);
     await shot(q, "editar-320-antigua");
     check("antigua: sin desbordamiento horizontal a 320 px", await noOverflow(q));
     // Guardar solo el nombre no exige identidad.

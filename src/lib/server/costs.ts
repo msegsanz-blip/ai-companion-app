@@ -3,6 +3,9 @@
  * decide un cobro al usuario. Tarifas de la auditoría económica (2026-12-14, catálogo público de Venice):
  * - seedream-v5-5 y seedream-v5-5-edit: 0,03 $ por imagen (1K); qwen-edit-uncensored: 0,04 $.
  * - tts-xai-v1: 18,75 $ por millón de caracteres (catálogo, 2026-12-24).
+ * - eleven_v4 (ElevenLabs, directo): 0,08 $ por 1.000 caracteres según GET /v1/models de ElevenLabs (2026-12-24),
+ *   coherente con lo medido en la prueba real (3.492 caracteres = 1.396 créditos ≈ 0,28 $). El coste efectivo depende
+ *   del plan contratado en ElevenLabs.
  * - tts-gemini-3-8-flash: 56,25 $ por millón de caracteres (catálogo, 2026-12-21). tts-gemini-3-1-flash (retirado el
  *   18-12-2026): 187,50 $, solo para registros antiguos. Whisper: 0,0001 $ por segundo.
  * - wan-2.6-flash (imagen a vídeo, 5 s, 720p): 0,28 $.
@@ -25,7 +28,7 @@ const IMAGE_USD: Record<string, number> = {
   "qwen-edit-uncensored": 0.04,
 };
 const VIDEO_5S_USD: Record<string, number> = { "wan-2.6-flash-image-to-video": 0.28 };
-const TTS_USD_PER_CHAR: Record<string, number> = { "tts-xai-v1": 18.75 / 1e6, "tts-gemini-3-8-flash": 56.25 / 1e6, "tts-gemini-3-1-flash": 187.5 / 1e6 };
+const TTS_USD_PER_CHAR: Record<string, number> = { eleven_v4: 80 / 1e6, "tts-xai-v1": 18.75 / 1e6, "tts-gemini-3-8-flash": 56.25 / 1e6, "tts-gemini-3-1-flash": 187.5 / 1e6 };
 const ASR_USD_PER_SECOND: Record<string, number> = { "openai/whisper-large-v3": 0.0001 };
 
 const round = (n: number) => Math.round(n * 1e6) / 1e6;

@@ -1,4 +1,5 @@
-// E2E (SIMULADO, sin coste) del selector de proveedor de voz: Gemini (por defecto) o xAI TTS v1, ambos vía Venice.
+// E2E (SIMULADO, sin coste) del selector de proveedor de voz: Gemini (por defecto) o xAI TTS v1, ambos vía Venice, o
+// ElevenLabs v4 (API propia; ELEVENLABS_API_BASE apunta al mismo simulador y ELEVENLABS_API_KEY es un valor de prueba).
 // La app se compila con NEXT_PUBLIC_VOICE_TTS_PROVIDER (gemini si falta) y esta prueba comprueba lo que corresponde:
 //  - la nota de voz llama al modelo, voz, formato e idioma del proveedor activo, a partir del perfil de la pareja;
 //  - se cobra 1 crédito, el audio se guarda con su extensión real y se mide su duración (límite de 20 s);
@@ -7,7 +8,7 @@
 //  - el perfil guardado de la pareja (voice_id) no cambia: es lo que hace reversible el cambio;
 //  - las muestras de ambos proveedores siguen servidas (nada se borra);
 //  - con xAI, las etiquetas de expresión llegan solo al audio: nunca al chat, al historial ni a la transcripción.
-// Uso: NEXT_PUBLIC_VOICE_TTS_PROVIDER=xai node tests/e2e/tts-provider-e2e.js <app> <log-app> [supabase] [venice]
+// Uso: NEXT_PUBLIC_VOICE_TTS_PROVIDER=xai|elevenlabs node tests/e2e/tts-provider-e2e.js <app> <log-app> [supabase] [venice]
 const { request } = require("playwright");
 const crypto = require("crypto");
 const fs = require("fs");
@@ -15,7 +16,10 @@ const [APP, LOG] = process.argv.slice(2, 4);
 const SB = process.argv[4] ?? "http://127.0.0.1:3904";
 const VEN = process.argv[5] ?? "http://127.0.0.1:3903/api/v1";
 const XAI = process.env.NEXT_PUBLIC_VOICE_TTS_PROVIDER === "xai";
-const E = XAI
+const ELEVEN = process.env.NEXT_PUBLIC_VOICE_TTS_PROVIDER === "elevenlabs";
+const E = ELEVEN
+  ? { model: "eleven_v4", format: "mp3_44100_128", ext: "mp3", calida: { voice: "KDG2CWzkFgcZz4Vqbu8m", language: null }, alegre: { voice: "1eHrpOW5l98cxiSRjbzJ", language: null } }
+  : XAI
   ? { model: "tts-xai-v1", format: "mp3", ext: "mp3", calida: { voice: "luna", language: "es-ES" }, alegre: { voice: "iris", language: "es-ES" } }
   : { model: "tts-gemini-3-8-flash", format: "wav", ext: "wav", calida: { voice: "Sulafat", language: null }, alegre: { voice: "Autonoe", language: null } };
 const get = async (base, path) => (await fetch(base + path)).json();
@@ -26,7 +30,7 @@ const logEvents = (file, event) => fs.readFileSync(file, "utf8").split("\n").fil
 const lastReq = async () => (await get(VEN, "/__state")).speechReq?.at(-1);
 
 (async () => {
-  console.log(`Proveedor de la compilación: ${XAI ? "xAI" : "Gemini"}`);
+  console.log(`Proveedor de la compilación: ${ELEVEN ? "ElevenLabs" : XAI ? "xAI" : "Gemini"}`);
   const origin = new URL(APP).origin;
   const api = await request.newContext({ baseURL: APP, extraHTTPHeaders: { Origin: origin, "x-forwarded-for": "10.77.0.1" } });
   const email = `proveedor-${Date.now()}@test.local`;
@@ -58,7 +62,12 @@ const lastReq = async () => (await get(VEN, "/__state")).speechReq?.at(-1);
   const okLog = logEvents(LOG, "voice").filter((e) => e.op === "tts" && e.outcome === "ok").at(-1);
   check("duración real medida (límite de 20 s operativo) y modelo correcto en el registro", typeof okLog?.seconds === "number" && okLog.seconds > 0 && okLog.model === E.model && okLog.voice === "f-calida", JSON.stringify(okLog));
   const chat = (await get(VEN, "/__state")).chat.filter((c) => c.spokenRule).at(-1);
-  check(XAI ? "regla hablada de xAI: sin la limitación de Gemini" : "regla hablada de Gemini: insinuar, sin describir actos", XAI ? !/insinúa|no describas/.test(chat?.spokenRuleText ?? "x insinúa") && /tan explícita o explícito/.test(chat?.spokenRuleText ?? "") : /insinúa en lugar de detallar/.test(chat?.spokenRuleText ?? ""), (chat?.spokenRuleText ?? "").slice(-160));
+  check(XAI || ELEVEN ? "regla hablada sin la limitación de Gemini" : "regla hablada de Gemini: insinuar, sin describir actos", XAI || ELEVEN ? !/insinúa|no describas/.test(chat?.spokenRuleText ?? "x insinúa") && /tan explícita o explícito/.test(chat?.spokenRuleText ?? "") : /insinúa en lugar de detallar/.test(chat?.spokenRuleText ?? ""), (chat?.spokenRuleText ?? "").slice(-160));
+
+  if (ELEVEN) {
+    check("ElevenLabs: una sola entrada de diálogo y la clave enviada en la cabecera (sin mostrar su valor)", req?.inputs === 1 && req.key === "present" && req.provider === "elevenlabs", JSON.stringify(req));
+    check("ElevenLabs: el registro no contiene la clave", !fs.readFileSync(LOG, "utf8").includes(process.env.ELEVENLABS_API_KEY ?? "clave-inexistente"), "");
+  }
 
   // 2. Cambiar de perfil: «Alegre» suena con su voz del proveedor (en xAI, Iris con es-ES).
   const patch = await api.patch(`/api/partners/${cj.partnerId}`, { data: { voiceId: "f-alegre" } });
@@ -159,6 +168,39 @@ const lastReq = async () => (await get(VEN, "/__state")).speechReq?.at(-1);
     check("xAI desbloqueo: la fila guardada queda sin etiquetas", (await row(card?.id))?.content === plain2 && (await visible(card?.id))?.content === plain2, (await row(card?.id))?.content);
     const unlockLog = logEvents(LOG, "voice").filter((e) => e.op === "tts" && e.outcome === "ok").at(-1);
     check("xAI desbloqueo: el registro cuenta 4 etiquetas sin guardar el texto", unlockLog?.tags === 4 && !JSON.stringify(unlockLog).includes("temblando"), JSON.stringify(unlockLog));
+  } else if (ELEVEN) {
+    check("ElevenLabs: la regla hablada ofrece sus etiquetas (no las de xAI) y pide usarlas poco", /\[warmly\]/.test(ruleText) && /\[laughs\]/.test(ruleText) && /Úsalas poco/.test(ruleText) && !/<soft>|\[pause\]/.test(ruleText), ruleText.slice(-200));
+    check("ElevenLabs: etiquetas de xAI no válidas aquí → el audio recibe el texto limpio", sent === note?.content && !TAG_RE.test(sent), sent);
+    await fetch(`${VEN}/__reset`);
+    r = await send("Mándame un audio [[reply_eleven_tags]]");
+    j = await r.json();
+    const tagged = "[warmly] Todavía estoy temblando… Me ha encantado verte. [whispers] Quédate así, conmigo. Dentro de un rato quiero repetirlo. [laughs]";
+    const plain = "Todavía estoy temblando… Me ha encantado verte. Quédate así, conmigo. Dentro de un rato quiero repetirlo.";
+    const sentE = (await get(VEN, "/__state")).speech?.at(-1) ?? "";
+    check("ElevenLabs: el audio recibe sus etiquetas (también la risa final)", sentE === tagged, sentE);
+    check("ElevenLabs: el chat y lo guardado llevan las mismas palabras sin etiquetas", j.messages?.at(-1)?.content === plain && (await visible(j.messages?.at(-1)?.id))?.content === plain, j.messages?.at(-1)?.content);
+    const tagLog = logEvents(LOG, "voice").filter((e) => e.op === "tts" && e.outcome === "ok").at(-1);
+    check("ElevenLabs: registro con modelo eleven_v4 y 3 etiquetas, sin texto", tagLog?.tags === 3 && tagLog.model === "eleven_v4" && !JSON.stringify(tagLog).includes("temblando"), JSON.stringify(tagLog));
+    // Tarjeta bloqueada: etiquetas solo en el servidor; al desbloquear, suena con ellas.
+    const row = async (id) => (await sb("/__messages")).messages.find((m) => m.id === id);
+    await fetch(`${SB}/__voice?user=${uid}&plan=0`);
+    await fetch(`${VEN}/__reset`);
+    r = await send("Mándame un audio [[reply_eleven_tags]]");
+    j = await r.json();
+    card = j.messages?.at(-1);
+    check("ElevenLabs bloqueada: tarjeta sin texto en el navegador y etiquetas solo en la fila del servidor", card?.status === "locked" && card.content === "" && (await row(card?.id))?.content === tagged, `${card?.status} ${(await row(card?.id))?.content}`);
+    const w0 = await wallet();
+    r = await listen(card?.offer?.id);
+    j = await r.json();
+    check("ElevenLabs desbloqueo: audio con etiquetas, 1 crédito, chat sin etiquetas", (await get(VEN, "/__state")).speech?.at(-1) === tagged && r.status() === 200 && Number(w0.split("/")[0]) - 1 === Number((await wallet()).split("/")[0]) && j.messages?.at(-1)?.content === plain, `${w0} → ${await wallet()}`);
+    // Cuota de la clave agotada en ElevenLabs: no se cobra y la respuesta va escrita.
+    await fetch(`${SB}/__voice?user=${uid}&plan=50`);
+    const notesQ = (await billing()).audioPlan;
+    r = await send("Mándame un audio [[tts_quota]]");
+    j = await r.json();
+    check("ElevenLabs sin saldo de la clave: respuesta escrita y sin descontar la nota", r.status() === 200 && j.audio?.status !== "ok" && (await billing()).audioPlan === notesQ && !!j.messages?.at(-1)?.content, `${j.audio?.status} ${notesQ} → ${(await billing()).audioPlan}`);
+    const qLog = logEvents(LOG, "voice").filter((e) => e.op === "tts").at(-1);
+    check("ElevenLabs sin saldo: registrado como insufficient_balance", qLog?.code === "insufficient_balance", JSON.stringify(qLog));
   } else {
     check("Gemini: la regla hablada no menciona etiquetas de voz", !/\[pause\]|<soft>|etiqueta/.test(ruleText), ruleText.slice(-160));
   }
@@ -168,7 +210,7 @@ const lastReq = async () => (await get(VEN, "/__state")).speechReq?.at(-1);
   check("la pareja guarda el perfil (f-alegre), no la voz del proveedor", saved === "f-alegre", String(saved));
 
   // 5. Muestras: las de ambos proveedores siguen servidas (nada se borra).
-  for (const s of ["xai/luna.mp3", "xai/helios.mp3", "sulafat.mp3", "charon.mp3"]) {
+  for (const s of ["xai/luna.mp3", "xai/helios.mp3", "sulafat.mp3", "charon.mp3", ...(ELEVEN ? ["elevenlabs/KDG2CWzkFgcZz4Vqbu8m.mp3"] : [])]) {
     const res = await api.get(`/voices/${s}`);
     check(`muestra /voices/${s} servida como audio/mpeg`, res.status() === 200 && /audio\/mpeg/.test(res.headers()["content-type"] ?? ""), `${res.status()}`);
   }

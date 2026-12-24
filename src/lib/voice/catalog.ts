@@ -4,12 +4,17 @@
  * Cada perfil describe cómo suena la voz y su identificador en cada proveedor de audio. La pareja guarda SOLO el perfil
  * (`voice_id`): el proveedor activo decide con qué voz real suena. Cambiar de proveedor no toca ningún dato.
  *
- * Proveedor activo: `NEXT_PUBLIC_VOICE_TTS_PROVIDER` (`gemini` | `xai`, ambos a través de Venice). Sin definir, o con
- * otro valor, se usa Gemini. La variable es pública (no es secreta) porque el selector de voces del navegador necesita
+ * Proveedor activo: `NEXT_PUBLIC_VOICE_TTS_PROVIDER` (`gemini` | `xai`, ambos a través de Venice, o `elevenlabs`,
+ * directo a la API de ElevenLabs). Sin definir, o con otro valor, se usa Gemini. La variable es pública (no es secreta) porque el selector de voces del navegador necesita
  * saber qué muestras reproducir; el servidor lee la misma, así que ambos siempre coinciden. Rollback: docs/VOICE_PROVIDER.md.
  */
-export type TtsProvider = "gemini" | "xai";
-export const parseTtsProvider = (raw: string | undefined): TtsProvider => (raw?.trim().toLowerCase() === "xai" ? "xai" : "gemini");
+export type TtsProvider = "gemini" | "xai" | "elevenlabs";
+export const parseTtsProvider = (raw: string | undefined): TtsProvider => {
+  const v = raw?.trim().toLowerCase();
+  return v === "xai" || v === "elevenlabs" ? v : "gemini";
+};
+/** Proveedores cuyas notas admiten etiquetas de expresión (solo viajan al audio: ./speech-tags.ts). */
+export const supportsSpeechTags = (provider: TtsProvider) => provider !== "gemini";
 export const ttsProvider: TtsProvider = parseTtsProvider(process.env.NEXT_PUBLIC_VOICE_TTS_PROVIDER);
 export type VoiceGender = "female" | "male";
 export type VoiceTone = "warm" | "calm" | "bright" | "deep";
@@ -35,7 +40,7 @@ export type VoiceProfile = {
   tone: VoiceTone;
   description: string;
   /** Identificador de la voz en cada proveedor de audio. */
-  providers: { gemini: string; xai: string };
+  providers: { gemini: string; xai: string; elevenlabs: string };
 };
 
 /**
@@ -56,6 +61,25 @@ export const XAI_VOICES: Record<string, { language?: string; label: string; desc
 };
 
 /**
+ * Voces de ElevenLabs v4 (biblioteca de voces, verificadas por ElevenLabs para v4 en español) aprobadas por el titular
+ * el 2026-12-24 tras escuchar sus muestras. `label`: la única descripción que se muestra (sin acento, país ni
+ * proveedor); `description` vacía a propósito. `latin`: acento latinoamericano. La voz inicial que Kascai asigna sola
+ * (por el tono de la descripción) nunca es una de estas: solo suenan si el usuario las elige.
+ */
+export const ELEVENLABS_VOICES: Record<string, { label: string; latin?: true }> = {
+  KDG2CWzkFgcZz4Vqbu8m: { label: "Dulce" }, // Belén - Kind and soft
+  "1eHrpOW5l98cxiSRjbzJ": { label: "Alegre" }, // Raquel - Young, Bright and Cheerful
+  Ir1QNHvhaJXbAGhT50w3: { label: "Sensual" }, // Sara Martin - Light, Intimate and Tender
+  "9EU0h6CVtEDS6vriwwq5": { label: "Latina", latin: true }, // Veronica - Warm, Soft and Inviting
+  W5JElH3dK1UYYAiHH7uh: { label: "Cercano" }, // Martin Osborne - Intimate and Warm
+  "1MxuWc12WPRxDkgfT3kj": { label: "Sereno" }, // Efrayn - Breathy, Serene and Expressive
+  o0SveC0zgHFuCsEO3vHR: { label: "Profundo" }, // Gabo - Deep, Evocative and Resonant
+  htFfPSZGJwjBv1CL0aMD: { label: "Latino", latin: true }, // Antonio - Confident, Gentle and Clear
+};
+/** Orden del selector con ElevenLabs: las tres voces de España y después la latinoamericana. */
+const ELEVENLABS_ORDER = ["Dulce", "Alegre", "Sensual", "Latina", "Cercano", "Sereno", "Profundo", "Latino"];
+
+/**
  * Voces de cada perfil. Gemini TTS (tts-gemini-3-8-flash; las mismas 30 voces que el retirado tts-gemini-3-1-flash) para cada
  * perfil, según las descripciones de Google.
  * La tabla es fija: la pareja guarda su perfil (`voiceId`) y siempre suena con la misma voz.
@@ -66,31 +90,51 @@ export const XAI_VOICES: Record<string, { language?: string; label: string; desc
  * (`XAI_VOICES`). Los identificadores (`id`) nunca cambian: son lo que guarda cada pareja.
  * «No binario» ofrece cuatro timbres que reutilizan voces ya integradas (sin identificadores nuevos del proveedor) y
  * se presentan por su timbre, sin etiqueta masculina ni femenina.
+ * ElevenLabs (2026-12-24): continuidad con las etiquetas de xAI donde coinciden (Alegre, Sensual, Cercano, Sereno,
+ * Profundo); Dulce va al perfil por defecto (`f-calida`) y las voces latinoamericanas a `f-serena` y `m-alegre`, para que
+ * el perfil por defecto y la voz inicial automática sigan siendo de España. «No binario» reutiliza voces del catálogo.
  */
 const PROFILES: VoiceProfile[] = [
-  { id: "f-calida", label: "Cálida", identity: "woman", tone: "warm", description: "Cercana y acogedora.", providers: { gemini: "Sulafat", xai: "luna" } },
-  { id: "f-serena", label: "Serena", identity: "woman", tone: "calm", description: "Suave y de ritmo pausado.", providers: { gemini: "Vindemiatrix", xai: "carina" } },
-  { id: "f-alegre", label: "Alegre", identity: "woman", tone: "bright", description: "Luminosa y con energía.", providers: { gemini: "Autonoe", xai: "iris" } },
-  { id: "f-profunda", label: "Profunda", identity: "woman", tone: "deep", description: "Grave, segura y envolvente.", providers: { gemini: "Gacrux", xai: "eve" } },
-  { id: "m-calido", label: "Cálido", identity: "man", tone: "warm", description: "Cercano y acogedor.", providers: { gemini: "Achird", xai: "rigel" } },
-  { id: "m-sereno", label: "Sereno", identity: "man", tone: "calm", description: "Tranquilo y pausado.", providers: { gemini: "Algieba", xai: "altair" } },
-  { id: "m-alegre", label: "Alegre", identity: "man", tone: "bright", description: "Desenfadado y con energía.", providers: { gemini: "Puck", xai: "zenith" } },
-  { id: "m-grave", label: "Grave", identity: "man", tone: "deep", description: "Profundo y seguro.", providers: { gemini: "Charon", xai: "helios" } },
-  { id: "nb-claro", label: "Claro", identity: "nonbinary", tone: "bright", description: "Timbre luminoso y ágil.", providers: { gemini: "Autonoe", xai: "iris" } },
-  { id: "nb-suave", label: "Suave", identity: "nonbinary", tone: "calm", description: "Timbre suave y pausado.", providers: { gemini: "Vindemiatrix", xai: "carina" } },
-  { id: "nb-cercano", label: "Cercano", identity: "nonbinary", tone: "warm", description: "Timbre amable y próximo.", providers: { gemini: "Achird", xai: "rigel" } },
-  { id: "nb-sereno", label: "Sereno", identity: "nonbinary", tone: "deep", description: "Timbre tranquilo y templado.", providers: { gemini: "Algieba", xai: "altair" } },
+  { id: "f-calida", label: "Cálida", identity: "woman", tone: "warm", description: "Cercana y acogedora.", providers: { gemini: "Sulafat", xai: "luna", elevenlabs: "KDG2CWzkFgcZz4Vqbu8m" } },
+  { id: "f-serena", label: "Serena", identity: "woman", tone: "calm", description: "Suave y de ritmo pausado.", providers: { gemini: "Vindemiatrix", xai: "carina", elevenlabs: "9EU0h6CVtEDS6vriwwq5" } },
+  { id: "f-alegre", label: "Alegre", identity: "woman", tone: "bright", description: "Luminosa y con energía.", providers: { gemini: "Autonoe", xai: "iris", elevenlabs: "1eHrpOW5l98cxiSRjbzJ" } },
+  { id: "f-profunda", label: "Profunda", identity: "woman", tone: "deep", description: "Grave, segura y envolvente.", providers: { gemini: "Gacrux", xai: "eve", elevenlabs: "Ir1QNHvhaJXbAGhT50w3" } },
+  { id: "m-calido", label: "Cálido", identity: "man", tone: "warm", description: "Cercano y acogedor.", providers: { gemini: "Achird", xai: "rigel", elevenlabs: "W5JElH3dK1UYYAiHH7uh" } },
+  { id: "m-sereno", label: "Sereno", identity: "man", tone: "calm", description: "Tranquilo y pausado.", providers: { gemini: "Algieba", xai: "altair", elevenlabs: "1MxuWc12WPRxDkgfT3kj" } },
+  { id: "m-alegre", label: "Alegre", identity: "man", tone: "bright", description: "Desenfadado y con energía.", providers: { gemini: "Puck", xai: "zenith", elevenlabs: "htFfPSZGJwjBv1CL0aMD" } },
+  { id: "m-grave", label: "Grave", identity: "man", tone: "deep", description: "Profundo y seguro.", providers: { gemini: "Charon", xai: "helios", elevenlabs: "o0SveC0zgHFuCsEO3vHR" } },
+  { id: "nb-claro", label: "Claro", identity: "nonbinary", tone: "bright", description: "Timbre luminoso y ágil.", providers: { gemini: "Autonoe", xai: "iris", elevenlabs: "1eHrpOW5l98cxiSRjbzJ" } },
+  { id: "nb-suave", label: "Suave", identity: "nonbinary", tone: "calm", description: "Timbre suave y pausado.", providers: { gemini: "Vindemiatrix", xai: "carina", elevenlabs: "KDG2CWzkFgcZz4Vqbu8m" } },
+  { id: "nb-cercano", label: "Cercano", identity: "nonbinary", tone: "warm", description: "Timbre amable y próximo.", providers: { gemini: "Achird", xai: "rigel", elevenlabs: "W5JElH3dK1UYYAiHH7uh" } },
+  { id: "nb-sereno", label: "Sereno", identity: "nonbinary", tone: "deep", description: "Timbre tranquilo y templado.", providers: { gemini: "Algieba", xai: "altair", elevenlabs: "1MxuWc12WPRxDkgfT3kj" } },
 ];
 
-/** Perfil tal como se presenta con un proveedor: con xAI, Mujer y Hombre llevan el adjetivo de su voz. */
+/**
+ * Perfil tal como se presenta con un proveedor: con xAI, Mujer y Hombre llevan el adjetivo de su voz; con ElevenLabs,
+ * solo la descripción aprobada (sin texto secundario).
+ */
 export function presentVoice(voice: VoiceProfile, provider: TtsProvider = ttsProvider): VoiceProfile {
-  if (provider !== "xai" || voice.identity === "nonbinary") return voice;
+  if (provider === "gemini" || voice.identity === "nonbinary") return voice;
+  if (provider === "elevenlabs") return { ...voice, label: ELEVENLABS_VOICES[voice.providers.elevenlabs].label, description: "" };
   const x = XAI_VOICES[voice.providers.xai];
   return { ...voice, label: x.label, description: x.description };
 }
 
+/** ¿Es, con ElevenLabs, una voz de acento latinoamericano? (nunca se asigna sola). */
+export const isLatinVoice = (voice: VoiceProfile, provider: TtsProvider = ttsProvider) =>
+  provider === "elevenlabs" && voice.identity !== "nonbinary" && ELEVENLABS_VOICES[voice.providers.elevenlabs]?.latin === true;
+
+/** Perfiles de los proveedores en el orden del selector (ElevenLabs: España primero; los demás, el del catálogo). */
+export function profilesFor(provider: TtsProvider): VoiceProfile[] {
+  const shown = PROFILES.map((v) => presentVoice(v, provider));
+  if (provider !== "elevenlabs") return shown;
+  const group = (v: VoiceProfile) => PROFILES.findIndex((p) => p.identity === v.identity);
+  const rank = (v: VoiceProfile) => (v.identity === "nonbinary" ? 99 : ELEVENLABS_ORDER.indexOf(v.label));
+  return shown.map((v, i) => ({ v, i })).sort((a, b) => group(a.v) - group(b.v) || rank(a.v) - rank(b.v) || a.i - b.i).map((x) => x.v);
+}
+
 /** Perfiles de voz con la presentación del proveedor activo (mismos ids, tonos y voces en cualquier proveedor). */
-export const VOICES: VoiceProfile[] = PROFILES.map((v) => presentVoice(v));
+export const VOICES: VoiceProfile[] = profilesFor(ttsProvider);
 
 export const DEFAULT_VOICE_ID = "f-calida";
 
@@ -99,9 +143,12 @@ export const voiceById = (id: string | null | undefined): VoiceProfile | undefin
 /** Las cuatro voces que se ofrecen para una identidad. */
 export const voicesFor = (identity: PartnerIdentity): VoiceProfile[] => VOICES.filter((v) => v.identity === identity);
 
-/** Voz de una identidad con un tono dado (o la primera de su grupo). */
+/**
+ * Voz de una identidad con un tono dado (o la primera de su grupo). Es la voz que Kascai asigna sola: con ElevenLabs
+ * nunca es una latinoamericana (esas solo las elige el usuario); su tono cae en la primera voz del grupo.
+ */
 export const voiceFor = (identity: PartnerIdentity, tone?: VoiceTone): VoiceProfile =>
-  VOICES.find((v) => v.identity === identity && v.tone === tone) ?? voicesFor(identity)[0];
+  VOICES.find((v) => v.identity === identity && v.tone === tone && !isLatinVoice(v)) ?? voicesFor(identity)[0];
 
 /** ¿Pertenece la voz al grupo de esa identidad? */
 export const voiceFitsIdentity = (voiceId: string | null | undefined, identity: PartnerIdentity) => voiceById(voiceId)?.identity === identity;
@@ -111,6 +158,7 @@ export const geminiVoice = (voice: VoiceProfile) => voice.providers.gemini;
 
 /** Voz real del perfil en un proveedor, con el ajuste de idioma que corresponda (solo xAI). */
 export function providerVoice(voice: VoiceProfile, provider: TtsProvider = ttsProvider): { voice: string; language?: string } {
+  if (provider === "elevenlabs") return { voice: voice.providers.elevenlabs };
   if (provider === "xai") {
     const language = XAI_VOICES[voice.providers.xai]?.language;
     return { voice: voice.providers.xai, ...(language ? { language } : {}) };
@@ -121,11 +169,15 @@ export function providerVoice(voice: VoiceProfile, provider: TtsProvider = ttsPr
 /**
  * Muestra pregenerada de la voz (archivo estático, la misma frase neutra para todas). Escucharla no consume créditos ni
  * llama al proveedor. Gemini: public/voices/<voz>.mp3 (se conservan para la vuelta atrás). xAI: public/voices/xai/<voz>.mp3.
- * Los perfiles que comparten voz comparten muestra.
+ * ElevenLabs: public/voices/elevenlabs/<voz>.mp3. Los perfiles que comparten voz comparten muestra.
  */
 export const voiceSample = (voice: VoiceProfile, provider: TtsProvider = ttsProvider) =>
-  provider === "xai" ? `/voices/xai/${voice.providers.xai}.mp3` : `/voices/${geminiVoice(voice).toLowerCase()}.mp3`;
+  provider === "elevenlabs"
+    ? `/voices/elevenlabs/${voice.providers.elevenlabs}.mp3`
+    : provider === "xai"
+      ? `/voices/xai/${voice.providers.xai}.mp3`
+      : `/voices/${geminiVoice(voice).toLowerCase()}.mp3`;
 /** Frase de las muestras (la misma para todas las voces, para poder compararlas). */
 export const VOICE_SAMPLE_TEXT = "Hola, me alegra mucho escucharte. Cuéntame qué tal te ha ido el día.";
 
-export const voiceSummary = (v: VoiceProfile) => `${v.label} · ${v.description.replace(/\.$/, "").toLowerCase()}`;
+export const voiceSummary = (v: VoiceProfile) => (v.description ? `${v.label} · ${v.description.replace(/\.$/, "").toLowerCase()}` : v.label);

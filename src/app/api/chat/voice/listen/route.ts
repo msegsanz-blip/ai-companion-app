@@ -3,7 +3,7 @@ import { veniceModels, voiceLimits, voiceProvider } from "@/lib/venice/config";
 import { audioExt } from "@/lib/venice/models";
 import { logVoice, synthesizeReply } from "@/lib/voice/server";
 import { toSpokenText } from "@/lib/voice/text";
-import { ttsProvider } from "@/lib/voice/catalog";
+import { supportsSpeechTags, ttsProvider } from "@/lib/voice/catalog";
 import { speechMarkup } from "@/lib/voice/speech-tags";
 import { resolveChatContext } from "@/lib/server/context";
 import { errorResponse, readJson } from "@/lib/server/http";
@@ -68,10 +68,10 @@ export async function POST(request: Request) {
     }
     if (begun === "ok") usageKey = key;
 
-    // Con xAI, el texto guardado con sus etiquetas de expresión (solo servidor): suena igual que una nota incluida. Se
+    // Con xAI o ElevenLabs, el texto guardado con sus etiquetas de expresión (solo servidor): suena igual que una nota incluida. Se
     // comprueba que tenga exactamente las mismas palabras; si no, o con mensajes antiguos o Gemini, el texto tal cual.
-    const stored = ttsProvider === "xai" && message.status === "locked" ? await getLockedSpeech(s, ctx.conversation.id, message.id).catch(() => null) : null;
-    const speech = stored ? speechMarkup(stored, text).text : text;
+    const stored = supportsSpeechTags(ttsProvider) && message.status === "locked" ? await getLockedSpeech(s, ctx.conversation.id, message.id).catch(() => null) : null;
+    const speech = stored ? speechMarkup(stored, text, ttsProvider).text : text;
     const spoken = await synthesizeReply({ ref, text, speech, character: ctx.character });
     const cost = ttsCost(veniceModels.tts, spoken.chars);
     if (!spoken.ok) {

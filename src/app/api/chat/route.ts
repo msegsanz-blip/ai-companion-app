@@ -23,7 +23,7 @@ import { recordUsage } from "@/lib/server/usage";
 import { audioExt } from "@/lib/venice/models";
 import { logVoice, SPOKEN_REPLY_MAX_TOKENS, SPOKEN_REPLY_RULE, synthesizeReply, type SpokenReply } from "@/lib/voice/server";
 import { hasSpeechTags, speechMarkup, stripSpeechTags } from "@/lib/voice/speech-tags";
-import { ttsProvider } from "@/lib/voice/catalog";
+import { supportsSpeechTags, ttsProvider } from "@/lib/voice/catalog";
 import { cleanTranscript, deniesVoiceNotes, isVoiceRejection, removeVoiceDenial, toSpokenText, voiceFailureNotice, voiceSafeReply } from "@/lib/voice/text";
 import { wantsSpokenReply } from "@/lib/voice/intent";
 import { DuplicateMessageError, forBrowser, fulfillLockedMessage, insertMessages, listMessageAudio, messageAudioPath, replayMessage, saveMediaForCharacter, uploadMedia, type Session } from "@/lib/server/store";
@@ -331,11 +331,11 @@ export async function POST(request: Request) {
       }
     }
 
-    // Notas de voz con xAI: el modelo puede marcar la interpretación con etiquetas de expresión. Solo viajan al audio:
+    // Notas de voz con xAI o ElevenLabs: el modelo puede marcar la interpretación con etiquetas de expresión. Solo viajan al audio:
     // desde aquí, la moderación, lo guardado, lo mostrado, la respuesta escrita de respaldo y el historial usan el texto
     // sin ellas (mismas palabras). Con Gemini no se toca nada.
     let speechSource: string | null = null;
-    if (speak && ttsProvider === "xai" && hasSpeechTags(raw)) {
+    if (speak && supportsSpeechTags(ttsProvider) && hasSpeechTags(raw)) {
       speechSource = raw;
       raw = stripSpeechTags(raw);
     }
@@ -370,7 +370,7 @@ export async function POST(request: Request) {
     // emojis ni formato y sin pasar del límite del TTS). También la frase de la moderación se dice en voz.
     const spokenText = speak ? toSpokenText(reply.content, voiceLimits.noteMaxChars) : "";
     // El mismo texto con las etiquetas que puso el modelo, solo si la respuesta no se sustituyó (moderación).
-    const speech = speak && speechSource && out.allowed && reply.content === raw ? speechMarkup(speechSource, spokenText).text : spokenText;
+    const speech = speak && speechSource && out.allowed && reply.content === raw ? speechMarkup(speechSource, spokenText, ttsProvider).text : spokenText;
 
     // Memoria en modo local (el navegador la guarda): empieza ya, en paralelo con el audio. Con Supabase se actualiza
     // DESPUÉS de responder (más abajo, con after), sin añadir latencia a la respuesta.

@@ -33,6 +33,12 @@ export type ModelRole = keyof typeof DEFAULT_MODELS;
 export const XAI_TTS_MODEL = "tts-xai-v1";
 
 /**
+ * Voz de la pareja con el proveedor ElevenLabs (`NEXT_PUBLIC_VOICE_TTS_PROVIDER=elevenlabs`): Eleven v4, directamente
+ * en la API de ElevenLabs (no pasa por Venice ni por su catálogo de modelos). MP3.
+ */
+export const ELEVENLABS_TTS_MODEL = "eleven_v4";
+
+/**
  * Modelos retirados por Venice → sustituto que usa Kascai. Si una variable de entorno sigue apuntando a un modelo
  * retirado (p. ej. `VENICE_TTS_MODEL=tts-gemini-3-1-flash`), se usa el sustituto y se avisa en el registro, en lugar de
  * fallar en cada nota de voz.
