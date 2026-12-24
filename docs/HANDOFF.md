@@ -2,6 +2,16 @@
 
 **Última sesión:** 2026-12-23 (ver 6b) · Anterior: 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
 
+## Sesión 6e (2026-12-24): expresión de las notas de voz con xAI (local, sin push)
+
+- **Prueba real autorizada:** 32 audios y 8 transcripciones, 0,1747 $ (máximo 0,18 $). Las etiquetas de xAI no se pronuncian en español y aumentan la variación de la entonación (+28 %) y las pausas. El titular eligió la variante 3: puntuación hablada y etiquetas.
+- **Integración (solo con xAI):**
+  - La regla hablada pide puntuar como se habla y usar pocas etiquetas, elegidas por la emoción (`src/lib/voice/spoken-rule.ts`).
+  - `src/lib/voice/speech-tags.ts` tiene la lista cerrada de 9 etiquetas validadas y un máximo de 4 por nota.
+  - El texto con etiquetas solo se envía al TTS. Todo lo demás (moderación, guardado, chat, historial y memoria) usa el texto sin etiquetas, con las mismas palabras. Ante cualquier duda, se envía el texto limpio.
+- **Sin cambios:** Gemini, créditos, cuotas, tarjetas bloqueadas y desbloqueos. Las tarjetas bloqueadas se locutan sin etiquetas al desbloquearse.
+- **Pendiente:** revisión del titular antes del push y, con autorización, la prueba real en Preview.
+
 ## Sesión 6d (2026-12-24): proveedor de voz xAI TTS v1 reversible (local, sin push, sin migración)
 
 - **Pruebas reales autorizadas (2026-12-23):**

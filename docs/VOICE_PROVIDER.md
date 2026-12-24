@@ -51,6 +51,21 @@ Es pública (`NEXT_PUBLIC_`) porque el selector de voces del navegador necesita 
   - Las protecciones de menores, consentimiento y coerción no dependen de esta regla y siguen activas.
   - El texto está en `src/lib/voice/spoken-rule.ts`. Con Gemini es idéntico, carácter a carácter, al anterior.
 - **Muestras del selector:** `public/voices/xai/<voz>.mp3`, con la misma frase neutra que las de Gemini.
+- **Expresión de las notas (aprobada el 2026-12-24 tras la prueba de 32 audios, variante 3).**
+  - La regla hablada de xAI pide puntuar como se habla y permite unas pocas etiquetas elegidas por la emoción de cada respuesta. Prohíbe ponerlas por costumbre.
+  - Lista cerrada, en `src/lib/voice/speech-tags.ts`, con las etiquetas validadas en español a través de Venice:
+    - puntuales: `[pause]`, `[sigh]`, `[chuckle]`, `[giggle]` y `[exhale]`;
+    - envolventes: `<soft>`, `<slow>`, `<emphasis>` y `<lower-pitch>`.
+    - Como mucho cuatro por nota. En la prueba ninguna se pronunció literalmente.
+  - **Solo llegan al audio.** La moderación, el texto guardado, la transcripción visible, la respuesta escrita de respaldo, el historial y la memoria usan el texto sin etiquetas, con las mismas palabras.
+  - **Por seguridad, se envía el texto limpio** cuando:
+    - hay una etiqueta desconocida, mal cerrada o anidada;
+    - hay demasiadas etiquetas;
+    - el texto se recortó por longitud;
+    - el resultado no coincide exactamente con el texto visible.
+  - **Tarjetas bloqueadas:** se guardan sin etiquetas y, al desbloquearse, se locuta ese texto limpio. Las etiquetas no se conservan, porque guardarlas exigiría tocar datos o la base de datos.
+  - El registro técnico cuenta las etiquetas (`tags`) sin guardar el texto.
+  - **Con Gemini:** ni la regla ni el texto enviado cambian.
 
 ## Activar xAI en Preview (paso manual en Vercel)
 

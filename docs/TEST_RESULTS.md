@@ -1,5 +1,46 @@
 # Resultados de pruebas
 
+## 2026-12-24 · Expresión de las notas de voz con xAI (etiquetas) — simulado, más la prueba real de naturalidad
+
+- **Prueba real autorizada:**
+  - 32 audios (4 textos × Eve y Helios × 4 variantes), con las palabras originales intactas en todas.
+  - Medidas por variante:
+
+    | Variante | Entonación (variación) | Pausas |
+    |---|---|---|
+    | Original | 2,96 | 5 |
+    | Puntuación hablada | 3,28 | 7 |
+    | Puntuación y etiquetas | 3,79 | 8 |
+    | Etiquetas y velocidad 0,9 | 3,88 | 8 |
+
+  - Whisper no transcribe ninguna etiqueta en los 8 audios de la variante 3.
+  - Coste: 0,1747 $.
+- **Unitarias:** 537/537, incluidas 10 nuevas en `speech-tags.test.ts`. `tsc` y `eslint` sin errores. Build normal correcto.
+- **E2E con xAI:**
+
+  | Suite | Resultado |
+  |---|---|
+  | tts-provider (con 8 comprobaciones nuevas de etiquetas) | 23/23 |
+  | identity | 60/60 |
+  | voice-billing | 39/39 |
+  | voice-incident | 36/36 |
+  | chat-mobile | 86/86 |
+  | locked-offers | 65/65 |
+
+  Las comprobaciones de etiquetas confirman que:
+  - el audio recibe el texto con etiquetas, y el chat, lo guardado y el historial, las mismas palabras sin ellas;
+  - las etiquetas desconocidas o mal cerradas no se envían;
+  - la tarjeta bloqueada se desbloquea con 1 crédito y sin etiquetas.
+- **E2E con Gemini:**
+
+  | Suite | Resultado |
+  |---|---|
+  | tts-provider | 16/16 (la regla no menciona etiquetas) |
+  | identity | 60/60 |
+  | voice-billing | 39/39 |
+  | chat-mobile | 86/86 |
+  | voice-incident | 36/36 |
+
 ## 2026-12-24 · Proveedor de voz xAI TTS v1 reversible — simulado (muestras reales: 0,0102 $)
 
 - **Unitarias:** `npm test` 527/527, incluidas 9 nuevas en `voice-provider.test.ts` (adjetivos y reparto por tono incluidos). `tsc` y `eslint` sin errores.

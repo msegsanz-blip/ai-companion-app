@@ -9,6 +9,7 @@ import { voiceById, providerVoice, ttsProvider, type TtsProvider, type VoiceProf
 import { legacyVoice } from "./assign";
 import { ttsRejectReason } from "./text";
 import { spokenReplyRule } from "./spoken-rule";
+import { stripSpeechTags } from "./speech-tags";
 
 /**
  * Voz de la pareja: el perfil guardado al crearla. Las parejas creadas antes de existir la voz
@@ -30,8 +31,11 @@ export function logVoice(data: Record<string, unknown>) {
 /** Regla de las respuestas habladas del proveedor activo (texto y motivos en ./spoken-rule.ts). */
 export const SPOKEN_REPLY_RULE = spokenReplyRule(voiceLimits.noteTargetChars);
 
-/** Tokens máximos de una respuesta que se va a hablar (≈ 260-300 caracteres en español: una nota de 20 s como mucho). */
-export const SPOKEN_REPLY_MAX_TOKENS = 110;
+/**
+ * Tokens máximos de una respuesta que se va a hablar (≈ 260-300 caracteres en español: una nota de 20 s como mucho).
+ * Con xAI, unos pocos más para sus etiquetas de expresión, que no son texto hablado.
+ */
+export const SPOKEN_REPLY_MAX_TOKENS = ttsProvider === "xai" ? 125 : 110;
 
 export type SpokenReply =
   | { ok: true; bytes: Uint8Array; mime: string; text: string; seconds: number | null; chars: number; retried: boolean }
@@ -44,9 +48,12 @@ export type SpokenReply =
  * rechazan o no responden a tiempo, devuelve el código, sin reintentos ni cambio de proveedor. `chars` suma los
  * caracteres enviados al TTS (coste real). El registro nunca guarda el texto del mensaje.
  */
-export async function synthesizeReply(opts: { ref: string; text: string; character: { voiceId?: string; appearance: string } }): Promise<SpokenReply> {
+export async function synthesizeReply(opts: { ref: string; text: string; speech?: string; character: { voiceId?: string; appearance: string } }): Promise<SpokenReply> {
   const { ref } = opts;
   let text = opts.text;
+  // Con xAI, el mismo texto con sus etiquetas de expresión (./speech-tags.ts). Solo se envía al TTS: lo que se devuelve
+  // y se guarda es siempre `text`. Si el audio se rehace más corto, va sin etiquetas.
+  let speech = opts.speech && opts.speech.length <= voiceLimits.ttsMaxChars && stripSpeechTags(opts.speech) === text ? opts.speech : text;
   const voice = partnerVoice(opts.character);
   const started = Date.now();
   if (!text.trim()) {
@@ -66,16 +73,18 @@ export async function synthesizeReply(opts: { ref: string; text: string; charact
   let chars = 0;
   try {
     for (let attempt = 1; ; attempt++) {
-      const audio = await synthesizeSpeech({ text, voice: voice.voice, language: voice.language, timeoutMs: voiceLimits.ttsTimeoutMs });
-      chars += text.length;
+      const audio = await synthesizeSpeech({ text: speech, voice: voice.voice, language: voice.language, timeoutMs: voiceLimits.ttsTimeoutMs });
+      chars += speech.length;
+      const tags = speech === text ? 0 : (speech.match(/\[[a-z-]+\]|<[a-z-]+>/g) ?? []).length;
       const seconds = audioDurationSeconds(audio.bytes, audio.mime);
       const tooLong = seconds !== null && seconds > voiceLimits.noteMaxSeconds + 0.5;
-      logVoice({ ref, op: "tts", outcome: tooLong ? "too_long_audio" : "ok", attempt, model: veniceModels.tts, voice: voice.profile.id, chars: text.length, bytes: audio.bytes.length, seconds: seconds === null ? null : +seconds.toFixed(2), ms: Date.now() - started });
-      recordUsage({ ref, feature: "voice_tts", units: text.length, unit: "chars", estUsd: ttsCost(veniceModels.tts, text.length) ?? undefined });
+      logVoice({ ref, op: "tts", outcome: tooLong ? "too_long_audio" : "ok", attempt, model: veniceModels.tts, voice: voice.profile.id, chars: speech.length, tags, bytes: audio.bytes.length, seconds: seconds === null ? null : +seconds.toFixed(2), ms: Date.now() - started });
+      recordUsage({ ref, feature: "voice_tts", units: speech.length, unit: "chars", estUsd: ttsCost(veniceModels.tts, speech.length) ?? undefined });
       if (!tooLong) return { ok: true, ...audio, text, seconds, chars, retried: attempt > 1 };
       const shorter = shortenForDuration(text, seconds!, voiceLimits.noteMaxSeconds);
       if (attempt >= 2 || shorter.length < 20 || shorter.length >= text.length) return { ok: false, code: "too_long_audio", chars };
       text = shorter;
+      speech = shorter;
     }
   } catch (e) {
     const code = e instanceof VeniceError ? e.code : "internal";
@@ -84,7 +93,7 @@ export async function synthesizeReply(opts: { ref: string; text: string; charact
     const detail = e instanceof Error ? e.message.slice(0, 200) : undefined;
     // Motivo en vocabulario cerrado: se guarda también con el aviso, para diagnosticar sin los registros en directo.
     const reason = code === "content_policy" ? ttsRejectReason(detail) : undefined;
-    logVoice({ ref, op: "tts", outcome: code === "content_policy" ? "rejected" : "failed", code, reason, status, detail, model: veniceModels.tts, voice: voice.profile.id, chars: text.length, ms: Date.now() - started });
+    logVoice({ ref, op: "tts", outcome: code === "content_policy" ? "rejected" : "failed", code, reason, status, detail, model: veniceModels.tts, voice: voice.profile.id, chars: speech.length, ms: Date.now() - started });
     logSafety({ ref, stage: "tts", system: "tts", rule: code, outcome: code === "content_policy" ? "rejected" : "failed", ms: Date.now() - started });
     if (!(e instanceof VeniceError)) console.error(e);
     return { ok: false, code, chars, ...(reason ? { reason } : {}) };

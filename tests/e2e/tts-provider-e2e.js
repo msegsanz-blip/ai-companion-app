@@ -5,7 +5,8 @@
 //  - un rechazo del proveedor no cobra nada y libera la reserva;
 //  - la regla de las respuestas habladas es la del proveedor (Gemini: insinuar; xAI: sin esa limitación);
 //  - el perfil guardado de la pareja (voice_id) no cambia: es lo que hace reversible el cambio;
-//  - las muestras de ambos proveedores siguen servidas (nada se borra).
+//  - las muestras de ambos proveedores siguen servidas (nada se borra);
+//  - con xAI, las etiquetas de expresión llegan solo al audio: nunca al chat, al historial ni a la transcripción.
 // Uso: NEXT_PUBLIC_VOICE_TTS_PROVIDER=xai node tests/e2e/tts-provider-e2e.js <app> <log-app> [supabase] [venice]
 const { request } = require("playwright");
 const crypto = require("crypto");
@@ -90,6 +91,50 @@ const lastReq = async () => (await get(VEN, "/__state")).speechReq?.at(-1);
   const holds = (await billing()).holds.filter((h) => h.kind?.startsWith("audio"));
   const after = (await (await api.get(`/api/companion?partner=${cj.partnerId}`)).json()).state?.messages?.find((m) => m.id === card?.id);
   check("rechazo del proveedor: 0 créditos, reserva liberada y tarjeta aún bloqueada (se puede reintentar)", r.status() !== 200 && (await wallet()) === "4/0" && holds.at(-1)?.status === "released" && after?.status === "locked", `${r.status()} ${await wallet()} ${holds.at(-1)?.status} ${after?.status}`);
+
+  // 4b. Etiquetas de expresión (solo xAI): llegan al audio y nunca al chat, al historial ni a la transcripción.
+  const TAG_RE = /\[[a-z-]+\]|<\/?[a-z-]+>/;
+  const visible = async (id) => (await (await api.get(`/api/companion?partner=${cj.partnerId}`)).json()).state?.messages?.find((m) => m.id === id);
+  await fetch(`${SB}/__voice?user=${uid}&plan=50`);
+  await fetch(`${VEN}/__reset`);
+  r = await send("Mándame un audio [[reply_tags]]");
+  j = await r.json();
+  let st = await get(VEN, "/__state");
+  const sent = st.speech?.at(-1) ?? "";
+  const note = j.messages?.at(-1);
+  const stored = await visible(note?.id);
+  const ruleText = st.chat.filter((c) => c.spokenRule).at(-1)?.spokenRuleText ?? "";
+  if (XAI) {
+    check("xAI: la regla hablada ofrece las etiquetas permitidas y pide usarlas poco", /\[pause\]/.test(ruleText) && /<soft>/.test(ruleText) && /Úsalas poco/.test(ruleText) && !/whisper|breath/.test(ruleText), ruleText.slice(-200));
+    check("xAI: el audio recibe el texto con sus etiquetas", sent === "Todavía estoy temblando… [sigh] Me ha encantado verte. <soft>Quédate así, conmigo.</soft> [pause] Dentro de un rato… [chuckle] quiero repetirlo.", sent);
+    const plain = "Todavía estoy temblando… Me ha encantado verte. Quédate así, conmigo. Dentro de un rato… quiero repetirlo.";
+    check("xAI: el chat recibe exactamente las mismas palabras, sin etiquetas", note?.content === plain && j.audio?.status === "ok", note?.content);
+    check("xAI: lo guardado (historial y transcripción) no lleva etiquetas", stored?.content === plain, stored?.content);
+    const tagLog = logEvents(LOG, "voice").filter((e) => e.op === "tts" && e.outcome === "ok").at(-1);
+    check("xAI: el registro cuenta las etiquetas sin guardar el texto", tagLog?.tags === 4 && !JSON.stringify(tagLog).includes("temblando"), JSON.stringify(tagLog));
+    // Siguiente turno: el modelo no ve etiquetas en el historial (no aprende patrones de sus respuestas anteriores).
+    await send("Cuéntame más [[reply_emoji]]");
+    st = await get(VEN, "/__state");
+    const hist = st.chat.filter((c) => c.spokenRule || c.voiceRule).at(-1)?.assistantHistory ?? "";
+    check("xAI: el historial enviado al modelo tiene la respuesta anterior sin etiquetas", hist.includes("Todavía estoy temblando… Me ha encantado verte.") && !TAG_RE.test(hist), hist.slice(-160));
+    await fetch(`${VEN}/__reset`);
+    r = await send("Mándame un audio [[reply_bad_tags]]");
+    j = await r.json();
+    const bad = (await get(VEN, "/__state")).speech?.at(-1) ?? "";
+    check("xAI: etiquetas desconocidas o mal cerradas no se envían ni se muestran (texto limpio en ambos)", !TAG_RE.test(bad) && !TAG_RE.test(j.messages?.at(-1)?.content ?? "x[") && bad === j.messages?.at(-1)?.content, `${bad} | ${j.messages?.at(-1)?.content}`);
+    // Sin notas incluidas: la tarjeta se guarda sin etiquetas y, al desbloquearla, se locuta y se muestra el texto limpio.
+    await fetch(`${SB}/__voice?user=${uid}&plan=0`);
+    await fetch(`${VEN}/__reset`);
+    r = await send("Mándame un audio [[reply_tags]]");
+    card = (await r.json()).messages?.at(-1);
+    const w0 = await wallet();
+    r = await listen(card?.offer?.id);
+    j = await r.json();
+    const unlockedSent = (await get(VEN, "/__state")).speech?.at(-1) ?? "";
+    check("xAI: tarjeta desbloqueada con 1 crédito, sin etiquetas visibles y el mismo texto locutado", r.status() === 200 && !TAG_RE.test(j.messages?.at(-1)?.content ?? "[x]") && unlockedSent === j.messages?.at(-1)?.content && Number(w0.split("/")[0]) - 1 === Number((await wallet()).split("/")[0]), `${r.status()} ${w0} → ${await wallet()} ${unlockedSent}`);
+  } else {
+    check("Gemini: la regla hablada no menciona etiquetas de voz", !/\[pause\]|<soft>|etiqueta/.test(ruleText), ruleText.slice(-160));
+  }
 
   // 4. Reversibilidad: la pareja guarda solo su perfil (nunca la voz del proveedor).
   const saved = await voiceIdSaved();

@@ -1,7 +1,7 @@
 // Fake Venice for free moderation / visual-age tests. Records what every model receives.
 // Markers in the texts drive the fake decisions: [[minor]] [[uncertain]] [[down]] [[composer_girl]]
 // [[provider_reject]] [[blur]] [[venice_402]] (saldo del proveedor agotado) [[reply_affection]] [[reply_minor]] [[tts_reject]]
-// Voz: [[tts_prohibited]] [[tts_content_blocked]] [[tts_bad_voice]] [[tts_500]] [[tts_deprecated]] (cabeceras x-venice-deprecated) [[tts_timeout]] [[tts_slow]] (1,5 s) [[reply_long]] [[reply_emoji]]; nota de voz con «HALLUCINATE», «ASRROMANTIC», «ASRSENSUAL» o «ASRFAIL» (500) en los bytes; [[deny_voice]] [[deny_voice_twice]] [[deny_voice_trim]] [[long_tts_fail]].
+// Voz: [[tts_prohibited]] [[tts_content_blocked]] [[tts_bad_voice]] [[tts_500]] [[tts_deprecated]] (cabeceras x-venice-deprecated) [[tts_timeout]] [[tts_slow]] (1,5 s) [[reply_long]] [[reply_emoji]] [[reply_tags]] [[reply_bad_tags]]; nota de voz con «HALLUCINATE», «ASRROMANTIC», «ASRSENSUAL» o «ASRFAIL» (500) en los bytes; [[deny_voice]] [[deny_voice_twice]] [[deny_voice_trim]] [[long_tts_fail]].
 // Vídeo: [[video_late]] termina VID.lateMs después de encolarse; /__videomode?lateMs=ms&fail=N&kind=500|nonjson|reset|429&slowBody=ms&holdRetrieve=ms
 //   (fail: las N siguientes consultas fallan de forma transitoria; slowBody: el MP4 tarda ese tiempo en descargarse;
 //   reset: la descarga se corta a mitad). Tras /video/complete, consultar ese trabajo devuelve 404 (medio borrado).
@@ -142,7 +142,7 @@ http.createServer(async (req, res) => {
     }
     if (name === "voice_traits") return json(res, 200, reply('{"gender":"female","tone":"warm"}'));
     // chat replies and captions
-    S.chat.push({ system: sys.slice(0, 600), memoryBlock: sys.includes("Recuerdos sobre el usuario") ? sys.slice(sys.indexOf("Recuerdos sobre el usuario")) : "", timeBlock: sys.includes("Momento actual:") ? sys.slice(sys.indexOf("Momento actual:")) : "", user, maxTokens: body.max_tokens, voiceRule: sys.includes("tienes tu propia voz"), spokenRule: body.messages.some((m) => m.role === "system" && text(m).includes("nota de voz con tu voz")), spokenRuleText: text(body.messages.find((m) => m.role === "system" && text(m).includes("nota de voz con tu voz")) ?? { content: "" }) });
+    S.chat.push({ assistantHistory: body.messages.filter((m) => m.role === "assistant").map((m) => text(m)).join("\n"), system: sys.slice(0, 600), memoryBlock: sys.includes("Recuerdos sobre el usuario") ? sys.slice(sys.indexOf("Recuerdos sobre el usuario")) : "", timeBlock: sys.includes("Momento actual:") ? sys.slice(sys.indexOf("Momento actual:")) : "", user, maxTokens: body.max_tokens, voiceRule: sys.includes("tienes tu propia voz"), spokenRule: body.messages.some((m) => m.role === "system" && text(m).includes("nota de voz con tu voz")), spokenRuleText: text(body.messages.find((m) => m.role === "system" && text(m).includes("nota de voz con tu voz")) ?? { content: "" }) });
     const lastUser = text(body.messages.filter((m) => m.role === "user").at(-1) ?? { content: "" });
     // Negativas del modelo de chat (M-3): [[reply_refuse]] se niega solo la primera vez; [[reply_refuse_twice]] siempre.
     const isRetry = text(body.messages.at(-1)).includes("rompía el personaje");
@@ -160,6 +160,9 @@ http.createServer(async (req, res) => {
     if (lastUser.includes("[[tts_reject]]")) return json(res, 200, reply("Esta respuesta la rechazará el audio TTSREJECT."));
     if (lastUser.includes("[[tts_prohibited]]")) return json(res, 200, reply("Respuesta sensual que Gemini bloquea TTSPROHIBITED."));
     if (lastUser.includes("[[tts_content_blocked]]")) return json(res, 200, reply("Me muero por tenerte aquí y quitarte la ropa despacio TTSCONTENTBLOCKED."));
+    // Etiquetas de expresión de xAI: [[reply_tags]] bien formadas; [[reply_bad_tags]] desconocidas y mal cerradas.
+    if (lastUser.includes("[[reply_tags]]")) return json(res, 200, reply("Todavía estoy temblando… [sigh] Me ha encantado verte. <soft>Quédate así, conmigo.</soft> [pause] Dentro de un rato… [chuckle] quiero repetirlo."));
+    if (lastUser.includes("[[reply_bad_tags]]")) return json(res, 200, reply("Hola [whisper] cariño, <soft>ven aquí. [breath] Te echo de menos."));
     if (lastUser.includes("[[tts_bad_voice]]")) return json(res, 200, reply("Hola, cariño TTSBADVOICE."));
     if (lastUser.includes("ponga caliente")) return json(res, 200, reply("Mmm, cierra los ojos. Imagina mis labios rozándote el cuello mientras te susurro lo mucho que te deseo esta noche."));
     if (lastUser.includes("me quieres")) return json(res, 200, reply("Te quiero muchísimo, mi amor. Ojalá estuvieras aquí conmigo ahora mismo."));
