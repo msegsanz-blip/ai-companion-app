@@ -35,10 +35,16 @@ http.createServer(async (req, res) => {
   if (path === "/audio/speech") {
     calls.speech++;
     const body = JSON.parse(raw.toString());
-    calls.speechInputs.push({ model: body.model, voice: body.voice, chars: body.input.length, input: body.input });
+    calls.speechInputs.push({ model: body.model, voice: body.voice, chars: body.input.length, input: body.input, language: body.language ?? null, format: body.response_format ?? null });
     if (body.input.includes("RECHAZAR")) return json(res, 400, { error: "The request was rejected due to content policy violations." });
     // Como Venice: el modelo retirado da 404 y Gemini 3.8 Flash TTS solo devuelve WAV (otro formato → 400).
     if (body.model === "tts-gemini-3-1-flash") return json(res, 404, { error: "The model `tts-gemini-3-1-flash` has been deprecated. Please use `tts-gemini-3-8-flash` instead." });
+    // Como Venice con xAI TTS v1: voces en minúscula del catálogo y formatos mp3/wav/pcm (otro → 400).
+    if (body.model === "tts-xai-v1") {
+      const XAI = ["altair", "ara", "atlas", "carina", "castor", "celeste", "cosmo", "eve", "helios", "helix", "iris", "kepler", "leo", "lumen", "luna", "lux", "naksh", "orion", "perseus", "rex", "rigel", "sal", "sirius", "ursa", "zagan", "zenith"];
+      if (!XAI.includes(body.voice)) return json(res, 400, { error: `Invalid voice '${body.voice}' for tts-xai-v1` });
+      if (body.response_format && !["mp3", "wav", "pcm"].includes(body.response_format)) return json(res, 400, { error: `Unsupported response_format '${body.response_format}'` });
+    }
     if (body.model === "tts-gemini-3-8-flash") {
       if (body.response_format && body.response_format !== "wav") return json(res, 400, { error: `Unsupported response_format '${body.response_format}'. Supported: wav` });
       const data = 48000 * 3, b = Buffer.alloc(44 + data);

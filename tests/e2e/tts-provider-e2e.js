@@ -1,0 +1,106 @@
+// E2E (SIMULADO, sin coste) del selector de proveedor de voz: Gemini (por defecto) o xAI TTS v1, ambos vía Venice.
+// La app se compila con NEXT_PUBLIC_VOICE_TTS_PROVIDER (gemini si falta) y esta prueba comprueba lo que corresponde:
+//  - la nota de voz llama al modelo, voz, formato e idioma del proveedor activo, a partir del perfil de la pareja;
+//  - se cobra 1 crédito, el audio se guarda con su extensión real y se mide su duración (límite de 20 s);
+//  - un rechazo del proveedor no cobra nada y libera la reserva;
+//  - la regla de las respuestas habladas es la del proveedor (Gemini: insinuar; xAI: sin esa limitación);
+//  - el perfil guardado de la pareja (voice_id) no cambia: es lo que hace reversible el cambio;
+//  - las muestras de ambos proveedores siguen servidas (nada se borra).
+// Uso: NEXT_PUBLIC_VOICE_TTS_PROVIDER=xai node tests/e2e/tts-provider-e2e.js <app> <log-app> [supabase] [venice]
+const { request } = require("playwright");
+const crypto = require("crypto");
+const fs = require("fs");
+const [APP, LOG] = process.argv.slice(2, 4);
+const SB = process.argv[4] ?? "http://127.0.0.1:3904";
+const VEN = process.argv[5] ?? "http://127.0.0.1:3903/api/v1";
+const XAI = process.env.NEXT_PUBLIC_VOICE_TTS_PROVIDER === "xai";
+const E = XAI
+  ? { model: "tts-xai-v1", format: "mp3", ext: "mp3", calida: { voice: "luna", language: "es-ES" }, alegre: { voice: "iris", language: "es-ES" } }
+  : { model: "tts-gemini-3-8-flash", format: "wav", ext: "wav", calida: { voice: "Sulafat", language: null }, alegre: { voice: "Autonoe", language: null } };
+const get = async (base, path) => (await fetch(base + path)).json();
+const sb = (path) => get(SB, path);
+let pass = 0, fail = 0;
+const check = (label, ok, detail = "") => { ok ? pass++ : fail++; console.log(`${ok ? "PASS" : "FAIL"} ${label}${detail ? `  [${detail}]` : ""}`); };
+const logEvents = (file, event) => fs.readFileSync(file, "utf8").split("\n").filter((l) => l.includes(`"event":"${event}"`)).map((l) => JSON.parse(l.slice(l.indexOf("{"))));
+const lastReq = async () => (await get(VEN, "/__state")).speechReq?.at(-1);
+
+(async () => {
+  console.log(`Proveedor de la compilación: ${XAI ? "xAI" : "Gemini"}`);
+  const origin = new URL(APP).origin;
+  const api = await request.newContext({ baseURL: APP, extraHTTPHeaders: { Origin: origin, "x-forwarded-for": "10.77.0.1" } });
+  const email = `proveedor-${Date.now()}@test.local`;
+  await api.post("/api/verificar-edad", { data: { birthdate: "1990-05-01", acceptTerms: true, acceptRules: true } });
+  await api.post("/api/auth/otp", { data: { email, acceptTerms: true } });
+  await api.post("/api/auth/verify", { data: { email, code: (await sb("/__state")).codes[email], acceptTerms: true } });
+  const uid = (await sb("/__state")).users.find((u) => u.email === email).id;
+  const character = { name: "Lucy", appearance: "Mujer morena de pelo ondulado y ojos verdes", age: 30, identity: "woman" };
+  const gen = await (await api.post("/api/companion/portrait", { data: character })).json();
+  const cj = await (await api.post("/api/companion", { data: { ...character, portrait: gen.image, token: gen.token, voiceId: "f-calida" } })).json();
+  const send = (content) => api.post("/api/chat", { data: { partnerId: cj.partnerId, message: { id: crypto.randomUUID(), content } } });
+  const listen = (offerId) => api.post("/api/chat/voice/listen", { data: { partnerId: cj.partnerId, offerId, expectedCredits: 1 } });
+  const billing = () => sb(`/__billing?user=${uid}`);
+  const wallet = async () => { const b = await billing(); return `${b.balance}/${b.reserved}`; };
+  const voiceIdSaved = async () => (await (await api.get(`/api/companion?partner=${cj.partnerId}`)).json()).state?.character?.voiceId;
+
+  // 1. Nota incluida en el plan, perfil «Cálida»: voz real del proveedor activo, con su idioma; audio guardado y medido.
+  await fetch(`${SB}/__voice?user=${uid}&plan=50`);
+  const notes0 = (await billing()).audioPlan;
+  await fetch(`${VEN}/__reset`);
+  let r = await send("Mándame un audio [[reply_emoji]]");
+  let j = await r.json();
+  let req = await lastReq();
+  check(`Cálida: ${E.model}, ${E.format}, voz ${E.calida.voice}, idioma ${E.calida.language ?? "sin ajuste"}`, req?.model === E.model && req.format === E.format && req.voice === E.calida.voice && req.language === E.calida.language, JSON.stringify(req));
+  check("nota entregada y descontada una vez de las notas del plan", r.status() === 200 && j.audio?.status === "ok" && (await billing()).audioPlan === notes0 - 1, `${j.audio?.status} ${notes0} → ${(await billing()).audioPlan}`);
+  check(`el audio se guarda como .${E.ext} (formato real del proveedor)`, new RegExp(`/tts-[^/]+\\.${E.ext}$`).test(j.audio?.url ?? ""), j.audio?.url);
+  const media = await api.get(j.audio.url, { maxRedirects: 0 });
+  check("el audio guardado es accesible (redirección firmada)", [200, 302].includes(media.status()), String(media.status()));
+  const okLog = logEvents(LOG, "voice").filter((e) => e.op === "tts" && e.outcome === "ok").at(-1);
+  check("duración real medida (límite de 20 s operativo) y modelo correcto en el registro", typeof okLog?.seconds === "number" && okLog.seconds > 0 && okLog.model === E.model && okLog.voice === "f-calida", JSON.stringify(okLog));
+  const chat = (await get(VEN, "/__state")).chat.filter((c) => c.spokenRule).at(-1);
+  check(XAI ? "regla hablada de xAI: sin la limitación de Gemini" : "regla hablada de Gemini: insinuar, sin describir actos", XAI ? !/insinúa|no describas/.test(chat?.spokenRuleText ?? "x insinúa") && /tan explícita o explícito/.test(chat?.spokenRuleText ?? "") : /insinúa en lugar de detallar/.test(chat?.spokenRuleText ?? ""), (chat?.spokenRuleText ?? "").slice(-160));
+
+  // 2. Cambiar de perfil: «Alegre» suena con su voz del proveedor (en xAI, Iris con es-ES).
+  const patch = await api.patch(`/api/partners/${cj.partnerId}`, { data: { voiceId: "f-alegre" } });
+  await fetch(`${VEN}/__reset`);
+  r = await send("Mándame otro audio [[reply_emoji]]");
+  j = await r.json();
+  req = await lastReq();
+  check(`Alegre: voz ${E.alegre.voice}, idioma ${E.alegre.language ?? "sin ajuste"}`, patch.status() === 200 && req?.voice === E.alegre.voice && req.language === E.alegre.language && j.audio?.status === "ok", `${patch.status()} ${JSON.stringify(req)}`);
+
+  // 3. Sin notas incluidas: tarjeta bloqueada; al desbloquearla (1 crédito) se locuta con el proveedor activo.
+  await fetch(`${SB}/__voice?user=${uid}&plan=0`);
+  await fetch(`${SB}/__credits?user=${uid}&n=5`);
+  await fetch(`${VEN}/__reset`);
+  r = await send("Mándame un audio [[reply_emoji]]");
+  j = await r.json();
+  let card = j.messages?.at(-1);
+  check("sin notas incluidas: tarjeta de audio bloqueada, 0 llamadas de voz y saldo intacto", card?.status === "locked" && card.offer?.kind === "audio" && !(await lastReq()) && (await wallet()) === "5/0", `${card?.status} ${await wallet()}`);
+  r = await listen(card.offer.id);
+  j = await r.json();
+  req = await lastReq();
+  const unlocked = j.messages?.at(-1);
+  check(`desbloqueo: ${E.model} con la voz ${E.alegre.voice}, 1 crédito (5 → 4) y audio .${E.ext}`, r.status() === 200 && req?.model === E.model && req.voice === E.alegre.voice && (await wallet()) === "4/0" && new RegExp(`\\.${E.ext}$`).test(unlocked?.audioUrl ?? ""), `${r.status()} ${JSON.stringify(req)} ${await wallet()} ${unlocked?.audioUrl}`);
+
+  // 4. Rechazo del proveedor al desbloquear: no se cobra, se libera la reserva y la tarjeta sigue bloqueada.
+  await fetch(`${VEN}/__reset`);
+  r = await send("Quiero oír tu voz [[tts_prohibited]]");
+  j = await r.json();
+  card = j.messages?.at(-1);
+  r = await listen(card?.offer?.id);
+  const holds = (await billing()).holds.filter((h) => h.kind?.startsWith("audio"));
+  const after = (await (await api.get(`/api/companion?partner=${cj.partnerId}`)).json()).state?.messages?.find((m) => m.id === card?.id);
+  check("rechazo del proveedor: 0 créditos, reserva liberada y tarjeta aún bloqueada (se puede reintentar)", r.status() !== 200 && (await wallet()) === "4/0" && holds.at(-1)?.status === "released" && after?.status === "locked", `${r.status()} ${await wallet()} ${holds.at(-1)?.status} ${after?.status}`);
+
+  // 4. Reversibilidad: la pareja guarda solo su perfil (nunca la voz del proveedor).
+  const saved = await voiceIdSaved();
+  check("la pareja guarda el perfil (f-alegre), no la voz del proveedor", saved === "f-alegre", String(saved));
+
+  // 5. Muestras: las de ambos proveedores siguen servidas (nada se borra).
+  for (const s of ["xai/luna.mp3", "xai/helios.mp3", "sulafat.mp3", "charon.mp3"]) {
+    const res = await api.get(`/voices/${s}`);
+    check(`muestra /voices/${s} servida como audio/mpeg`, res.status() === 200 && /audio\/mpeg/.test(res.headers()["content-type"] ?? ""), `${res.status()}`);
+  }
+
+  console.log(`\n${pass} passed, ${fail} failed`);
+  process.exit(fail ? 1 : 0);
+})().catch((e) => { console.error(e); console.log(`FAIL excepción: ${e.message}`); process.exit(1); });

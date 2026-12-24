@@ -26,6 +26,13 @@ export const DEFAULT_MODELS = {
 export type ModelRole = keyof typeof DEFAULT_MODELS;
 
 /**
+ * Voz de la pareja con el proveedor xAI (`NEXT_PUBLIC_VOICE_TTS_PROVIDER=xai`): xAI TTS v1 a través de Venice. Privado
+ * (sin retención), 18,75 $ por millón de caracteres, MP3. Aceptó los 120 textos explícitos de la prueba del 2026-12-23.
+ * Con el proveedor Gemini (por defecto) se usa `DEFAULT_MODELS.tts`, que no cambia.
+ */
+export const XAI_TTS_MODEL = "tts-xai-v1";
+
+/**
  * Modelos retirados por Venice → sustituto que usa Kascai. Si una variable de entorno sigue apuntando a un modelo
  * retirado (p. ej. `VENICE_TTS_MODEL=tts-gemini-3-1-flash`), se usa el sustituto y se avisa en el registro, en lugar de
  * fallar en cada nota de voz.
@@ -57,6 +64,7 @@ export function resolveModel(id: string): { model: string; retiredFrom: string |
  */
 const TTS_FORMATS: Record<string, "mp3" | "wav"> = {
   "tts-gemini-3-8-flash": "wav",
+  "tts-xai-v1": "mp3",
 };
 export const ttsFormat = (model: string): "mp3" | "wav" => TTS_FORMATS[model] ?? "mp3";
 
@@ -114,7 +122,8 @@ export type ModelCheck = { role: string; model: string; level: "ok" | "warn" | "
 export function checkModels(
   catalog: CatalogModel[],
   configured: Record<string, string>,
-  opts: { voices?: string[]; unlisted?: string[] } = {},
+  /** `voices`: voces que debe tener el rol `tts`; `voicesFor`: voces por rol (p. ej. `ttsXai`). */
+  opts: { voices?: string[]; voicesFor?: Record<string, string[]>; unlisted?: string[] } = {},
 ): ModelCheck[] {
   const byId = new Map(catalog.map((m) => [m.id, m]));
   const out: ModelCheck[] = [];
@@ -136,8 +145,9 @@ export function checkModels(
       const d = spec.deprecation;
       out.push({ role, model, level: "warn", message: `retirada programada${d.date ? ` el ${d.date}` : ""}${d.replacement ? `; sustituto: ${d.replacement}` : ""}${d.autoRemap === false ? " (sin redirección automática)" : ""}` });
     }
-    if (role === "tts") {
-      const missing = (opts.voices ?? []).filter((v) => !(spec.voices ?? []).includes(v));
+    if (role.startsWith("tts")) {
+      const wanted = opts.voicesFor?.[role] ?? (role === "tts" ? opts.voices : undefined) ?? [];
+      const missing = wanted.filter((v) => !(spec.voices ?? []).includes(v));
       if (missing.length) out.push({ role, model, level: "error", message: `faltan voces: ${missing.join(", ")}` });
       const fmt = ttsFormat(model);
       if (spec.supported_formats && !spec.supported_formats.includes(fmt)) out.push({ role, model, level: "error", message: `no admite ${fmt} (admite ${spec.supported_formats.join(", ")})` });

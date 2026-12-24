@@ -2,6 +2,24 @@
 
 **Última sesión:** 2026-12-23 (ver 6b) · Anterior: 2026-12-03 · Rama `claude/kascai-launch` · Restauración: etiqueta `kascai-pre-launch`.
 
+## Sesión 6d (2026-12-24): proveedor de voz xAI TTS v1 reversible (local, sin push, sin migración)
+
+- **Pruebas reales autorizadas (2026-12-23):**
+  - Comparativa de 3 modelos: 0,2497 $ (tope 0,50 $).
+  - Batería explícita de xAI: 0,8823 $ (tope 0,90 $). 24 voces cribadas; 8 voces × 12 textos explícitos más 24 repeticiones: 120/120 aceptados, 0,2 % de error de palabras y 1,8 s de espera media.
+  - Muestras del selector: 0,0102 $.
+- **El titular aprueba** las 8 voces (Carina, Iris, Luna, Eve, Zenith, Altair, Rigel y Helios), B1 (muestras), C1 (regla hablada sin la limitación de Gemini con xAI), los adjetivos visibles (Dulce, Alegre, Cálida, Sensual, Vivaz, Sereno, Cercano y Profundo, sin acento ni nacionalidad) y el reparto por tono, que sustituye a A1.
+- **Selector de proveedor:** `NEXT_PUBLIC_VOICE_TTS_PROVIDER` (`gemini` por defecto, o `xai`). Las parejas guardan solo su perfil (`voice_id`): no hay migración, ningún dato cambia y la vuelta atrás es cambiar la variable y volver a desplegar. Activación y rollback: `docs/VOICE_PROVIDER.md`.
+- **Código afectado:**
+  - `src/lib/voice/catalog.ts`: `providers.xai`, `XAI_VOICES` con el idioma, `providerVoice` y `voiceSample` según el proveedor.
+  - `src/lib/voice/spoken-rule.ts`: con Gemini, la regla es idéntica a la anterior.
+  - `src/lib/venice/{config,models,client}.ts`: modelo, MP3 y `language`.
+  - `src/lib/server/costs.ts`: 18,75 $ por millón de caracteres.
+  - `scripts/check-venice-models.mjs`: comprueba los dos modelos.
+  - `public/voices/xai/*.mp3`: muestras nuevas; las de Gemini se conservan.
+- **Push autorizado** solo a `claude/kascai-diseno`. Gemini sigue por defecto.
+- **Pendiente:** activar `NEXT_PUBLIC_VOICE_TTS_PROVIDER=xai` en Vercel Preview (paso manual), solo con autorización expresa.
+
 ## Sesión 6c (2026-12-23): audios de la pareja como tercer tipo de tarjeta bloqueada (local, sin push, sin migración)
 
 - **Qué cambia:** sin nota de voz incluida, la respuesta pedida en audio ya NO se entrega escrita con «Escuchar en voz». Se guarda

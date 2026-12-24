@@ -5,7 +5,7 @@
 // Uso: npm run check:venice   (respeta VENICE_*_MODEL si están definidas, como la app)
 import fs from "node:fs";
 import path from "node:path";
-import { DEFAULT_MODELS, checkModels, resolveModel } from "../src/lib/venice/models.ts";
+import { DEFAULT_MODELS, XAI_TTS_MODEL, checkModels, resolveModel } from "../src/lib/venice/models.ts";
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
 const BASE = process.env.VENICE_PUBLIC_BASE_URL ?? "https://api.venice.ai/api/v1";
@@ -18,8 +18,11 @@ for (const [role, fallback] of Object.entries(DEFAULT_MODELS)) {
   if (retiredFrom) console.log(`AVISO ${role}: ${ENV[role]}=${retiredFrom} está retirado; la app usa ${model}`);
   configured[role] = model;
 }
+// Los dos proveedores de voz se comprueban siempre (el activo y el de vuelta atrás).
+configured.ttsXai = process.env.VENICE_TTS_XAI_MODEL?.trim() || XAI_TTS_MODEL;
 const catalogTs = fs.readFileSync(path.join(root, "src/lib/voice/catalog.ts"), "utf8");
 const voices = [...new Set([...catalogTs.matchAll(/gemini: "([A-Za-z]+)"/g)].map((m) => m[1]))];
+const xaiVoices = [...new Set([...catalogTs.matchAll(/xai: "([a-z]+)"/g)].map((m) => m[1]))];
 
 const res = await fetch(`${BASE}/models?type=all`, { headers: { Accept: "application/json" } });
 if (!res.ok) {
@@ -27,7 +30,7 @@ if (!res.ok) {
   process.exit(2);
 }
 const { data } = await res.json();
-const results = checkModels(data, configured, { voices });
+const results = checkModels(data, configured, { voices, voicesFor: { ttsXai: xaiVoices } });
 for (const r of results) console.log(`${r.level.toUpperCase().padEnd(5)} ${r.role.padEnd(10)} ${r.model}: ${r.message}`);
 const errors = results.filter((r) => r.level === "error");
 const warns = results.filter((r) => r.level === "warn");

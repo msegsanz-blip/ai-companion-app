@@ -12,7 +12,7 @@ import { isTtsPolicyRejection } from "@/lib/voice/text";
  *  - POST /video/queue        → vídeo (imagen a vídeo) en cola
  *  - POST /video/retrieve     → estado / descarga del vídeo
  *  - POST /video/complete     → borrar el vídeo de Venice tras descargarlo
- *  - POST /audio/speech       → notas de voz de la pareja (Gemini 3.8 Flash TTS, WAV)
+ *  - POST /audio/speech       → notas de voz de la pareja (Gemini 3.8 Flash TTS en WAV, o xAI TTS v1 en MP3)
  *  - POST /audio/transcriptions → transcripción de las notas de voz del usuario (Whisper)
  */
 
@@ -278,14 +278,15 @@ export async function completeVideo(opts: { queueId: string; model: string }) {
  * el proveedor lo rechazan se lanza `content_policy`; si no responde a tiempo, `timeout`. Sin reintentos ni cambio
  * de proveedor. El mensaje del error incluye el estado HTTP y el motivo del proveedor (para el registro técnico).
  */
-export async function synthesizeSpeech(opts: { text: string; voice: string; timeoutMs?: number }): Promise<{ bytes: Uint8Array; mime: string }> {
+export async function synthesizeSpeech(opts: { text: string; voice: string; language?: string; timeoutMs?: number }): Promise<{ bytes: Uint8Array; mime: string }> {
   let res: Response;
   try {
     res = await fetch(`${VENICE_BASE_URL}/audio/speech`, {
       method: "POST",
       headers: { Authorization: `Bearer ${getVeniceKey()}`, "Content-Type": "application/json" },
-      // Formato que admite el modelo (Gemini 3.8 Flash TTS solo da WAV; pedir otro devuelve 400).
-      body: JSON.stringify({ model: veniceModels.tts, voice: opts.voice, input: opts.text, response_format: ttsFormat(veniceModels.tts) }),
+      // Formato que admite el modelo (Gemini 3.8 Flash TTS solo da WAV; pedir otro devuelve 400). `language`: ajuste de
+      // idioma de la voz (solo xAI; Gemini no lo recibe).
+      body: JSON.stringify({ model: veniceModels.tts, voice: opts.voice, input: opts.text, response_format: ttsFormat(veniceModels.tts), ...(opts.language ? { language: opts.language } : {}) }),
       cache: "no-store",
       signal: AbortSignal.timeout(opts.timeoutMs ?? 25_000),
     });

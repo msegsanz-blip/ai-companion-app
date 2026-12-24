@@ -5,17 +5,21 @@ import { assertWithinLimit, recordUsage } from "@/lib/server/usage";
 import { ttsCost } from "@/lib/server/costs";
 import { audioDurationSeconds, shortenForDuration } from "./duration";
 import { logSafety } from "@/lib/safety/log";
-import { voiceById, geminiVoice, type VoiceProfile } from "./catalog";
+import { voiceById, providerVoice, ttsProvider, type TtsProvider, type VoiceProfile } from "./catalog";
 import { legacyVoice } from "./assign";
 import { ttsRejectReason } from "./text";
+import { spokenReplyRule } from "./spoken-rule";
 
 /**
  * Voz de la pareja: el perfil guardado al crearla. Las parejas creadas antes de existir la voz
  * reciben un perfil determinista a partir de su descripción, así que tampoco cambia entre sesiones.
  */
-export function partnerVoice(character: { voiceId?: string; appearance: string }): { profile: VoiceProfile; gemini: string } {
+export function partnerVoice(
+  character: { voiceId?: string; appearance: string },
+  provider: TtsProvider = ttsProvider,
+): { profile: VoiceProfile; voice: string; language?: string } {
   const profile = voiceById(character.voiceId) ?? legacyVoice(character.appearance);
-  return { profile, gemini: geminiVoice(profile) };
+  return { profile, ...providerVoice(profile, provider) };
 }
 
 /** Registro técnico de las notas de voz: sin texto, transcripción ni audio. */
@@ -23,15 +27,8 @@ export function logVoice(data: Record<string, unknown>) {
   console.info(JSON.stringify({ event: "voice", ...data }));
 }
 
-/**
- * Instrucción para el modelo de chat cuando la respuesta se va a escuchar: que escriba solo lo que
- * diría en voz alta. No altera el texto después: el audio dice exactamente lo que se muestra.
- * Notas sensuales: Gemini 3.8 Flash TTS rechaza de forma estable los textos que describen actos sexuales, desnudez o
- * el cuerpo, y acepta el deseo y la insinuación (validación real 2026-12-21, docs/TEST_RESULTS.md). Solo afecta a las
- * respuestas habladas: el chat escrito no recibe esta regla.
- */
-export const SPOKEN_REPLY_RULE = `Tu respuesta se enviará como nota de voz con tu voz, de 20 segundos como máximo: escribe solo lo que dirías en voz alta, de forma natural y breve (1-3 frases cortas, unos ${voiceLimits.noteTargetChars} caracteres como mucho), sin emojis, sin acotaciones entre asteriscos y sin decir que envías un audio. Esta respuesta YA es tu nota de voz: no digas que no puedes enviar audios ni que solo puedes escribir.
-Si el momento es íntimo o sensual, que se oiga en tu voz: deseo, ganas, cercanía, complicidad, lo que te provoca y lo que estás deseando que pase, con tu forma de ser y sin cortarte el tono. En la nota de voz insinúa en lugar de detallar: no describas actos sexuales, desnudez ni recorridos por el cuerpo; juega con la anticipación a tu manera, variando cómo empiezas y cómo terminas, sin repetir fórmulas ni cerrar siempre con la misma pregunta. No lo expliques ni pidas perdón: simplemente háblale así.`;
+/** Regla de las respuestas habladas del proveedor activo (texto y motivos en ./spoken-rule.ts). */
+export const SPOKEN_REPLY_RULE = spokenReplyRule(voiceLimits.noteTargetChars);
 
 /** Tokens máximos de una respuesta que se va a hablar (≈ 260-300 caracteres en español: una nota de 20 s como mucho). */
 export const SPOKEN_REPLY_MAX_TOKENS = 110;
@@ -69,7 +66,7 @@ export async function synthesizeReply(opts: { ref: string; text: string; charact
   let chars = 0;
   try {
     for (let attempt = 1; ; attempt++) {
-      const audio = await synthesizeSpeech({ text, voice: voice.gemini, timeoutMs: voiceLimits.ttsTimeoutMs });
+      const audio = await synthesizeSpeech({ text, voice: voice.voice, language: voice.language, timeoutMs: voiceLimits.ttsTimeoutMs });
       chars += text.length;
       const seconds = audioDurationSeconds(audio.bytes, audio.mime);
       const tooLong = seconds !== null && seconds > voiceLimits.noteMaxSeconds + 0.5;

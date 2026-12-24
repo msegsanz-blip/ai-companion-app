@@ -8,7 +8,8 @@ import "server-only";
  * (noviembre 2026), priorizando calidad y bajo coste. Todos se pueden cambiar con
  * variables de entorno sin tocar código.
  */
-import { DEFAULT_MODELS, resolveModel } from "./models";
+import { DEFAULT_MODELS, resolveModel, XAI_TTS_MODEL } from "./models";
+import { ttsProvider } from "@/lib/voice/catalog";
 import { photoSafeModeFor, portraitSafeModeFor } from "./safe-mode";
 
 /**
@@ -44,8 +45,10 @@ export const veniceModels = {
    * Voz de la pareja (notas de voz bajo demanda). Gemini 3.8 Flash TTS (sustituye a Gemini 3.1 Flash TTS, retirado por
    * Venice el 18-12-2026): mismas voces de Google, 56,25 $ por millón de caracteres (~0,015 $ por nota de 20 s), solo
    * WAV. Privacidad «anonymized»: Google ve el texto, pero no quién lo envía.
+   * Con `NEXT_PUBLIC_VOICE_TTS_PROVIDER=xai`: xAI TTS v1 (`VENICE_TTS_XAI_MODEL` para otro modelo de xAI). Gemini y su
+   * variable `VENICE_TTS_MODEL` se conservan intactos para volver atrás (docs/VOICE_PROVIDER.md).
    */
-  tts: model("VENICE_TTS_MODEL", DEFAULT_MODELS.tts),
+  tts: ttsProvider === "xai" ? model("VENICE_TTS_XAI_MODEL", XAI_TTS_MODEL) : model("VENICE_TTS_MODEL", DEFAULT_MODELS.tts),
   /** Transcripción de las notas de voz del usuario (privado, sin retención; 0,0001 $ por segundo). */
   asr: model("VENICE_ASR_MODEL", DEFAULT_MODELS.asr),
   /** Vídeo: imagen a vídeo con el retrato como primer fotograma (5 s a 720p ≈ 0,28 $). */
@@ -95,7 +98,7 @@ export const faceRefineMode: FaceRefineMode = (["wide", "always"] as const).find
 
 /**
  * Proveedor de audio para las notas de voz (síntesis y transcripción). Solo se admite "venice"
- * (Gemini TTS + Whisper a través de Venice). Sin configurar, o con otro valor, las notas de voz
+ * (TTS + Whisper a través de Venice; el modelo de voz lo elige `NEXT_PUBLIC_VOICE_TTS_PROVIDER`). Sin configurar, o con otro valor, las notas de voz
  * están desactivadas, la interfaz no muestra sus controles y las rutas de audio responden 404.
  */
 export const voiceProvider: "venice" | null = process.env.VOICE_PROVIDER?.trim().toLowerCase() === "venice" ? "venice" : null;

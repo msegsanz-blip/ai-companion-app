@@ -14,6 +14,14 @@ const ORIGIN = { Origin: new URL(BASE).origin };
 const post = async (base, p, body) => (await fetch(base + p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body ?? {}) })).json();
 const get = async (base, p) => (await fetch(base + p)).json();
 const row = (id) => post(SB, "/__character-set", { id, patch: {} });
+// Proveedor de voz con el que se compiló la app (NEXT_PUBLIC_VOICE_TTS_PROVIDER): cambia solo qué muestras se piden.
+const XAI = process.env.NEXT_PUBLIC_VOICE_TTS_PROVIDER === "xai";
+const SAMPLE_NAMES = XAI ? ["carina", "iris", "eve", "luna", "altair", "zenith", "rigel", "helios"] : ["achird", "algieba", "puck", "charon", "autonoe", "vindemiatrix", "gacrux", "sulafat"];
+const DEEP_SAMPLE = XAI ? "xai/eve.mp3" : "gacrux.mp3";
+const WARM_SAMPLE = XAI ? "xai/luna.mp3" : "sulafat.mp3";
+// Etiquetas visibles de Mujer según el proveedor (con xAI, el adjetivo aprobado de cada voz).
+const WOMAN_LABELS = XAI ? ["Cálida", "Dulce", "Alegre", "Sensual"] : ["Cálida", "Serena", "Alegre", "Profunda"];
+const L = { calida: WOMAN_LABELS[0], serena: WOMAN_LABELS[1] };
 let pass = 0,
   fail = 0;
 const check = (label, ok, detail = "") => {
@@ -90,7 +98,7 @@ async function account(browser, label, viewport) {
     await p.waitForSelector("text=/Confirmar y hablar/", { timeout: 60000 });
     const voiceText = async () => (await p.locator("text=/^Su voz:/").innerText()).replace("Su voz: ", "").trim();
     const womanVoice = await voiceText();
-    check("crear: voz inicial entre las cuatro de «Mujer», sin texto de género", ["Cálida", "Serena", "Alegre", "Profunda"].includes(womanVoice) && !/femenina|masculina/.test(await main()), womanVoice);
+    check("crear: voz inicial entre las cuatro de «Mujer», sin texto de género", WOMAN_LABELS.includes(womanVoice) && !/femenina|masculina/.test(await main()), womanVoice);
     // Cambiar la identidad tras el retrato: la voz pasa al grupo nuevo (mismo tono) sin regenerar.
     // Antes, esperar a que termine el desplazamiento suave hasta el retrato (si no, el clic cae donde estaba la opción).
     await p.waitForFunction(() => new Promise((ok) => { const y = scrollY; setTimeout(() => ok(scrollY === y), 250); }), null, { timeout: 5000 }).catch(() => {});
@@ -145,20 +153,20 @@ async function account(browser, label, viewport) {
     await btnFor("f-calida").click();
     await p.waitForFunction(() => document.querySelector('li[data-voice="f-calida"] button')?.getAttribute("aria-label")?.startsWith("Pausar"), null, { timeout: 10000 });
     await p.waitForFunction(() => window.__audio.maxConcurrent >= 1, null, { timeout: 10000 }).catch(() => {});
-    check("muestra: «Escuchar» reproduce la muestra (estado reproduciendo)", (await btnFor("f-calida").getAttribute("aria-label")) === "Pausar la muestra de la voz Cálida");
+    check("muestra: «Escuchar» reproduce la muestra (estado reproduciendo)", (await btnFor("f-calida").getAttribute("aria-label")) === `Pausar la muestra de la voz ${L.calida}`);
     check("muestra: anuncio para lectores de pantalla", /Reproduciendo|Cargando/.test(await p.locator("[aria-live=polite]").last().innerText()));
     await shot(p, "editar-390-reproduciendo");
     await btnFor("f-calida").click();
     await p.waitForFunction(() => document.querySelector('li[data-voice="f-calida"] button')?.getAttribute("aria-label")?.startsWith("Reanudar"), null, { timeout: 5000 }).catch(() => {});
-    check("muestra: se puede pausar (estado en pausa)", (await btnFor("f-calida").getAttribute("aria-label")) === "Reanudar la muestra de la voz Cálida");
+    check("muestra: se puede pausar (estado en pausa)", (await btnFor("f-calida").getAttribute("aria-label")) === `Reanudar la muestra de la voz ${L.calida}`);
     await btnFor("f-calida").click();
     await p.waitForFunction(() => document.querySelector('li[data-voice="f-calida"] button')?.getAttribute("aria-label")?.startsWith("Pausar"), null, { timeout: 5000 }).catch(() => {});
-    check("muestra: y reanudar", (await btnFor("f-calida").getAttribute("aria-label")) === "Pausar la muestra de la voz Cálida");
+    check("muestra: y reanudar", (await btnFor("f-calida").getAttribute("aria-label")) === `Pausar la muestra de la voz ${L.calida}`);
     // Otra voz: detiene la anterior y suena.
     await btnFor("f-serena").click();
     await p.waitForFunction(() => document.querySelector('li[data-voice="f-serena"] button')?.getAttribute("aria-label")?.startsWith("Pausar"), null, { timeout: 10000 }).catch(() => {});
-    check("muestra: empezar otra detiene la anterior", (await btnFor("f-calida").getAttribute("aria-label")) === "Escuchar la muestra de la voz Cálida");
-    check("muestra: la segunda voz se reproduce", (await btnFor("f-serena").getAttribute("aria-label")) === "Pausar la muestra de la voz Serena");
+    check("muestra: empezar otra detiene la anterior", (await btnFor("f-calida").getAttribute("aria-label")) === `Escuchar la muestra de la voz ${L.calida}`);
+    check("muestra: la segunda voz se reproduce", (await btnFor("f-serena").getAttribute("aria-label")) === `Pausar la muestra de la voz ${L.serena}`);
     // Las 12 tarjetas (3 identidades × 4) reproducen su muestra sin errores.
     const played = [];
     for (const idn of ["Hombre", "No binario", "Mujer"]) {
@@ -176,25 +184,25 @@ async function account(browser, label, viewport) {
     check("muestra: las 12 voces reproducen su archivo (avanza el audio)", played.length === 12 && played.every((x) => x.endsWith(":ok")), played.join(" "));
     check("muestra: ninguna tarjeta en estado de error", (await p.locator("text=Muestra no disponible").count()) === 0);
     const srcs = await p.evaluate(() => window.__audio.plays.map((s) => s.split("/").pop()));
-    check("muestra: cada perfil pide la muestra de su voz de Gemini", ["achird", "algieba", "puck", "charon", "autonoe", "vindemiatrix", "gacrux", "sulafat"].every((g) => srcs.includes(`${g}.mp3`)), [...new Set(srcs)].join(","));
+    check(`muestra: cada perfil pide la muestra de su voz de ${XAI ? "xAI" : "Gemini"}`, SAMPLE_NAMES.every((g) => srcs.includes(`${g}.mp3`)), [...new Set(srcs)].join(","));
     // Estado de error: si el archivo no llega (simulado), se avisa sin romper la pantalla.
-    await p.route("**/voices/gacrux.mp3", (route) => route.fulfill({ status: 404, body: "" }));
+    await p.route(`**/voices/${DEEP_SAMPLE}`, (route) => route.fulfill({ status: 404, body: "" }));
     await btnFor("f-calida").click(); // «Profunda» era la última en sonar: se empieza otra para que el clic la cargue de nuevo
     await p.waitForTimeout(300);
     await btnFor("f-profunda").click();
     await p.waitForSelector('li[data-voice="f-profunda"] >> text=Muestra no disponible', { timeout: 10000 }).catch(() => {});
     check("muestra: si falta el archivo se muestra el estado de error", (await p.locator('li[data-voice="f-profunda"]', { hasText: "Muestra no disponible" }).count()) === 1);
-    await p.unroute("**/voices/gacrux.mp3");
+    await p.unroute(`**/voices/${DEEP_SAMPLE}`);
     p.off("request", onReq);
     const apiReqs = listenReqs.filter((u) => u.includes("/api/"));
     check("muestra: escuchar no hace ninguna petición a la API de Kascai (ni créditos ni TTS)", apiReqs.length === 0 && listenReqs.some((u) => u.includes("/voices/")), `${listenReqs.length} peticiones, ${apiReqs.length} a /api/`);
     const pr = await probe();
     check("muestra: nunca suenan dos a la vez (un único elemento de audio)", pr.max <= 1, `max=${pr.max}`);
-    check("muestra: solo se piden archivos estáticos /voices/*.mp3", pr.plays.length >= 14 && pr.plays.every((s) => /\/voices\/[a-z]+\.mp3$/.test(s)), `${pr.plays.length} reproducciones`);
+    check("muestra: solo se piden archivos estáticos /voices/*.mp3", pr.plays.length >= 14 && pr.plays.every((s) => (XAI ? /\/voices\/xai\/[a-z]+\.mp3$/ : /\/voices\/[a-z]+\.mp3$/).test(s)), `${pr.plays.length} reproducciones`);
     check("muestra: escuchar no llama a Venice (0 llamadas de pago)", paidCalls(await get(VEN, "/__state")) === venBefore);
-    const sample = await A.api.get(`${BASE}/voices/sulafat.mp3`);
+    const sample = await A.api.get(`${BASE}/voices/${WARM_SAMPLE}`);
     check("muestra: el archivo se sirve como audio/mpeg", sample.status() === 200 && /audio\/mpeg/.test(sample.headers()["content-type"] ?? ""), `${sample.status()} ${sample.headers()["content-type"]}`);
-    const anon = await (await browser.newContext()).request.get(`${BASE}/voices/sulafat.mp3`, { maxRedirects: 0 });
+    const anon = await (await browser.newContext()).request.get(`${BASE}/voices/${WARM_SAMPLE}`, { maxRedirects: 0 });
     check("muestra: sin la puerta de edad no se sirve", anon.status() !== 200, String(anon.status()));
 
     // 5. Elegir y guardar.

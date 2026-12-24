@@ -38,6 +38,7 @@ const wavOf = (seconds) => {
 // Como Venice: el modelo retirado responde 404 con el sustituto; Gemini 3.8 solo admite WAV (otro formato → 400).
 const RETIRED_TTS = { "tts-gemini-3-1-flash": "tts-gemini-3-8-flash" };
 const WAV_ONLY = new Set(["tts-gemini-3-8-flash"]);
+const XAI_VOICES = ["altair", "ara", "atlas", "carina", "castor", "celeste", "cosmo", "eve", "helios", "helix", "iris", "kepler", "leo", "lumen", "luna", "lux", "naksh", "orion", "perseus", "rex", "rigel", "sal", "sirius", "ursa", "zagan", "zenith"];
 const text = (m) => (typeof m.content === "string" ? m.content : m.content.map((c) => c.text ?? "").join(" "));
 
 http.createServer(async (req, res) => {
@@ -141,7 +142,7 @@ http.createServer(async (req, res) => {
     }
     if (name === "voice_traits") return json(res, 200, reply('{"gender":"female","tone":"warm"}'));
     // chat replies and captions
-    S.chat.push({ system: sys.slice(0, 600), memoryBlock: sys.includes("Recuerdos sobre el usuario") ? sys.slice(sys.indexOf("Recuerdos sobre el usuario")) : "", timeBlock: sys.includes("Momento actual:") ? sys.slice(sys.indexOf("Momento actual:")) : "", user, maxTokens: body.max_tokens, voiceRule: sys.includes("tienes tu propia voz"), spokenRule: body.messages.some((m) => m.role === "system" && text(m).includes("nota de voz con tu voz")) });
+    S.chat.push({ system: sys.slice(0, 600), memoryBlock: sys.includes("Recuerdos sobre el usuario") ? sys.slice(sys.indexOf("Recuerdos sobre el usuario")) : "", timeBlock: sys.includes("Momento actual:") ? sys.slice(sys.indexOf("Momento actual:")) : "", user, maxTokens: body.max_tokens, voiceRule: sys.includes("tienes tu propia voz"), spokenRule: body.messages.some((m) => m.role === "system" && text(m).includes("nota de voz con tu voz")), spokenRuleText: text(body.messages.find((m) => m.role === "system" && text(m).includes("nota de voz con tu voz")) ?? { content: "" }) });
     const lastUser = text(body.messages.filter((m) => m.role === "user").at(-1) ?? { content: "" });
     // Negativas del modelo de chat (M-3): [[reply_refuse]] se niega solo la primera vez; [[reply_refuse_twice]] siempre.
     const isRetry = text(body.messages.at(-1)).includes("rompía el personaje");
@@ -233,10 +234,13 @@ http.createServer(async (req, res) => {
   if (path === "/video/complete") { (S.completes ??= []).push(body.queue_id); return json(res, 200, { success: true }); }
   if (path === "/audio/speech") {
     S.speech.push(body.input);
-    (S.speechReq ??= []).push({ model: body.model, voice: body.voice, format: body.response_format ?? null });
+    (S.speechReq ??= []).push({ model: body.model, voice: body.voice, format: body.response_format ?? null, language: body.language ?? null });
     // Modelo que desaparece sin sustituto (retirada sin redirección): 404 como Venice.
     if (body.model.startsWith("tts-desaparecido")) return json(res, 404, { error: `The model \`${body.model}\` does not exist.` });
     if (RETIRED_TTS[body.model]) return json(res, 404, { error: `The model \`${body.model}\` has been deprecated. Please use \`${RETIRED_TTS[body.model]}\` instead.` });
+    // Como Venice con xAI TTS v1: solo las voces de su catálogo (en minúscula) y MP3/WAV/PCM; otra cosa → 400.
+    if (body.model === "tts-xai-v1" && !XAI_VOICES.includes(body.voice)) return json(res, 400, { error: `Invalid voice '${body.voice}' for model ${body.model}` });
+    if (body.model === "tts-xai-v1" && body.response_format && !["mp3", "wav", "pcm"].includes(body.response_format)) return json(res, 400, { error: `Unsupported response_format '${body.response_format}'` });
     const wav = WAV_ONLY.has(body.model);
     if (wav && body.response_format && body.response_format !== "wav") return json(res, 400, { error: `Unsupported response_format '${body.response_format}' for ${body.model}. Supported: wav` });
     const audioOf = (seconds) => (wav ? wavOf(seconds) : mp3Of(seconds));

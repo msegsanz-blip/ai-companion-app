@@ -1,5 +1,26 @@
 # Resultados de pruebas
 
+## 2026-12-24 · Proveedor de voz xAI TTS v1 reversible — simulado (muestras reales: 0,0102 $)
+
+- **Unitarias:** `npm test` 527/527, incluidas 9 nuevas en `voice-provider.test.ts` (adjetivos y reparto por tono incluidos). `tsc` y `eslint` sin errores.
+- **`npm run check:venice`** (catálogo público, gratis): `tts-gemini-3-8-flash` y `tts-xai-v1` disponibles, con todas sus voces.
+- **E2E compilando con `NEXT_PUBLIC_VOICE_TTS_PROVIDER=xai`:**
+
+  | Suite | Resultado |
+  |---|---|
+  | tts-provider | 15/15 |
+  | identity-voice (muestras `/voices/xai/`) | 60/60 |
+  | voice-billing | 39/39 |
+  | voice-incident | 36/36 |
+  | locked-offers | 65/65 |
+
+- **Tras aprobar los adjetivos y el reparto por tono:**
+  - Con xAI: tts-provider 15/15, identity 60/60 (etiquetas Cálida, Dulce, Alegre y Sensual), voice-billing 39/39 y locked-offers 65/65.
+  - Con Gemini: tts-provider 15/15, identity 60/60, voice-billing 39/39 y chat-mobile 86/86.
+- **E2E compilando sin la variable (Gemini):** regresión completa de 14 suites, 652 PASS y 0 FAIL, más tts-provider 15/15.
+  - Mismo modelo, voces, formato WAV y regla hablada que antes.
+- **Prueba real previa (2026-12-23):** 120/120 audios explícitos aceptados por xAI con las 8 voces. Gasto: 0,8823 $.
+
 ## 2026-12-23 · Audios de la pareja como tarjeta bloqueada (tercer tipo) — solo simulado, sin coste
 
 - `npm test` 518/518 · `tsc`, `eslint` y `build` OK · sin cambios en `supabase/` (no aplica `test:db`).
