@@ -475,7 +475,10 @@ export async function POST(request: Request) {
     let messages: ChatMessage[] = [userMsg, ...answers];
     if (ctx.mode === "supabase" && ctx.session && ctx.conversation) {
       try {
-        messages = await insertMessages(ctx.session, ctx.conversation.id, [{ ...userMsg, mediaPath: await userMediaPath() }, ...answers]);
+        // Audio bloqueado de xAI: la fila guarda también sus etiquetas de expresión (solo servidor) para locutarlo igual
+        // al desbloquearlo. Lo que vuelve y lo que se muestra es el texto sin ellas.
+        const stored = answers.map((m) => (m.id === voiceOfferFor && speech !== spokenText && stripSpeechTags(speech) === m.content ? { ...m, storedContent: speech } : m));
+        messages = await insertMessages(ctx.session, ctx.conversation.id, [{ ...userMsg, mediaPath: await userMediaPath() }, ...stored]);
       } catch (e) {
         // Otra petición simultánea guardó antes este mismo mensaje: la respuesta de esta no se entrega ni se cobra.
         if (e instanceof DuplicateMessageError) return await concurrentDuplicate();

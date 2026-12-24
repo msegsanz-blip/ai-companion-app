@@ -80,6 +80,7 @@ const lastReq = async () => (await get(VEN, "/__state")).speechReq?.at(-1);
   j = await r.json();
   req = await lastReq();
   const unlocked = j.messages?.at(-1);
+  check("desbloqueo sin etiquetas (mensaje anterior o Gemini): se locuta exactamente el texto mostrado", req && (await get(VEN, "/__state")).speech?.at(-1) === unlocked?.content, `${(await get(VEN, "/__state")).speech?.at(-1)} | ${unlocked?.content}`);
   check(`desbloqueo: ${E.model} con la voz ${E.alegre.voice}, 1 crédito (5 → 4) y audio .${E.ext}`, r.status() === 200 && req?.model === E.model && req.voice === E.alegre.voice && (await wallet()) === "4/0" && new RegExp(`\\.${E.ext}$`).test(unlocked?.audioUrl ?? ""), `${r.status()} ${JSON.stringify(req)} ${await wallet()} ${unlocked?.audioUrl}`);
 
   // 4. Rechazo del proveedor al desbloquear: no se cobra, se libera la reserva y la tarjeta sigue bloqueada.
@@ -122,16 +123,42 @@ const lastReq = async () => (await get(VEN, "/__state")).speechReq?.at(-1);
     j = await r.json();
     const bad = (await get(VEN, "/__state")).speech?.at(-1) ?? "";
     check("xAI: etiquetas desconocidas o mal cerradas no se envían ni se muestran (texto limpio en ambos)", !TAG_RE.test(bad) && !TAG_RE.test(j.messages?.at(-1)?.content ?? "x[") && bad === j.messages?.at(-1)?.content, `${bad} | ${j.messages?.at(-1)?.content}`);
-    // Sin notas incluidas: la tarjeta se guarda sin etiquetas y, al desbloquearla, se locuta y se muestra el texto limpio.
+    // Sin notas incluidas: la tarjeta conserva sus etiquetas SOLO en el servidor y, al desbloquearla, suena con ellas.
+    const tagged = "Todavía estoy temblando… [sigh] Me ha encantado verte. <soft>Quédate así, conmigo.</soft> [pause] Dentro de un rato… [chuckle] quiero repetirlo.";
+    const plain2 = "Todavía estoy temblando… Me ha encantado verte. Quédate así, conmigo. Dentro de un rato… quiero repetirlo.";
+    const row = async (id) => (await sb("/__messages")).messages.find((m) => m.id === id);
     await fetch(`${SB}/__voice?user=${uid}&plan=0`);
     await fetch(`${VEN}/__reset`);
     r = await send("Mándame un audio [[reply_tags]]");
-    card = (await r.json()).messages?.at(-1);
+    j = await r.json();
+    card = j.messages?.at(-1);
+    check("xAI bloqueada: el navegador recibe la tarjeta sin texto y sin etiquetas", card?.status === "locked" && card.content === "" && !(await lastReq()), JSON.stringify({ status: card?.status, content: card?.content }));
+    check("xAI bloqueada: la fila del servidor guarda el texto con sus etiquetas (solo servidor)", (await row(card?.id))?.content === tagged, (await row(card?.id))?.content);
+    const lockedView = await visible(card?.id);
+    check("xAI bloqueada: al recargar el chat, sigue sin texto ni etiquetas", lockedView?.status === "locked" && !lockedView.content && !TAG_RE.test(JSON.stringify(lockedView)), JSON.stringify(lockedView).slice(0, 160));
+    // Siguiente turno con la tarjeta aún bloqueada: el modelo la ve en el historial sin etiquetas.
+    await fetch(`${SB}/__voice?user=${uid}&plan=50`);
+    await send("Vale, cuéntame otra cosa [[reply_emoji]]");
+    st = await get(VEN, "/__state");
+    const hist2 = st.chat.filter((c) => c.spokenRule || c.voiceRule).at(-1)?.assistantHistory ?? "";
+    check("xAI bloqueada: el historial del modelo tiene la tarjeta sin etiquetas", hist2.includes(plain2) && !TAG_RE.test(hist2), hist2.slice(-140));
+    const mem = JSON.stringify((await get(VEN, "/__state")).memory ?? []);
+    // Solo las etiquetas de voz: el prompt de memoria tiene sus propias marcas (<conversacion>).
+    const VOICE_TAG_RE = /\[(?:pause|sigh|chuckle|giggle|exhale)\]|<\/?(?:soft|slow|emphasis|lower-pitch)>/;
+    check("xAI bloqueada: la memoria nunca recibe etiquetas de voz", !VOICE_TAG_RE.test(mem.replace(/\\u003c/g, "<").replace(/\\u003e/g, ">")), `${mem.length} caracteres`);
+    await fetch(`${SB}/__voice?user=${uid}&plan=0`);
     const w0 = await wallet();
+    await fetch(`${VEN}/__reset`);
     r = await listen(card?.offer?.id);
     j = await r.json();
     const unlockedSent = (await get(VEN, "/__state")).speech?.at(-1) ?? "";
-    check("xAI: tarjeta desbloqueada con 1 crédito, sin etiquetas visibles y el mismo texto locutado", r.status() === 200 && !TAG_RE.test(j.messages?.at(-1)?.content ?? "[x]") && unlockedSent === j.messages?.at(-1)?.content && Number(w0.split("/")[0]) - 1 === Number((await wallet()).split("/")[0]), `${r.status()} ${w0} → ${await wallet()} ${unlockedSent}`);
+    const shown = j.messages?.at(-1);
+    check("xAI desbloqueo: el audio recibe el texto con sus etiquetas (variante 3)", unlockedSent === tagged, unlockedSent);
+    check("xAI desbloqueo: 1 crédito, como siempre", r.status() === 200 && Number(w0.split("/")[0]) - 1 === Number((await wallet()).split("/")[0]), `${w0} → ${await wallet()}`);
+    check("xAI desbloqueo: el chat muestra las mismas palabras sin etiquetas", shown?.content === plain2 && shown.status === "ready" && !!shown.audioUrl, shown?.content);
+    check("xAI desbloqueo: la fila guardada queda sin etiquetas", (await row(card?.id))?.content === plain2 && (await visible(card?.id))?.content === plain2, (await row(card?.id))?.content);
+    const unlockLog = logEvents(LOG, "voice").filter((e) => e.op === "tts" && e.outcome === "ok").at(-1);
+    check("xAI desbloqueo: el registro cuenta 4 etiquetas sin guardar el texto", unlockLog?.tags === 4 && !JSON.stringify(unlockLog).includes("temblando"), JSON.stringify(unlockLog));
   } else {
     check("Gemini: la regla hablada no menciona etiquetas de voz", !/\[pause\]|<soft>|etiqueta/.test(ruleText), ruleText.slice(-160));
   }

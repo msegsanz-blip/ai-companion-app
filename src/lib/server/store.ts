@@ -1,4 +1,5 @@
 import "server-only";
+import { stripSpeechTags } from "@/lib/voice/speech-tags";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getSupabaseServerClient, isSupabaseConfigured } from "@/lib/supabase/server";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
@@ -100,11 +101,19 @@ const toCharacter = (r: CharacterRow): Character => ({
   createdAt: r.created_at,
 });
 
+/**
+ * Audio bloqueado de xAI: su fila guarda el texto que se locutará con las etiquetas de expresión (variante 3), para
+ * que al desbloquearlo suene igual que una nota incluida. Toda lectura de la app (chat, historial del modelo, memoria,
+ * respuestas al navegador) recibe el texto SIN etiquetas, con las mismas palabras; solo `getLockedSpeech` lee la
+ * versión con etiquetas. Mensajes sin etiquetas (anteriores o de Gemini): sin cambios.
+ */
+const lockedAudioRow = (r: Pick<MessageRow, "status" | "kind" | "role">) => r.status === "locked" && r.kind === "text" && r.role === "assistant";
+
 const toMessage = (r: MessageRow): ChatMessage => ({
   id: r.id,
   role: r.role,
   kind: r.kind,
-  content: r.content,
+  content: lockedAudioRow(r) ? stripSpeechTags(r.content) : r.content,
   mediaUrl: r.media_path ? mediaUrl(r.media_path) : undefined,
   status: r.status ?? "ready",
   job: r.job ?? undefined,
@@ -589,7 +598,7 @@ async function assertOwnConversation(session: Session, conversationId: string) {
 export async function insertMessages(
   session: Session,
   conversationId: string,
-  messages: (ChatMessage & { mediaPath?: string })[],
+  messages: (ChatMessage & { mediaPath?: string; storedContent?: string })[],
 ): Promise<ChatMessage[]> {
   await assertOwnConversation(session, conversationId);
   const rows = messages.map((m) => ({
@@ -597,7 +606,8 @@ export async function insertMessages(
     conversation_id: conversationId,
     role: m.role,
     kind: m.kind,
-    content: m.content,
+    // Solo audios bloqueados: el texto con etiquetas de expresión, que nunca sale del servidor (ver `toMessage`).
+    content: m.storedContent !== undefined && lockedAudioRow({ status: m.status ?? "ready", kind: m.kind, role: m.role }) ? m.storedContent : m.content,
     media_path: m.mediaPath ?? null,
     status: m.status ?? "ready",
     job: m.job ?? null,
@@ -678,6 +688,21 @@ export async function discardMedia(session: Session, path: string) {
 }
 
 /** Un mensaje concreto de la conversación del usuario (RLS impide leer los de otros). */
+/**
+ * Texto guardado de un audio aún bloqueado, tal cual (con las etiquetas de expresión de xAI si las tiene). Solo para
+ * sintetizarlo al desbloquearlo: nunca se devuelve al navegador ni se usa como historial o memoria.
+ */
+export async function getLockedSpeech(session: Session, conversationId: string, messageId: string): Promise<string | null> {
+  const { data } = await session.supabase
+    .from("messages")
+    .select("content, status, kind, role")
+    .eq("conversation_id", conversationId)
+    .eq("id", messageId)
+    .maybeSingle();
+  const row = data as Pick<MessageRow, "content" | "status" | "kind" | "role"> | null;
+  return row && lockedAudioRow(row) ? row.content : null;
+}
+
 export async function getMessage(session: Session, conversationId: string, messageId: string): Promise<ChatMessage | null> {
   const { data, error } = await session.supabase
     .from("messages")

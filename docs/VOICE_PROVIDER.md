@@ -63,7 +63,14 @@ Es pública (`NEXT_PUBLIC_`) porque el selector de voces del navegador necesita 
     - hay demasiadas etiquetas;
     - el texto se recortó por longitud;
     - el resultado no coincide exactamente con el texto visible.
-  - **Tarjetas bloqueadas:** se guardan sin etiquetas y, al desbloquearse, se locuta ese texto limpio. Las etiquetas no se conservan, porque guardarlas exigiría tocar datos o la base de datos.
+  - **Tarjetas bloqueadas (audios pendientes de desbloqueo):** también usan la variante 3.
+    - La fila del mensaje guarda en el servidor el texto con etiquetas. El navegador nunca lo recibe: la tarjeta bloqueada viaja sin texto.
+    - Todas las lecturas de la app (`toMessage` en `src/lib/server/store.ts`) devuelven el texto sin etiquetas: chat, historial del modelo y memoria.
+    - Solo `getLockedSpeech` lee la versión con etiquetas, al desbloquear con xAI. Antes de usarla, comprueba que tenga exactamente las mismas palabras.
+    - Al desbloquearse, la fila queda con el texto limpio.
+    - No hay migración ni columna nueva.
+    - **Mensajes antiguos sin etiquetas:** se leen y se locutan igual que antes.
+    - **Si se vuelve a Gemini:** se ignoran las etiquetas guardadas y se locuta el texto limpio.
   - El registro técnico cuenta las etiquetas (`tags`) sin guardar el texto.
   - **Con Gemini:** ni la regla ni el texto enviado cambian.
 

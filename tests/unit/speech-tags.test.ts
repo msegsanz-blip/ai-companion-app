@@ -90,3 +90,19 @@ test("regla hablada: con xAI ofrece solo las etiquetas permitidas y pide pocas; 
   assert.doesNotMatch(gemini, /\[pause\]|<soft>|etiqueta|Puntúa como hablas/);
   assert.match(gemini, /insinúa en lugar de detallar/);
 });
+
+test("tarjeta bloqueada: el texto guardado con etiquetas se recupera igual al desbloquearla; los antiguos, tal cual", () => {
+  // Al crear la tarjeta (xAI) se guarda `speech`; al leerla, la app ve `stripSpeechTags(speech)`; al desbloquearla, el
+  // TTS recibe `speechMarkup(guardado, toSpokenText(visible))`.
+  const raw = "[giggle] ¿Te apetece? Te vendo los ojos… <slow>Parando justo antes.</slow> [pause] Prometido.";
+  const { spoken, text: stored } = pipeline(raw);
+  const visible = stripSpeechTags(stored);
+  assert.equal(visible, spoken);
+  assert.equal(speechMarkup(stored, toSpokenText(visible, 320)).text, stored);
+  // Mensaje anterior o de Gemini, sin etiquetas: se lee y se locuta exactamente igual que antes.
+  const old = "Hola, mi vida. Te echaba de menos.";
+  assert.equal(stripSpeechTags(old), old);
+  assert.equal(speechMarkup(old, toSpokenText(old, 320)).text, toSpokenText(old, 320));
+  // Guardado manipulado o desincronizado (otras palabras): se locuta el texto visible, nunca otro contenido.
+  assert.equal(speechMarkup("[sigh] Otro texto distinto.", "Hola, mi vida.").text, "Hola, mi vida.");
+});

@@ -15,12 +15,12 @@
 
   - Whisper no transcribe ninguna etiqueta en los 8 audios de la variante 3.
   - Coste: 0,1747 $.
-- **Unitarias:** 537/537, incluidas 10 nuevas en `speech-tags.test.ts`. `tsc` y `eslint` sin errores. Build normal correcto.
+- **Unitarias:** 538/538, incluidas 11 nuevas en `speech-tags.test.ts`. `tsc` y `eslint` sin errores. Build normal correcto.
 - **E2E con xAI:**
 
   | Suite | Resultado |
   |---|---|
-  | tts-provider (con 8 comprobaciones nuevas de etiquetas) | 23/23 |
+  | tts-provider (con 17 comprobaciones de etiquetas, incluido el ciclo de la tarjeta bloqueada) | 33/33 |
   | identity | 60/60 |
   | voice-billing | 39/39 |
   | voice-incident | 36/36 |
@@ -30,12 +30,15 @@
   Las comprobaciones de etiquetas confirman que:
   - el audio recibe el texto con etiquetas, y el chat, lo guardado y el historial, las mismas palabras sin ellas;
   - las etiquetas desconocidas o mal cerradas no se envían;
-  - la tarjeta bloqueada se desbloquea con 1 crédito y sin etiquetas.
+  - la tarjeta bloqueada guarda sus etiquetas solo en el servidor;
+  - el navegador, el historial y la memoria nunca las ven;
+  - al desbloquearla, el audio recibe el texto con etiquetas por 1 crédito, y el chat y la fila quedan con las mismas palabras sin etiquetas;
+  - una tarjeta sin etiquetas se locuta igual que antes.
 - **E2E con Gemini:**
 
   | Suite | Resultado |
   |---|---|
-  | tts-provider | 16/16 (la regla no menciona etiquetas) |
+  | tts-provider | 17/17 (la regla no menciona etiquetas; el desbloqueo locuta el mismo texto mostrado) |
   | identity | 60/60 |
   | voice-billing | 39/39 |
   | chat-mobile | 86/86 |

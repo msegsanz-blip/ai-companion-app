@@ -9,8 +9,10 @@
   - La regla hablada pide puntuar como se habla y usar pocas etiquetas, elegidas por la emoción (`src/lib/voice/spoken-rule.ts`).
   - `src/lib/voice/speech-tags.ts` tiene la lista cerrada de 9 etiquetas validadas y un máximo de 4 por nota.
   - El texto con etiquetas solo se envía al TTS. Todo lo demás (moderación, guardado, chat, historial y memoria) usa el texto sin etiquetas, con las mismas palabras. Ante cualquier duda, se envía el texto limpio.
-- **Sin cambios:** Gemini, créditos, cuotas, tarjetas bloqueadas y desbloqueos. Las tarjetas bloqueadas se locutan sin etiquetas al desbloquearse.
-- **Pendiente:** revisión del titular antes del push y, con autorización, la prueba real en Preview.
+- **Tarjetas bloqueadas:** también usan la variante 3. El texto con etiquetas se guarda solo en el servidor, en la fila del mensaje. Todas las lecturas lo devuelven limpio, y solo el desbloqueo con xAI usa la versión con etiquetas. No hay migración.
+- **Sin cambios:** Gemini, créditos, cuotas, tarjetas y desbloqueos.
+- **Push y Preview autorizados** solo en `claude/kascai-diseno`.
+- **Pendiente:** comprobar en Preview, con xAI activo, cómo elige las etiquetas el modelo real.
 
 ## Sesión 6d (2026-12-24): proveedor de voz xAI TTS v1 reversible (local, sin push, sin migración)
 
