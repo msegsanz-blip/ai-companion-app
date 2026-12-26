@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { composerMaxHeight, keyboardViewport, nearBottom, noticeQueue } from "../../src/lib/kascai/chat-ui.ts";
+import { composerHeight, composerMaxHeight, keyboardViewport, nearBottom, noticeQueue } from "../../src/lib/kascai/chat-ui.ts";
 
 const none = { error: false, paywall: false, voice: false, trial: false, trialEnded: false };
 
@@ -44,4 +44,17 @@ test("compositor: unas 4 líneas en pantallas bajas", () => {
   assert.equal(composerMaxHeight(699), 96);
   assert.equal(composerMaxHeight(700), 132);
   assert.equal(composerMaxHeight(932), 132);
+});
+
+test("cuadro de texto: el alto incluye el borde, así el contenido nunca se desplaza por dentro ni saca el cursor", () => {
+  // Una línea: 24 px de relleno + 22 px de línea = 46 de scrollHeight, más 2 px de borde = 48 (min-h-12).
+  assert.deepEqual(composerHeight(46, 2, 132), { height: 48, scroll: false });
+  // Dos líneas: 68 + 2 de borde.
+  assert.deepEqual(composerHeight(68, 2, 132), { height: 70, scroll: false });
+  // Por encima del máximo: se fija el máximo y se desplaza con barra.
+  assert.deepEqual(composerHeight(200, 2, 132), { height: 132, scroll: true });
+  assert.deepEqual(composerHeight(130.5, 2, 132), { height: 132, scroll: true });
+  assert.deepEqual(composerHeight(94, 2, 96), { height: 96, scroll: false });
+  // Borde ilegible: se comporta como antes.
+  assert.deepEqual(composerHeight(46, Number.NaN, 132), { height: 46, scroll: false });
 });

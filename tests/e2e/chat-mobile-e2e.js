@@ -326,6 +326,31 @@ const shot = async (p, name) => { if (SHOTS) await p.screenshot({ path: `${SHOTS
     await pK.evaluate(() => window.__kb(844));
     await pK.waitForTimeout(300);
     check("teclado (simulado) cerrado: el chat recupera toda la altura", (await pK.evaluate(() => Math.round(document.querySelector("[data-chat-root]").getBoundingClientRect().height))) === 844);
+    // Cursor dentro del campo (iPhone): el chat nunca se mueve con transform (Safari no redibuja el cursor) y el cuadro
+    // no se desplaza por dentro (su alto incluye el borde), vacío, con una línea y con varias, abriendo y cerrando el teclado.
+    const caret = () => pK.evaluate(() => {
+      const root = document.querySelector("[data-chat-root]");
+      const ta = document.querySelector("textarea");
+      const r = ta.getBoundingClientRect();
+      const vv = window.visualViewport;
+      return { transform: getComputedStyle(root).transform, rootTop: Math.round(root.getBoundingClientRect().top), scrollTop: ta.scrollTop, overflow: ta.scrollHeight - ta.clientHeight, h: Math.round(r.height), inView: r.top >= vv.offsetTop - 1 && r.bottom <= vv.offsetTop + vv.height + 1 };
+    });
+    const rounds = [];
+    for (const [i, text] of ["", "Hola", "Primera línea\nsegunda línea", "Una\ndos\ntres"].entries()) {
+      await pK.fill("textarea", text);
+      await pK.focus("textarea");
+      await pK.evaluate((top) => window.__kb(480, top), i % 2 ? 120 : 0);
+      await pK.waitForTimeout(250);
+      const open = await caret();
+      await pK.evaluate(() => window.__kb(844));
+      await pK.waitForTimeout(150);
+      const closed = await caret();
+      rounds.push({ text: text.split("\n").length, open, closed });
+    }
+    const okRound = (c, top) => c.transform === "none" && c.scrollTop === 0 && c.overflow <= 0 && c.h >= 48 && c.inView && c.rootTop === top;
+    check("cursor dentro del campo: sin transform, sin desplazamiento interno y visible al abrir y cerrar el teclado 4 veces (vacío, 1, 2 y 3 líneas)", rounds.every((r, i) => okRound(r.open, i % 2 ? 120 : 0) && okRound(r.closed, 0)), JSON.stringify(rounds));
+    check("cuadro de texto: una línea mide 48 px y crece con el texto", rounds[0].open.h === 48 && rounds[1].open.h === 48 && rounds[2].open.h > 48 && rounds[3].open.h > rounds[2].open.h, rounds.map((r) => r.open.h).join(","));
+    await pK.fill("textarea", "");
     await ctxK.close();
   }
 

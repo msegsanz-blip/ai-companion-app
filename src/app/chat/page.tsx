@@ -16,7 +16,7 @@ import { wantsSpokenReply } from "@/lib/voice/intent";
 import type { Character, ChatMessage, StorageMode } from "@/lib/types";
 import { formatDuration, timeStatusFromJson, timeView, type TimeStatus } from "@/lib/kascai/quotas";
 import { useActivityHeartbeat } from "@/lib/client/heartbeat";
-import { composerMaxHeight, noticeQueue } from "@/lib/kascai/chat-ui";
+import { composerHeight, composerMaxHeight, noticeQueue } from "@/lib/kascai/chat-ui";
 import { InfoSheet, useChatScroll, useKeyboardViewport } from "@/components/kascai/chat/layout";
 import { useConfirmSheet } from "@/components/kascai/sheet";
 import { ListenOffer, LockedCard } from "@/components/kascai/chat/locked-card";
@@ -242,9 +242,11 @@ export default function ChatPage() {
     const el = textRef.current;
     if (!el) return;
     const cap = composerMaxHeight(window.innerHeight);
+    const cs = getComputedStyle(el);
     el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, cap)}px`;
-    el.style.overflowY = el.scrollHeight > cap ? "auto" : "hidden";
+    const size = composerHeight(el.scrollHeight, parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth), cap);
+    el.style.height = `${size.height}px`;
+    el.style.overflowY = size.scroll ? "auto" : "hidden";
   }, [input, keyboard]);
 
   const flash = useCallback((text: string, code: string | null = null) => {
@@ -788,7 +790,10 @@ export default function ChatPage() {
     <div
       data-chat-root
       className="fixed inset-x-0 top-0 flex h-dvh flex-col bg-cream text-ink"
-      style={keyboard ? { height: keyboard.height, transform: keyboard.top ? `translateY(${keyboard.top}px)` : undefined } : undefined}
+      // Con el teclado de iPhone, el chat se coloca con `top` (posición real) y nunca con `transform`: Safari no vuelve a
+      // dibujar el cursor de un campo enfocado cuando se desplaza con transform un contenedor suyo, y el cursor se
+      // quedaba en la posición anterior, por encima del cuadro de texto.
+      style={keyboard ? { height: keyboard.height, top: keyboard.top } : undefined}
     >
       {/* Cabecera: atrás · pareja (tocar para cambiar) · información · cuenta */}
       <header data-state={busy ? "busy" : "idle"} className="z-20 shrink-0 border-b border-line/80 bg-paper/90 pt-[env(safe-area-inset-top)] backdrop-blur-xl">

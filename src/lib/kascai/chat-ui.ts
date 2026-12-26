@@ -41,3 +41,13 @@ export const nearBottom = (el: { scrollHeight: number; scrollTop: number; client
 
 /** Altura máxima del cuadro de texto: unas 4 líneas en pantallas bajas (teclado abierto, horizontal) y 5–6 en el resto. */
 export const composerMaxHeight = (viewportHeight: number) => (viewportHeight < 700 ? 96 : 132);
+
+/**
+ * Alto del cuadro de texto que crece con el contenido. Con `box-sizing: border-box`, `height` incluye el borde pero
+ * `scrollHeight` no: sin sumarlo, al pasar de una línea el contenido quedaba 2 px más alto que el hueco, el campo se
+ * desplazaba por dentro (con la barra oculta) y el texto y el cursor se movían hacia arriba, fuera del borde superior.
+ */
+export function composerHeight(scrollHeight: number, borders: number, cap: number) {
+  const needed = Math.ceil(scrollHeight + (Number.isFinite(borders) ? borders : 0));
+  return { height: Math.min(needed, cap), scroll: needed > cap };
+}
