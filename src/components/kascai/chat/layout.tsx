@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import Link from "next/link";
 import { Icon } from "@/components/kascai/icons";
 import { keyboardViewport, nearBottom } from "@/lib/kascai/chat-ui";
+import { caretDiagState } from "@/components/kascai/chat/caret-diag";
 
 /**
  * Área visible con el teclado abierto en iPhone (Safari no redimensiona la página): el chat se ajusta a ella para que
@@ -29,6 +30,9 @@ export function useKeyboardViewport() {
   }, []);
   return vp;
 }
+
+// TEMPORAL (diagnóstico del cursor, variante D): con el cuadro enfocado, la lista baja sin animación.
+const instantWhileTyping = () => caretDiagState.instantScroll && document.activeElement?.tagName === "TEXTAREA";
 
 /**
  * Desplazamiento del chat: se sigue el último mensaje solo si el usuario ya está al final (o acaba de enviar algo).
@@ -68,7 +72,8 @@ export function useChatScroll(key: string | null, items: { length: number; lastI
       animating.current = false;
       if (stick.current) el.scrollTop = el.scrollHeight;
     }, 700);
-    el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+    // TEMPORAL (diagnóstico del cursor, variante D): sin animación mientras se escribe. Fuera del diagnóstico, igual.
+    el.scrollTo({ top: el.scrollHeight, behavior: instantWhileTyping() ? "instant" : "smooth" });
   }, [key, items.length, items.lastIsMine, pending]);
 
   useEffect(() => () => clearTimeout(animTimer.current), []);
@@ -81,7 +86,7 @@ export function useChatScroll(key: string | null, items: { length: number; lastI
     const ro = new ResizeObserver(() => {
       viewHeight.current = el.clientHeight;
       if (!stick.current) return;
-      if (animating.current) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+      if (animating.current) el.scrollTo({ top: el.scrollHeight, behavior: instantWhileTyping() ? "instant" : "smooth" });
       else el.scrollTop = el.scrollHeight;
     });
     ro.observe(el);

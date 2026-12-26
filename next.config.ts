@@ -41,6 +41,8 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  // TEMPORAL: diagnóstico del cursor en iPhone (src/components/kascai/chat/caret-diag.tsx). Nunca en Production.
+  env: { NEXT_PUBLIC_CARET_DIAG: process.env.VERCEL_ENV === "production" ? "" : "1" },
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },
