@@ -17,7 +17,6 @@ import type { Character, ChatMessage, StorageMode } from "@/lib/types";
 import { formatDuration, timeStatusFromJson, timeView, type TimeStatus } from "@/lib/kascai/quotas";
 import { useActivityHeartbeat } from "@/lib/client/heartbeat";
 import { composerHeight, composerMaxHeight, noticeQueue } from "@/lib/kascai/chat-ui";
-import { CaretDiag, caretDiagEnabled } from "@/components/kascai/chat/caret-diag";
 import { InfoSheet, useChatScroll, useKeyboardViewport } from "@/components/kascai/chat/layout";
 import { useConfirmSheet } from "@/components/kascai/sheet";
 import { ListenOffer, LockedCard } from "@/components/kascai/chat/locked-card";
@@ -246,9 +245,6 @@ export default function ChatPage() {
   const typingTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(typingTimer.current), []);
   const closeInfo = useCallback(() => setShowInfo(false), []);
-  // TEMPORAL: diagnóstico del cursor en iPhone, solo fuera de Production y con ?diag=cursor (ver caret-diag.tsx).
-  const [caretDiag, setCaretDiag] = useState(false);
-  useEffect(() => setCaretDiag(caretDiagEnabled()), []);
 
   // Campo de texto que crece con el contenido (≈ 4 líneas en pantallas bajas, 5–6 en el resto) y luego se desplaza.
   // Enfocado, no cambia de alto salvo al escribir (vaciarlo al enviar no lo encoge hasta escribir o salir del cuadro).
@@ -1179,8 +1175,6 @@ export default function ChatPage() {
           )}
         </div>
       </footer>
-
-      {caretDiag && <CaretDiag textRef={textRef} />}
 
       {showInfo && (
         <InfoSheet
