@@ -12,7 +12,7 @@ import { api, ApiError, errorText, lastPartner, supportCode, uiError, type UiErr
 import { localStore } from "@/lib/client/local-store";
 import { MAX_MESSAGE_LENGTH, moderateText } from "@/lib/safety/moderation";
 import { voiceById, voiceSummary } from "@/lib/voice/catalog";
-import { wantsSpokenReply } from "@/lib/voice/intent";
+import { voiceRequestText, wantsSpokenReply } from "@/lib/voice/intent";
 import type { Character, ChatMessage, StorageMode } from "@/lib/types";
 import { formatDuration, timeStatusFromJson, timeView, type TimeStatus } from "@/lib/kascai/quotas";
 import { useActivityHeartbeat } from "@/lib/client/heartbeat";
@@ -240,6 +240,9 @@ export default function ChatPage() {
   const [composerShown, setComposerShown] = useState({ input: "", busy: false });
   // El alto del cuadro solo se recalcula con el cuadro enfocado si el cambio lo hizo la persona al escribir.
   const userEdited = useRef(false);
+  // Accesos rápidos (foto, audio, vídeo): cerrojo síncrono. El estado «ocupado» de React se aplica un instante después
+  // del toque; con esto, dos toques casi simultáneos nunca lanzan dos peticiones.
+  const quickBusy = useRef(false);
   // Al salir del cuadro, los accesos rápidos vuelven con un pequeño retraso: si aparecieran en el acto, el pie crecería
   // justo durante el toque y el botón pulsado (p. ej. el de un aviso) se movería bajo el dedo.
   const typingTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -465,11 +468,15 @@ export default function ChatPage() {
     }
   }
 
-  async function sendMessage() {
-    const text = input.trim();
-    const image = attachment;
+  /**
+   * Envía lo escrito. `quick` (acceso «Pedir audio»): envía en su lugar ese texto ya preparado y, si falla, devuelve al
+   * cuadro solo lo que la persona había escrito (`restore`).
+   */
+  async function sendMessage(quick?: { text: string; restore: string; check: string }) {
+    const text = quick ? quick.text : input.trim();
+    const image = quick ? null : attachment;
     if ((!text && !image) || busy || !character) return;
-    const mod = moderateText(text);
+    const mod = moderateText(quick ? quick.check : text);
     if (!mod.allowed) return flash(mod.reason);
     clearNotice();
     setShowInfo(false);
@@ -496,7 +503,7 @@ export default function ChatPage() {
       });
     } catch (e) {
       setMessages(base);
-      restoreInput(text);
+      restoreInput(quick ? quick.restore : text);
       setAttachment(image);
       if (e instanceof ApiError && (e.code === "partner_inactive" || e.code === "partner_selection_required")) {
         // La pareja dejó de estar entre las elegidas (cambio de plan en otro dispositivo): se recarga y se muestra la pantalla de elección.
@@ -535,17 +542,37 @@ export default function ChatPage() {
     setComposerShown({ input: text, busy: false });
   }
 
+  /**
+   * Acceso rápido «Pedir audio»: un mensaje que pide una nota de voz por la vía normal de la conversación (el servidor
+   * decide y cobra como con cualquier petición de audio escrita). Lo escrito en el cuadro va como detalle.
+   */
+  async function requestVoice() {
+    if (quickBusy.current || busy || !character || attachment) return;
+    quickBusy.current = true;
+    try {
+      const detail = input.trim();
+      await sendMessage({ text: voiceRequestText(detail), restore: detail, check: detail });
+    } finally {
+      quickBusy.current = false;
+    }
+  }
+
   /** Accesos rápidos «Pedir foto / vídeo» (el texto escrito se usa como detalle). */
   async function requestMedia(kind: "image" | "video") {
-    if (busy || !character || attachment) return;
+    if (quickBusy.current || busy || !character || attachment) return;
     const detail = input.trim();
     const mod = moderateText(detail, { media: true });
     if (!mod.allowed) return flash(mod.reason);
-    clearNotice();
-    setInput("");
-    // Con la prestación incluida se genera directamente; sin ella, el servidor guarda una tarjeta bloqueada (sin coste).
-    const ok = await generateMedia(kind, detail, { fromChat: false, list: messages });
-    if (!ok) restoreInput(detail);
+    quickBusy.current = true;
+    try {
+      clearNotice();
+      setInput("");
+      // Con la prestación incluida se genera directamente; sin ella, el servidor guarda una tarjeta bloqueada (sin coste).
+      const ok = await generateMedia(kind, detail, { fromChat: false, list: messages });
+      if (!ok) restoreInput(detail);
+    } finally {
+      quickBusy.current = false;
+    }
   }
 
   async function generateMedia(
@@ -1036,14 +1063,16 @@ export default function ChatPage() {
           <>
           {/* Accesos rápidos: ocultos mientras se escribe en táctil (vuelven al cerrar el teclado) y, en horizontal con
               poca altura, pasan a iconos dentro de la fila del compositor. */}
+          {/* Una sola fila centrada en cualquier ancho (sin segunda fila ni desplazamiento): las etiquetas completas
+              («Pedir foto · Pedir audio · Pedir vídeo») se acortan a «Foto · Audio · Vídeo» solo si no caben; el
+              nombre accesible siempre es el completo. */}
           {!attachment && !typing && (
-            <div data-chips className="mb-2 flex gap-2 overflow-x-auto [scrollbar-width:none] [@media(max-height:500px)]:hidden">
-              <Chip onClick={() => requestMedia("image")} {...locked(busy)} icon="photo">
-                Pedir foto
-              </Chip>
-              <Chip onClick={() => requestMedia("video")} {...locked(busy)} icon="video">
-                Pedir vídeo
-              </Chip>
+            <div data-chips className="@container mb-2 [@media(max-height:500px)]:hidden">
+              <div className="flex justify-center gap-1.5 @min-[25rem]:gap-2">
+                <Chip onClick={() => requestMedia("image")} {...locked(busy)} icon="photo" label="Pedir foto" short="Foto" />
+                {features.voiceNotes && <Chip onClick={() => void requestVoice()} {...locked(busy)} icon="audio" label="Pedir audio" short="Audio" />}
+                <Chip onClick={() => requestMedia("video")} {...locked(busy)} icon="video" label="Pedir vídeo" short="Vídeo" />
+              </div>
             </div>
           )}
 
@@ -1084,6 +1113,11 @@ export default function ChatPage() {
                 <button type="button" onClick={() => requestMedia("image")} {...locked(busy)} aria-label="Pedir foto" className="flex h-12 w-11 items-center justify-center rounded-full text-brand hover:bg-cream-2 aria-disabled:opacity-40">
                   <Icon name="photo" className="h-5 w-5" />
                 </button>
+                {features.voiceNotes && (
+                  <button type="button" onClick={() => void requestVoice()} {...locked(busy)} aria-label="Pedir audio" className="flex h-12 w-11 items-center justify-center rounded-full text-brand hover:bg-cream-2 aria-disabled:opacity-40">
+                    <Icon name="audio" className="h-5 w-5" />
+                  </button>
+                )}
                 <button type="button" onClick={() => requestMedia("video")} {...locked(busy)} aria-label="Pedir vídeo" className="flex h-12 w-11 items-center justify-center rounded-full text-brand hover:bg-cream-2 aria-disabled:opacity-40">
                   <Icon name="video" className="h-5 w-5" />
                 </button>
@@ -1231,15 +1265,22 @@ function hiddenUnless(shown: boolean) {
   return shown ? {} : ({ inert: true, "aria-hidden": true, "data-hidden": true } as const);
 }
 
-function Chip({ children, icon, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { icon: "photo" | "video" }) {
+/**
+ * Acceso rápido multimedia. Mide su sitio con el contenedor de la fila (no con la pantalla), así funciona igual en
+ * cualquier dispositivo: etiqueta corta en filas muy estrechas (< 344 px), completa algo más compacta hasta 400 px y
+ * completa con el tamaño normal a partir de ahí. Nombre accesible: siempre el completo.
+ */
+function Chip({ icon, label, short, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { icon: "photo" | "audio" | "video"; label: string; short: string }) {
   return (
     <button
       type="button"
+      aria-label={label}
       {...props}
-      className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-line bg-cream px-3.5 text-sm font-medium text-ink transition hover:bg-cream-2 active:scale-95 aria-disabled:opacity-40 aria-disabled:active:scale-100"
+      className="inline-flex h-9 min-w-0 shrink items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-line bg-cream px-3 text-sm font-medium text-ink transition hover:bg-cream-2 active:scale-95 aria-disabled:opacity-40 aria-disabled:active:scale-100 @min-[21.5rem]:gap-1 @min-[21.5rem]:px-2.5 @min-[21.5rem]:text-[13px] @min-[25rem]:gap-1.5 @min-[25rem]:px-3.5 @min-[25rem]:text-sm"
     >
-      <Icon name={icon} className="h-4 w-4 text-brand" />
-      {children}
+      <Icon name={icon} className="h-4 w-4 shrink-0 text-brand" />
+      <span className="@min-[21.5rem]:hidden">{short}</span>
+      <span className="hidden @min-[21.5rem]:inline">{label}</span>
     </button>
   );
 }

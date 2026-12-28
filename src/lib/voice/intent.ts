@@ -23,3 +23,14 @@ export function wantsSpokenReply(text: string): boolean {
   if (!t || NEGATED.test(t)) return false;
   return REQUEST.test(t) || HEAR_VOICE.test(t) || HEAR_YOU.test(t) || BARE.test(t);
 }
+
+/**
+ * Acceso rápido «Pedir audio»: la petición se envía como un mensaje normal de la conversación, así que el servidor la
+ * trata como cualquier petición expresa de audio (misma voz, personalidad, memoria, moderación, cuota y créditos).
+ * «Grabas» (y no «mandas») para que no se confunda con una petición de foto o vídeo. El texto escrito, si lo hay, va
+ * como detalle, igual que en «Pedir foto».
+ */
+export function voiceRequestText(detail: string): string {
+  const d = detail.trim();
+  return d ? `🎙️ ¿Me grabas un audio? ${d}` : "🎙️ ¿Me grabas un audio?";
+}
