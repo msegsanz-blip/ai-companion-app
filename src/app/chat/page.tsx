@@ -232,6 +232,8 @@ export default function ChatPage() {
   const { scrollRef, contentRef, onScroll, onUserScroll } = useChatScroll(character?.id ?? null, { length: messages.length, lastIsMine: lastMessage?.role === "user" }, pending);
   const keyboard = useKeyboardViewport();
   const [typing, setTyping] = useState(false);
+  // Si el cuadro tiene el foco, el botón redondo de al lado (micrófono/enviar) no cambia de aspecto (ver `roundLook`).
+  const [composerFocused, setComposerFocused] = useState(false);
   // Al salir del cuadro, los accesos rápidos vuelven con un pequeño retraso: si aparecieran en el acto, el pie crecería
   // justo durante el toque y el botón pulsado (p. ej. el de un aviso) se movería bajo el dedo.
   const typingTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -1070,10 +1072,12 @@ export default function ChatPage() {
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onFocus={() => {
+                setComposerFocused(true);
                 clearTimeout(typingTimer.current);
                 setTyping(window.matchMedia("(pointer: coarse)").matches);
               }}
               onBlur={() => {
+                setComposerFocused(false);
                 clearTimeout(typingTimer.current);
                 typingTimer.current = setTimeout(() => setTyping(false), 300);
               }}
@@ -1094,6 +1098,7 @@ export default function ChatPage() {
               <button
                 type="button"
                 {...locked(busy)}
+                {...roundLook(busy && !composerFocused)}
                 aria-label="Grabar nota de voz"
                 onClick={async () => {
                   if (busy) return;
@@ -1105,7 +1110,7 @@ export default function ChatPage() {
                     flash("No se puede acceder al micrófono. Revisa los permisos del navegador.");
                   }
                 }}
-                className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-brand text-paper shadow-lift transition active:scale-95 aria-disabled:bg-ink/15 aria-disabled:text-ink-soft aria-disabled:shadow-none aria-disabled:active:scale-100"
+                className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-brand text-paper shadow-lift transition active:scale-95 aria-disabled:active:scale-100 data-dim:bg-ink/15 data-dim:text-ink-soft data-dim:shadow-none"
               >
                 <Icon name="voice" className="h-5 w-5" />
               </button>
@@ -1113,6 +1118,7 @@ export default function ChatPage() {
               <button
                 type="submit"
                 {...locked((!input.trim() && !attachment) || busy)}
+                {...roundLook((!input.trim() && !attachment) || (busy && !composerFocused))}
                 aria-label="Enviar"
                 // Bloqueado: no envía (sendMessage también lo comprueba).
                 onClick={(e) => {
@@ -1121,7 +1127,7 @@ export default function ChatPage() {
                 // Enviar no cierra el teclado: el foco se queda en el cuadro de texto.
                 onPointerDown={(e) => e.preventDefault()}
                 onMouseDown={(e) => e.preventDefault()}
-                className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-brand text-paper shadow-lift transition active:scale-95 aria-disabled:bg-ink/15 aria-disabled:text-ink-soft aria-disabled:shadow-none aria-disabled:active:scale-100"
+                className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-brand text-paper shadow-lift transition active:scale-95 aria-disabled:active:scale-100 data-dim:bg-ink/15 data-dim:text-ink-soft data-dim:shadow-none"
               >
                 <Icon name="send" className="h-5 w-5" />
               </button>
@@ -1174,6 +1180,17 @@ function locked(off: boolean) {
   // Como un botón `disabled`: tocarlo mientras está bloqueado no le da el foco (el teclado sigue abierto).
   const keepFocus = off ? (e: React.SyntheticEvent) => e.preventDefault() : undefined;
   return { "aria-disabled": off || undefined, onPointerDown: keepFocus, onMouseDown: keepFocus } as const;
+}
+
+/**
+ * Aspecto atenuado del botón redondo junto al cuadro (micrófono/enviar). Va aparte del bloqueo (`locked`) porque en
+ * Safari (iPhone) cambiar el aspecto de ese botón mientras el cuadro tiene el foco saca el cursor del cuadro, aunque
+ * sea sin animación (ronda 5 del diagnóstico, 2026-12-28: solo fallaban las pruebas que cambiaban su aspecto; cambiar
+ * atributos sin cambiar el aspecto, o el aspecto de los demás botones, no). Por eso, mientras se escribe, el botón
+ * mantiene su aspecto durante la respuesta, pero sigue bloqueado (no graba ni envía hasta que termina).
+ */
+function roundLook(dim: boolean) {
+  return { "data-dim": dim || undefined } as const;
 }
 
 function Chip({ children, icon, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { icon: "photo" | "video" }) {

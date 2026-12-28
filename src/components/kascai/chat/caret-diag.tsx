@@ -35,9 +35,15 @@ import { createPortal } from "react-dom";
 //  10 Solo micrófono       aria-disabled solo en el botón redondo junto al cuadro (micrófono/enviar).
 //  11 Solo adjuntar        aria-disabled solo en los demás botones del pie (adjuntar, foto, vídeo).
 //  12 Mensaje+Lista        burbuja nueva y desplazamiento de la lista a la vez, sin tocar botones.
-type Test = "1 Nada" | "2 Botones" | "7 Atributo sin aspecto" | "8 Aspecto sin atributo" | "9 Aspecto sin animación" | "10 Solo micrófono" | "11 Solo adjuntar" | "12 Mensaje+Lista";
-const TESTS: Test[] = ["1 Nada", "2 Botones", "7 Atributo sin aspecto", "8 Aspecto sin atributo", "9 Aspecto sin animación", "10 Solo micrófono", "11 Solo adjuntar", "12 Mensaje+Lista"];
-const STORE = "kascai-caret-diag5";
+// Resultados de la ronda 5 en el iPhone: ✓ 1, 2, 7, 11, 12 · ✗ 8, 9, 10 → la causa es el cambio de ASPECTO del botón
+// redondo junto al cuadro (micrófono/enviar), con o sin animación. Ronda 6: corrección aplicada en el chat (ese botón
+// no cambia de aspecto mientras el cuadro tiene el foco) y, para saber qué propiedad exacta lo provoca, sin animación:
+//  13 Solo fondo   el fondo del botón redondo pasa a gris.
+//  14 Solo color   el color del icono pasa a gris.
+//  15 Solo sombra  se quita la sombra del botón.
+type Test = "1 Nada" | "13 Solo fondo" | "14 Solo color" | "15 Solo sombra";
+const TESTS: Test[] = ["1 Nada", "13 Solo fondo", "14 Solo color", "15 Solo sombra"];
+const STORE = "kascai-caret-diag6";
 
 type Result = { test: Test | "real"; verdict: "bien" | "mal" };
 
@@ -56,7 +62,6 @@ function loadSaved(): Result[] {
 const formButtons = (el: HTMLTextAreaElement) => [...(el.closest("footer")?.querySelectorAll<HTMLButtonElement>("button") ?? [])].filter((b) => !b.disabled);
 
 const isRound = (b: HTMLButtonElement) => b.classList.contains("bg-brand"); // micrófono / enviar
-const VISUAL = ["opacity", "background-color", "color", "box-shadow", "transition"] as const;
 
 /** Aplica un cambio 600 ms y lo deshace (como empezar y terminar una respuesta). */
 function pulse(on: () => void, off: () => void, log: (s: string) => void, what: string) {
@@ -69,66 +74,20 @@ function pulse(on: () => void, off: () => void, log: (s: string) => void, what: 
 }
 
 function runTest(test: Test, el: HTMLTextAreaElement, log: (s: string) => void) {
-  const main = document.querySelector("main");
-  const buttons = formButtons(el).filter((b) => b.getAttribute("aria-disabled") !== "true");
-  const n = `${buttons.length} botones`;
   if (test === "1 Nada") return log("control: nada");
-  if (test === "2 Botones")
-    return pulse(() => buttons.forEach((b) => (b.disabled = true)), () => buttons.forEach((b) => (b.disabled = false)), log, `disabled (${n})`);
-  if (test === "7 Atributo sin aspecto") {
-    // Congela el aspecto actual con estilos en línea; el atributo cambia, pero nada visible.
-    const freeze = () =>
-      buttons.forEach((b) => {
-        const cs = getComputedStyle(b);
-        VISUAL.forEach((k) => b.style.setProperty(k, k === "transition" ? "none" : cs.getPropertyValue(k), "important"));
-      });
-    const thaw = () => buttons.forEach((b) => VISUAL.forEach((k) => b.style.removeProperty(k)));
-    freeze();
-    return pulse(
-      () => buttons.forEach((b) => b.setAttribute("aria-disabled", "true")),
-      () => {
-        buttons.forEach((b) => b.removeAttribute("aria-disabled"));
-        requestAnimationFrame(thaw);
-      },
-      log,
-      `aria-disabled con aspecto congelado (${n})`,
-    );
-  }
-  if (test === "8 Aspecto sin atributo" || test === "9 Aspecto sin animación") {
-    // El aspecto de bloqueado (el mismo que dan las clases aria-disabled:*), sin ningún atributo.
-    const still = test === "9 Aspecto sin animación";
-    if (still) buttons.forEach((b) => b.style.setProperty("transition", "none", "important"));
-    const look = () =>
-      buttons.forEach((b) => {
-        if (isRound(b)) {
-          b.style.backgroundColor = disabledGray();
-          b.style.color = inkSoft();
-          b.style.boxShadow = "none";
-        } else b.style.opacity = "0.4";
-      });
-    const unlook = () => buttons.forEach((b) => ["background-color", "color", "box-shadow", "opacity"].forEach((k) => b.style.removeProperty(k)));
-    return pulse(look, () => {
-      unlook();
-      if (still) setTimeout(() => buttons.forEach((b) => b.style.removeProperty("transition")), 400);
-    }, log, `aspecto de bloqueado ${still ? "sin" : "con"} animación (${n})`);
-  }
-  if (test === "10 Solo micrófono" || test === "11 Solo adjuntar") {
-    const some = buttons.filter((b) => (test === "10 Solo micrófono" ? isRound(b) : !isRound(b)));
-    return pulse(() => some.forEach((b) => b.setAttribute("aria-disabled", "true")), () => some.forEach((b) => b.removeAttribute("aria-disabled")), log, `aria-disabled en ${some.length} botón(es)`);
-  }
-  if (test === "12 Mensaje+Lista") {
-    const list = main?.firstElementChild;
-    const last = list?.lastElementChild;
-    if (list && last && main) {
-      const bubble = last.cloneNode(true) as HTMLElement;
-      bubble.dataset.caretDiagBubble = "";
-      bubble.style.opacity = "0.5";
-      list.appendChild(bubble);
-      main.scrollTop = Math.max(0, main.scrollTop - 300);
-      requestAnimationFrame(() => main.scrollTo({ top: main.scrollHeight, behavior: "smooth" }));
-      log("burbuja añadida y lista baja con animación");
-    }
-  }
+  const round = formButtons(el).filter(isRound);
+  const [prop, value] =
+    test === "13 Solo fondo" ? ["background-color", disabledGray()] : test === "14 Solo color" ? ["color", inkSoft()] : ["box-shadow", "none"];
+  round.forEach((b) => b.style.setProperty("transition", "none", "important"));
+  pulse(
+    () => round.forEach((b) => b.style.setProperty(prop, value, "important")),
+    () => {
+      round.forEach((b) => b.style.removeProperty(prop));
+      setTimeout(() => round.forEach((b) => b.style.removeProperty("transition")), 400);
+    },
+    log,
+    `${prop} del botón redondo (${round.length})`,
+  );
 }
 
 // Colores reales del bloqueo (clases bg-ink/15 y text-ink-soft), leídos de un elemento fuera del pie.
@@ -258,7 +217,7 @@ export function CaretDiag({ textRef }: { textRef: RefObject<HTMLTextAreaElement 
   return createPortal(
     <div data-caret-diag style={{ top }} className="fixed inset-x-1 z-[60] rounded-xl border border-ink/20 bg-paper/95 p-2 text-[10px] leading-tight text-ink shadow-lift">
       <div className="mb-1 flex flex-wrap items-center gap-1">
-        <span className="font-semibold">Ronda 5</span>
+        <span className="font-semibold">Ronda 6</span>
         {TESTS.map((t) => (
           <button key={t} type="button" onPointerDown={keep} onClick={() => (tapped(t), arm(t))} className={`${btn} ${t === armed ? "bg-brand text-paper" : ""}`}>
             {t}

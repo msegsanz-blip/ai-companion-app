@@ -285,6 +285,15 @@ const shot = async (p, name) => { if (SHOTS) await p.screenshot({ path: `${SHOTS
     await pB.waitForTimeout(300);
     const lockedNow = await pB.evaluate(() => ["Adjuntar una foto", "Grabar nota de voz", "Pedir foto", "Pedir vídeo"].map((l) => [...document.querySelectorAll(`footer button[aria-label="${l}"]`)].map((b) => b.getAttribute("aria-disabled"))).flat());
     const opacity = await pB.evaluate(() => getComputedStyle(document.querySelector('footer button[aria-label="Adjuntar una foto"]')).opacity);
+    // iPhone (ronda 5): cambiar el ASPECTO del botón redondo junto al cuadro con el cuadro enfocado saca el cursor.
+    // Con el cuadro enfocado mantiene su aspecto (bloqueado igualmente); sin foco se atenúa como siempre.
+    const roundLook = () => pB.evaluate(() => { const b = document.querySelector('footer button[aria-label="Grabar nota de voz"]'); const c = getComputedStyle(b); return { dim: b.hasAttribute("data-dim"), bg: c.backgroundColor, color: c.color, shadow: c.boxShadow, focus: document.activeElement?.tagName }; });
+    const roundBusyFocused = await roundLook();
+    await pB.evaluate(() => document.activeElement?.blur());
+    await pB.waitForTimeout(250);
+    const roundBusyBlurred = await roundLook();
+    await box.focus();
+    await pB.waitForTimeout(250);
     await pB.locator('footer button[aria-label="Adjuntar una foto"]').click({ force: true });
     await pB.locator('footer button[aria-label="Grabar nota de voz"]').click({ force: true });
     await pB.waitForTimeout(200);
@@ -293,6 +302,11 @@ const shot = async (p, name) => { if (SHOTS) await p.screenshot({ path: `${SHOTS
     await idle(pB);
     await pB.unroute("**/api/chat");
     await pB.waitForTimeout(300);
+    const roundIdle = await roundLook();
+    check("respuesta con el cuadro enfocado: el botón del micrófono no cambia de aspecto (sí se atenúa sin foco)",
+      !roundBusyFocused.dim && roundBusyFocused.focus === "TEXTAREA" && roundBusyBlurred.dim && roundBusyBlurred.bg !== roundIdle.bg && !roundIdle.dim &&
+        roundBusyFocused.bg === roundIdle.bg && roundBusyFocused.color === roundIdle.color && roundBusyFocused.shadow === roundIdle.shadow,
+      JSON.stringify({ roundBusyFocused, roundBusyBlurred, roundIdle }));
     const after = await pB.evaluate(() => ({ changes: window.__disabledChanges, locked: document.querySelectorAll('footer [aria-disabled="true"], header [aria-disabled="true"]').length, focus: document.activeElement?.tagName }));
     check("respuesta completa con el cuadro enfocado: ningún botón cambia `disabled`, se desbloquean y el foco sigue en el cuadro (tocar un botón bloqueado no lo quita)", after.changes === 0 && after.locked === 0 && after.focus === "TEXTAREA", JSON.stringify(after));
 
