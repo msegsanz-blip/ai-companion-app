@@ -270,45 +270,86 @@ const shot = async (p, name) => { if (SHOTS) await p.screenshot({ path: `${SHOTS
     await pB.unroute("**/api/chat");
     check("terminada la respuesta, se puede volver a cambiar de pareja", (await switchBtn.getAttribute("aria-disabled")) === null && (await switchBtn.isEnabled()));
 
-    // iPhone (ronda 3b, 2026-12-28): cambiar el atributo `disabled` de un botón mientras se escribe saca el cursor del
-    // cuadro en Safari. Mientras la pareja responde, los botones se bloquean con aria-disabled y nunca tocan `disabled`.
+    // Pie estable mientras se escribe (Safari en iPhone, diagnóstico rondas 3b–7): con el cuadro enfocado, ningún cambio
+    // visible en la fila de escritura al enviar ni al recibir. El cuadro es siempre el mismo elemento y conserva el foco;
+    // Enviar y Micrófono son dos botones independientes; lo que hacen sigue el estado real.
+    const slot = () => pB.evaluate(() => {
+      const ta = document.querySelector("textarea");
+      const vis = (l) => { const b = document.querySelector(`footer button[aria-label="${l}"]`); if (!b) return null; const c = getComputedStyle(b); return { shown: c.visibility === "visible" && !b.inert, look: [c.backgroundColor, c.color, c.boxShadow, c.opacity].join("|"), locked: b.getAttribute("aria-disabled") === "true" }; };
+      return { send: vis("Enviar"), voice: vis("Grabar nota de voz"), same: ta === window.__ta, focus: document.activeElement === ta, h: Math.round(ta.getBoundingClientRect().height), y: Math.round(ta.getBoundingClientRect().top), value: ta.value };
+    });
+    await box.focus();
+    await box.fill("");
+    await pB.evaluate(() => document.activeElement?.blur());
+    await pB.waitForTimeout(200);
+    await box.focus();
     await pB.evaluate(() => {
+      window.__ta = document.querySelector("textarea");
       window.__disabledChanges = 0;
       new MutationObserver((ms) => (window.__disabledChanges += ms.length)).observe(document.querySelector("[data-chat-root]"), { attributes: true, subtree: true, attributeFilter: ["disabled"] });
+      // Cambios en la fila de escritura (cuadro y botón redondo) que no sean el bloqueo (aria-disabled, sin efecto visible).
+      window.__rowChanges = [];
+      const row = document.querySelector("textarea").parentElement;
+      new MutationObserver((ms) => ms.forEach((m) => { if (m.attributeName !== "aria-disabled" && !(m.target.tagName === "INPUT" && m.target.type === "file")) window.__rowChanges.push(`${m.type}:${m.attributeName || ""}:${m.target.getAttribute?.("aria-label") || m.target.nodeName}`); })).observe(row, { attributes: true, childList: true, subtree: true });
     });
+    const idleSlot = await slot();
+    check("cuadro vacío y enfocado: se ve el micrófono, Enviar está oculto (sin hueco extra)", idleSlot.voice?.shown && !idleSlot.send?.shown && idleSlot.focus, JSON.stringify(idleSlot));
+    await box.pressSequentially("Hola");
+    const typedSlot = await slot();
+    check("al escribir aparece Enviar (cambio en el momento de teclear)", typedSlot.send?.shown && !typedSlot.voice?.shown && !typedSlot.send.locked, JSON.stringify(typedSlot));
+    await box.fill("Otra respuesta lenta, con un texto bastante largo para que el cuadro ocupe más de una línea al escribirlo");
+    await pB.waitForTimeout(150);
+    const tall = await slot();
     await pB.route("**/api/chat", async (r) => { await new Promise((ok) => setTimeout(ok, 2000)); await r.continue(); });
     let fileDialog = false;
     pB.on("filechooser", () => (fileDialog = true));
-    await box.focus();
-    await box.fill("Otra respuesta lenta");
+    await pB.evaluate(() => (window.__rowChanges = []));
     await pB.click("[aria-label=Enviar]");
     await pB.waitForTimeout(300);
-    const lockedNow = await pB.evaluate(() => ["Adjuntar una foto", "Grabar nota de voz", "Pedir foto", "Pedir vídeo"].map((l) => [...document.querySelectorAll(`footer button[aria-label="${l}"]`)].map((b) => b.getAttribute("aria-disabled"))).flat());
+    const sentSlot = await slot();
+    const sendChanges = await pB.evaluate(() => window.__rowChanges.splice(0));
+    check("al enviar: el cuadro es el mismo elemento, conserva el foco, se vacía y no cambia de alto ni de posición",
+      sentSlot.same && sentSlot.focus && sentSlot.value === "" && sentSlot.h === tall.h && sentSlot.y === tall.y && tall.h > 50, JSON.stringify({ tall, sentSlot }));
+    check("al enviar: el botón junto al cuadro no cambia (sigue Enviar, mismo aspecto) y el resto de la fila tampoco",
+      sentSlot.send?.shown && !sentSlot.voice?.shown && sentSlot.send.look === tall.send.look && sendChanges.every((c) => c.startsWith("attributes:style:Mensaje") === false), JSON.stringify({ sendChanges, before: tall.send, after: sentSlot.send }));
+    // Mientras responde: todo bloqueado y sin efecto (también el Enviar que sigue a la vista y el micrófono oculto).
+    const lockedNow = await pB.evaluate(() => ["Adjuntar una foto", "Pedir foto", "Pedir vídeo", "Enviar", "Grabar nota de voz"].map((l) => [...document.querySelectorAll(`footer button[aria-label="${l}"]`)].map((b) => b.getAttribute("aria-disabled"))).flat());
     const opacity = await pB.evaluate(() => getComputedStyle(document.querySelector('footer button[aria-label="Adjuntar una foto"]')).opacity);
-    // iPhone (ronda 5): cambiar el ASPECTO del botón redondo junto al cuadro con el cuadro enfocado saca el cursor.
-    // Con el cuadro enfocado mantiene su aspecto (bloqueado igualmente); sin foco se atenúa como siempre.
-    const roundLook = () => pB.evaluate(() => { const b = document.querySelector('footer button[aria-label="Grabar nota de voz"]'); const c = getComputedStyle(b); return { dim: b.hasAttribute("data-dim"), bg: c.backgroundColor, color: c.color, shadow: c.boxShadow, focus: document.activeElement?.tagName }; });
-    const roundBusyFocused = await roundLook();
-    await pB.evaluate(() => document.activeElement?.blur());
-    await pB.waitForTimeout(250);
-    const roundBusyBlurred = await roundLook();
-    await box.focus();
-    await pB.waitForTimeout(250);
+    const sentBefore = await pB.locator("main").getByText("Otra respuesta lenta").count();
     await pB.locator('footer button[aria-label="Adjuntar una foto"]').click({ force: true });
-    await pB.locator('footer button[aria-label="Grabar nota de voz"]').click({ force: true });
+    await pB.locator('footer button[aria-label="Enviar"]').click({ force: true });
+    await pB.locator('footer button[aria-label="Grabar nota de voz"]').dispatchEvent("click");
     await pB.waitForTimeout(200);
     const recording = await pB.getByText(/Grabando|Escuchar/).count();
-    check("respuesta en curso: botones del pie bloqueados (aria-disabled), con el mismo aspecto, y sin efecto al pulsarlos", lockedNow.length >= 2 && lockedNow.every((v) => v === "true") && opacity === "0.4" && !fileDialog && recording === 0, JSON.stringify({ lockedNow, opacity, fileDialog, recording }));
+    check("respuesta en curso: botones bloqueados (aria-disabled), adjuntar atenuado, y pulsarlos no hace nada (ni adjunta, ni envía, ni graba)",
+      lockedNow.length >= 4 && lockedNow.every((v) => v === "true") && opacity === "0.4" && !fileDialog && recording === 0 && (await pB.locator("main").getByText("Otra respuesta lenta").count()) === sentBefore && (await slot()).focus,
+      JSON.stringify({ lockedNow, opacity, fileDialog, recording }));
+    await pB.evaluate(() => (window.__rowChanges = []));
     await idle(pB);
     await pB.unroute("**/api/chat");
     await pB.waitForTimeout(300);
-    const roundIdle = await roundLook();
-    check("respuesta con el cuadro enfocado: el botón del micrófono no cambia de aspecto (sí se atenúa sin foco)",
-      !roundBusyFocused.dim && roundBusyFocused.focus === "TEXTAREA" && roundBusyBlurred.dim && roundBusyBlurred.bg !== roundIdle.bg && !roundIdle.dim &&
-        roundBusyFocused.bg === roundIdle.bg && roundBusyFocused.color === roundIdle.color && roundBusyFocused.shadow === roundIdle.shadow,
-      JSON.stringify({ roundBusyFocused, roundBusyBlurred, roundIdle }));
-    const after = await pB.evaluate(() => ({ changes: window.__disabledChanges, locked: document.querySelectorAll('footer [aria-disabled="true"], header [aria-disabled="true"]').length, focus: document.activeElement?.tagName }));
-    check("respuesta completa con el cuadro enfocado: ningún botón cambia `disabled`, se desbloquean y el foco sigue en el cuadro (tocar un botón bloqueado no lo quita)", after.changes === 0 && after.locked === 0 && after.focus === "TEXTAREA", JSON.stringify(after));
+    const replySlot = await slot();
+    const replyChanges = await pB.evaluate(() => window.__rowChanges.splice(0));
+    check("al recibir la respuesta: mismo cuadro, con foco, sin cambio de alto ni posición, y la fila de escritura no cambia nada visible",
+      replySlot.same && replySlot.focus && replySlot.h === tall.h && replySlot.y === tall.y && replySlot.send?.shown && replySlot.send.look === tall.send.look && replyChanges.length === 0,
+      JSON.stringify({ replyChanges, replySlot }));
+    const after = await pB.evaluate(() => ({ changes: window.__disabledChanges, locked: [...document.querySelectorAll('footer [aria-disabled="true"], header [aria-disabled="true"]')].map((b) => b.getAttribute("aria-label")) }));
+    check("ningún botón cambia `disabled`; tras la respuesta solo queda bloqueado Enviar (cuadro vacío)", after.changes === 0 && after.locked.length === 1 && after.locked[0] === "Enviar", JSON.stringify(after));
+    // Enviar que sigue a la vista con el cuadro vacío: tocarlo no envía nada y muestra el micrófono, sin perder el foco.
+    const countBefore = await pB.locator("main [data-msg], main li, main article").count();
+    await pB.locator('footer button[aria-label="Enviar"]').click({ force: true });
+    await pB.waitForTimeout(250);
+    const tapSlot = await slot();
+    check("tocar Enviar con el cuadro vacío: no envía, aparece el micrófono y el cuadro conserva el foco",
+      tapSlot.voice?.shown && !tapSlot.send?.shown && tapSlot.focus && tapSlot.same && (await pB.locator("main [data-msg], main li, main article").count()) === countBefore, JSON.stringify(tapSlot));
+    // Al salir del cuadro, la fila se pone al día (alto incluido).
+    await box.pressSequentially("x");
+    await pB.evaluate(() => document.activeElement?.blur());
+    await box.fill("");
+    await pB.evaluate(() => document.activeElement?.blur());
+    await pB.waitForTimeout(250);
+    const blurSlot = await slot();
+    check("sin foco: la fila vuelve a su estado normal (micrófono visible, cuadro de una línea)", blurSlot.voice?.shown && !blurSlot.send?.shown && blurSlot.h === idleSlot.h, JSON.stringify(blurSlot));
 
     // Con el cursor en el cuadro, pulsar el botón de un aviso funciona a la primera (el pie no se mueve bajo el dedo)
     await box.focus();

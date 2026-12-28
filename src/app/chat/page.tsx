@@ -232,8 +232,15 @@ export default function ChatPage() {
   const { scrollRef, contentRef, onScroll, onUserScroll } = useChatScroll(character?.id ?? null, { length: messages.length, lastIsMine: lastMessage?.role === "user" }, pending);
   const keyboard = useKeyboardViewport();
   const [typing, setTyping] = useState(false);
-  // Si el cuadro tiene el foco, el botón redondo de al lado (micrófono/enviar) no cambia de aspecto (ver `roundLook`).
+  // Pie estable mientras se escribe (Safari en iPhone): con el cuadro enfocado, cualquier cambio visible en el botón
+  // redondo de al lado (icono, color, fondo, sombra) o en el propio cuadro descoloca el cursor (diagnóstico en iPhone,
+  // rondas 3b–7). Por eso, mientras el cuadro tiene el foco, lo que se VE en la fila de escritura (qué botón, atenuado o
+  // no, alto del cuadro) solo se actualiza cuando la persona escribe; al salir del cuadro se pone al día. Lo que los
+  // botones HACEN sigue siempre el estado real (enviar, grabar, bloqueo mientras se responde).
   const [composerFocused, setComposerFocused] = useState(false);
+  const [composerShown, setComposerShown] = useState({ input: "", busy: false });
+  // El alto del cuadro solo se recalcula con el cuadro enfocado si el cambio lo hizo la persona al escribir.
+  const userEdited = useRef(false);
   // Al salir del cuadro, los accesos rápidos vuelven con un pequeño retraso: si aparecieran en el acto, el pie crecería
   // justo durante el toque y el botón pulsado (p. ej. el de un aviso) se movería bajo el dedo.
   const typingTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -244,16 +251,20 @@ export default function ChatPage() {
   useEffect(() => setCaretDiag(caretDiagEnabled()), []);
 
   // Campo de texto que crece con el contenido (≈ 4 líneas en pantallas bajas, 5–6 en el resto) y luego se desplaza.
+  // Enfocado, no cambia de alto salvo al escribir (vaciarlo al enviar no lo encoge hasta escribir o salir del cuadro).
   useEffect(() => {
     const el = textRef.current;
     if (!el) return;
+    const edited = userEdited.current;
+    userEdited.current = false;
+    if (composerFocused && !edited) return;
     const cap = composerMaxHeight(window.innerHeight);
     const cs = getComputedStyle(el);
     el.style.height = "auto";
     const size = composerHeight(el.scrollHeight, parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth), cap);
     el.style.height = `${size.height}px`;
     el.style.overflowY = size.scroll ? "auto" : "hidden";
-  }, [input, keyboard]);
+  }, [input, keyboard, composerFocused]);
 
   const flash = useCallback((text: string, code: string | null = null) => {
     setNotice(text);
@@ -390,6 +401,11 @@ export default function ChatPage() {
   }
 
   const busy = pending !== null;
+  // Fila de escritura: lo que se ve (con el cuadro enfocado, congelado hasta la siguiente tecla; ver composerShown).
+  const shownInput = composerFocused ? composerShown.input : input;
+  const shownBusy = composerFocused ? composerShown.busy : busy;
+  const shownRole: "voice" | "send" = features.voiceNotes && !shownInput.trim() && !attachment ? "voice" : "send";
+  const liveEmpty = !input.trim() && !attachment;
   const voice = voiceById(character.voiceId);
   const payload = (withPortrait = false, list: ChatMessage[] = messages, withPhotos = false) =>
     mode === "local"
@@ -1070,9 +1086,17 @@ export default function ChatPage() {
             <textarea
               ref={textRef}
               value={input}
-              onChange={(e) => setInput(e.target.value)}
+              onChange={(e) => {
+                // Escribir es el momento seguro para actualizar la fila (lo que se escribe ya recoloca el cursor).
+                userEdited.current = true;
+                setInput(e.target.value);
+                setComposerShown({ input: e.target.value, busy });
+              }}
               onFocus={() => {
-                setComposerFocused(true);
+                // Al recibir el foco no cambia nada visible: se congela lo que ya se veía.
+                setComposerShown({ input, busy });
+                // Solo en táctil (teclado virtual); en escritorio la fila se comporta como siempre.
+                setComposerFocused(window.matchMedia("(pointer: coarse)").matches);
                 clearTimeout(typingTimer.current);
                 setTyping(window.matchMedia("(pointer: coarse)").matches);
               }}
@@ -1094,44 +1118,52 @@ export default function ChatPage() {
               aria-label={`Mensaje para ${character.name}`}
               className="min-h-12 min-w-0 flex-1 resize-none rounded-3xl border border-line bg-cream px-4 py-3 text-base leading-snug outline-none transition placeholder:text-ink-soft/60 focus:border-brand"
             />
-            {features.voiceNotes && !input.trim() && !attachment ? (
-              <button
-                type="button"
-                {...locked(busy)}
-                {...roundLook(busy && !composerFocused)}
-                aria-label="Grabar nota de voz"
-                onClick={async () => {
-                  if (busy) return;
-                  if (!canRecordVoice()) return flash("Este navegador no permite grabar audio.");
-                  try {
-                    clearNotice();
-                    await voiceNote.start();
-                  } catch {
-                    flash("No se puede acceder al micrófono. Revisa los permisos del navegador.");
-                  }
-                }}
-                className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-brand text-paper shadow-lift transition active:scale-95 aria-disabled:active:scale-100 data-dim:bg-ink/15 data-dim:text-ink-soft data-dim:shadow-none"
-              >
-                <Icon name="voice" className="h-5 w-5" />
-              </button>
-            ) : (
+            {/* Micrófono y Enviar: dos botones independientes en el mismo hueco (uno visible). Así React nunca
+                transforma uno en otro, y con el cuadro enfocado el visible no cambia de aspecto (ver composerShown). */}
+            <span className="grid shrink-0 *:[grid-area:1/1]">
+              {features.voiceNotes && (
+                <button
+                  type="button"
+                  {...locked(busy)}
+                  {...roundLook(shownBusy)}
+                  {...hiddenUnless(shownRole === "voice")}
+                  aria-label="Grabar nota de voz"
+                  onClick={async () => {
+                    if (busy || !liveEmpty) return;
+                    if (!canRecordVoice()) return flash("Este navegador no permite grabar audio.");
+                    try {
+                      clearNotice();
+                      await voiceNote.start();
+                    } catch {
+                      flash("No se puede acceder al micrófono. Revisa los permisos del navegador.");
+                    }
+                  }}
+                  className="flex h-12 w-12 items-center justify-center rounded-full bg-brand text-paper shadow-lift transition active:scale-95 aria-disabled:active:scale-100 data-dim:bg-ink/15 data-dim:text-ink-soft data-dim:shadow-none data-hidden:invisible"
+                >
+                  <Icon name="voice" className="h-5 w-5" />
+                </button>
+              )}
               <button
                 type="submit"
-                {...locked((!input.trim() && !attachment) || busy)}
-                {...roundLook((!input.trim() && !attachment) || (busy && !composerFocused))}
+                {...locked(liveEmpty || busy)}
+                {...roundLook((!shownInput.trim() && !attachment) || shownBusy)}
+                {...hiddenUnless(shownRole === "send")}
                 aria-label="Enviar"
-                // Bloqueado: no envía (sendMessage también lo comprueba).
                 onClick={(e) => {
-                  if ((!input.trim() && !attachment) || busy) e.preventDefault();
+                  // Bloqueado: no envía (sendMessage también lo comprueba). Si tras enviar sigue a la vista «Enviar» con el
+                  // cuadro vacío, tocarlo (sin respuesta en curso) pone la fila al día y aparece el micrófono (la persona está mirando
+                  // el botón).
+                  if (liveEmpty || busy) e.preventDefault();
+                  if (liveEmpty && !busy && composerFocused) setComposerShown({ input, busy });
                 }}
                 // Enviar no cierra el teclado: el foco se queda en el cuadro de texto.
                 onPointerDown={(e) => e.preventDefault()}
                 onMouseDown={(e) => e.preventDefault()}
-                className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-brand text-paper shadow-lift transition active:scale-95 aria-disabled:active:scale-100 data-dim:bg-ink/15 data-dim:text-ink-soft data-dim:shadow-none"
+                className="flex h-12 w-12 items-center justify-center rounded-full bg-brand text-paper shadow-lift transition active:scale-95 aria-disabled:active:scale-100 data-dim:bg-ink/15 data-dim:text-ink-soft data-dim:shadow-none data-hidden:invisible"
               >
                 <Icon name="send" className="h-5 w-5" />
               </button>
-            )}
+            </span>
           </form>
           </>
           )}
@@ -1183,14 +1215,16 @@ function locked(off: boolean) {
 }
 
 /**
- * Aspecto atenuado del botón redondo junto al cuadro (micrófono/enviar). Va aparte del bloqueo (`locked`) porque en
- * Safari (iPhone) cambiar el aspecto de ese botón mientras el cuadro tiene el foco saca el cursor del cuadro, aunque
- * sea sin animación (ronda 5 del diagnóstico, 2026-12-28: solo fallaban las pruebas que cambiaban su aspecto; cambiar
- * atributos sin cambiar el aspecto, o el aspecto de los demás botones, no). Por eso, mientras se escribe, el botón
- * mantiene su aspecto durante la respuesta, pero sigue bloqueado (no graba ni envía hasta que termina).
+ * Aspecto atenuado del botón redondo junto al cuadro (micrófono/enviar), separado del bloqueo (`locked`): con el cuadro
+ * enfocado sigue lo que se ve (composerShown), no el estado real, para no cambiar de aspecto junto al cursor.
  */
 function roundLook(dim: boolean) {
   return { "data-dim": dim || undefined } as const;
+}
+
+/** El botón del hueco compartido que no toca: no se ve, no ocupa sitio aparte, no se puede pulsar ni enfocar. */
+function hiddenUnless(shown: boolean) {
+  return shown ? {} : ({ inert: true, "aria-hidden": true, "data-hidden": true } as const);
 }
 
 function Chip({ children, icon, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { icon: "photo" | "video" }) {

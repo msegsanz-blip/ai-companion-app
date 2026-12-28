@@ -41,8 +41,9 @@ type Test = "1 Nada" | "16 Vaciar" | "17 Icono";
 const TESTS: Test[] = ["1 Nada", "16 Vaciar", "17 Icono"];
 type Mode = "Normal" | "Selección" | "Color";
 const MODES: Mode[] = ["Normal", "Selección", "Color"];
-const STORE = "kascai-caret-diag7";
-const MODE_STORE = "kascai-caret-mode7";
+// Ronda 8 (validación de la corrección estructural del pie): claves nuevas para empezar en modo Normal y sin resultados.
+const STORE = "kascai-caret-diag8";
+const MODE_STORE = "kascai-caret-mode8";
 
 type Result = { test: Test | "real"; mode: Mode; verdict: "bien" | "mal" };
 
@@ -232,7 +233,7 @@ export function CaretDiag({ textRef }: { textRef: RefObject<HTMLTextAreaElement 
   return createPortal(
     <div data-caret-diag style={{ top }} className="fixed inset-x-1 z-[60] rounded-xl border border-ink/20 bg-paper/95 p-2 text-[10px] leading-tight text-ink shadow-lift">
       <div className="mb-1 flex flex-wrap items-center gap-1">
-        <span className="font-semibold">Ronda 7 · Modo</span>
+        <span className="font-semibold">Ronda 8 · Modo</span>
         {MODES.map((m) => (
           <button key={m} type="button" data-caret-mode={m} onPointerDown={keep} onClick={() => (tapped(m), setMode(m))} className={`${btn} ${m === mode ? "bg-ink text-paper" : ""}`}>
             {m}
