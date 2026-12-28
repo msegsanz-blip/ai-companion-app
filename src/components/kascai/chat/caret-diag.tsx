@@ -19,6 +19,9 @@ import { createPortal } from "react-dom";
  *  3 Mensaje     añade una burbuja de prueba al final de la lista (solo en pantalla; se quita con «Limpiar»).
  *  4 Lista       sube la lista 300 px y la vuelve a bajar con animación, como al llegar un mensaje.
  *  5 Todo        2 + 3 + 4 a la vez (debe reproducir el fallo real).
+ * Procedimiento (corregido tras la primera prueba en el iPhone): tocar el panel con el cuadro enfocado hace que Safari
+ * deje de mostrar el cursor, así que la prueba se ELIGE ANTES de tocar el cuadro y se ejecuta sola 3 s después del
+ * foco, sin tocar nada más. Cada toque en el panel anota si el cuadro conserva el foco («foco tras el toque: sí/no»).
  * Sigue registrando lo que ocurre con mensajes reales. Nunca registra ni envía el texto escrito.
  */
 type Test = "1 Nada" | "2 Botones" | "3 Mensaje" | "4 Lista" | "5 Todo";
@@ -80,6 +83,9 @@ export function CaretDiag({ textRef }: { textRef: RefObject<HTMLTextAreaElement 
   const [results, setResults] = useState<Result[]>(loadSaved);
   const [lines, setLines] = useState<string[]>([]);
   const [last, setLast] = useState<Test | "real">("real");
+  // Prueba elegida que se ejecutará sola 3 s después de tocar el cuadro.
+  const [armed, setArmed] = useState<Test | null>(null);
+  const armedRef = useRef<Test | null>(null);
   const [top, setTop] = useState(0);
   const t0 = useRef(0);
 
@@ -108,14 +114,26 @@ export function CaretDiag({ textRef }: { textRef: RefObject<HTMLTextAreaElement 
     if (!el) return;
     const content = document.querySelector("main")?.firstElementChild;
     const foot = el.closest("footer");
-    const onFocus = () => {
-      t0.current = performance.now();
-      setLines(["0 foco"]);
-    };
     const add = (s: string) => {
-      if (document.activeElement !== el) return;
       setLines((l) => [...l, `${Math.round(performance.now() - t0.current)} ${s}`].slice(-12));
     };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // La prueba elegida arranca al tocar el cuadro: al recibir el foco o, si ya lo tenía, al tocarlo de nuevo.
+    const onFocus = (e: Event) => {
+      t0.current = performance.now();
+      setLines([e.type === "focus" ? "0 foco" : "0 toque en el cuadro (ya tenía el foco)"]);
+      const test = armedRef.current;
+      if (!test) return;
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        armedRef.current = null;
+        setArmed(null);
+        if (document.activeElement !== el) return add(`${test}: no se ejecuta (el cuadro perdió el foco)`);
+        setLast(test);
+        runTest(test, el, add);
+      }, 3000);
+    };
+    const onBlur = () => add("el cuadro pierde el foco (blur)");
     const moMsgs = new MutationObserver((ms) => {
       if (ms.some((m) => [...m.addedNodes].some((n) => n instanceof HTMLElement && n.dataset.caretDiagBubble === undefined))) {
         add("mensaje real");
@@ -128,7 +146,12 @@ export function CaretDiag({ textRef }: { textRef: RefObject<HTMLTextAreaElement 
     });
     if (foot) moFoot.observe(foot, { attributes: true, subtree: true, attributeFilter: ["disabled"] });
     el.addEventListener("focus", onFocus);
+    el.addEventListener("click", onFocus);
+    el.addEventListener("blur", onBlur);
     return () => {
+      clearTimeout(timer);
+      el.removeEventListener("blur", onBlur);
+      el.removeEventListener("click", onFocus);
       moMsgs.disconnect();
       moFoot.disconnect();
       el.removeEventListener("focus", onFocus);
@@ -136,12 +159,15 @@ export function CaretDiag({ textRef }: { textRef: RefObject<HTMLTextAreaElement 
   }, [textRef]);
 
   const keep = (e: ReactPointerEvent) => e.preventDefault(); // tocar el panel no quita el foco ni cierra el teclado
-  const run = (test: Test) => {
+  // Elegir prueba: se ejecutará sola 3 s después de tocar el cuadro (sin tocar nada más mientras se observa).
+  const arm = (test: Test) => {
+    armedRef.current = test;
+    setArmed(test);
+  };
+  // Cada toque en el panel anota si el cuadro conserva el foco (responde: ¿tocar el panel quita el foco?).
+  const tapped = (what: string) => {
     const el = textRef.current;
-    if (!el) return;
-    if (document.activeElement !== el) return log("primero toca el cuadro (teclado abierto)");
-    setLast(test);
-    runTest(test, el, log);
+    requestAnimationFrame(() => log(`toque en «${what}»: foco tras el toque ${document.activeElement === el ? "sí" : "no"}`));
   };
   const judge = (verdict: "bien" | "mal") => setResults((r) => [...r, { test: last, verdict }].slice(-30));
   const clean = () => {
@@ -161,19 +187,19 @@ export function CaretDiag({ textRef }: { textRef: RefObject<HTMLTextAreaElement 
   return createPortal(
     <div data-caret-diag style={{ top }} className="fixed inset-x-1 z-[60] rounded-xl border border-ink/20 bg-paper/95 p-2 text-[10px] leading-tight text-ink shadow-lift">
       <div className="mb-1 flex flex-wrap items-center gap-1">
-        <span className="font-semibold">Ronda 3</span>
+        <span className="font-semibold">Ronda 3b</span>
         {TESTS.map((t) => (
-          <button key={t} type="button" onPointerDown={keep} onClick={() => run(t)} className={`${btn} ${t === last ? "bg-brand text-paper" : ""}`}>
+          <button key={t} type="button" onPointerDown={keep} onClick={() => (tapped(t), arm(t))} className={`${btn} ${t === armed ? "bg-brand text-paper" : ""}`}>
             {t}
           </button>
         ))}
       </div>
       <div className="mb-1 flex items-center gap-1">
-        <span className="font-mono">Última: {last}</span>
-        <button type="button" onPointerDown={keep} onClick={() => judge("bien")} className={`${btn} ml-auto`}>
+        <span className="font-mono">{armed ? `Elegida: ${armed}` : `Última: ${last}`}</span>
+        <button type="button" onPointerDown={keep} onClick={() => (tapped("Bien"), judge("bien"))} className={`${btn} ml-auto`}>
           Bien
         </button>
-        <button type="button" onPointerDown={keep} onClick={() => judge("mal")} className={btn}>
+        <button type="button" onPointerDown={keep} onClick={() => (tapped("Mal"), judge("mal"))} className={btn}>
           Mal
         </button>
         <button type="button" onPointerDown={keep} onClick={clean} className={btn}>
@@ -184,7 +210,7 @@ export function CaretDiag({ textRef }: { textRef: RefObject<HTMLTextAreaElement 
         {summary || "Sin resultados todavía."}
       </p>
       <p data-caret-events className="mt-0.5 whitespace-pre-line font-mono text-ink-soft">
-        {lines.length ? lines.slice(-6).join("\n") : "Toca el cuadro (teclado abierto) y pulsa una prueba. Mira el cursor y marca Bien o Mal. Toca dentro del cuadro para recolocarlo antes de la siguiente."}
+        {lines.length ? lines.slice(-6).join("\n") : "Con el teclado cerrado, elige una prueba. Toca el cuadro y no toques nada más: a los 3 s se ejecuta sola. Mira el cursor y luego marca Bien o Mal."}
       </p>
     </div>,
     document.body,
