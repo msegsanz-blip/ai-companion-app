@@ -470,14 +470,15 @@ export async function setActivePartners(session: Session, ids: string[]) {
 export async function updatePartner(
   session: Session,
   characterId: string,
-  patch: { name?: string; appearance?: string; voiceId?: string; identity?: Character["identity"] },
+  // Solo nombre y voz: la identidad y el aspecto se fijan al crear la pareja (null = sin cambios en la función SQL).
+  patch: { name?: string; voiceId?: string },
 ) {
   return rpcText(session, "partner_update", {
     p_character: characterId,
     p_name: patch.name ?? null,
-    p_appearance: patch.appearance ?? null,
+    p_appearance: null,
     p_voice_id: patch.voiceId ?? null,
-    p_identity: patch.identity ?? null,
+    p_identity: null,
   });
 }
 

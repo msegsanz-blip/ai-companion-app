@@ -10,7 +10,8 @@ test("«Mis parejas»: los campos de editar y de confirmar la eliminación son d
   const page = src("src/app/parejas/page.tsx");
   assert.match(page, /const FIELD = "[^"]*\btext-base\b[^"]*"/);
   assert.equal((page.match(/className=\{FIELD\}/g) ?? []).length, 2); // nombre (editar) y confirmación (eliminar)
-  assert.match(page, /<textarea[\s\S]*?className="[^"]*\btext-base\b[^"]*"/);
+  // La descripción física ya no se edita (modo lectura): no queda ningún área de texto en la página.
+  assert.doesNotMatch(page, /<textarea/);
   // Tras eliminar, se suelta el foco del campo que desaparece (cierra el teclado del móvil).
   assert.match(page, /\(document\.activeElement as HTMLElement \| null\)\?\.blur\(\);\s*onDone\(d\);/);
 });

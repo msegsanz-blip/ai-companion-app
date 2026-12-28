@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { KascaiLogo } from "@/components/kascai/brand";
@@ -9,10 +9,10 @@ import { AccountMenu } from "@/components/kascai/account-menu";
 import { btn } from "@/components/kascai/ui";
 import { ErrorScreen } from "@/components/kascai/error-screen";
 import { api, ApiError, errorText, rememberPartner, uiError, type UiError, type PartnerSummary, type PartnersResponse } from "@/lib/client/api";
-import { MAX_APPEARANCE_LENGTH, moderateText } from "@/lib/safety/moderation";
-import { IdentityPicker } from "@/components/kascai/identity-picker";
+import { moderateText } from "@/lib/safety/moderation";
 import { VoicePicker } from "@/components/kascai/voice-picker";
-import { identityLabel, type PartnerIdentity, voiceById, voiceFitsIdentity, voiceSummary } from "@/lib/voice/catalog";
+import { identityLabel, voiceFitsIdentity } from "@/lib/voice/catalog";
+import { revealWhenStable } from "@/lib/client/reveal";
 
 type Data = Omit<PartnersResponse, "mode">;
 
@@ -34,6 +34,17 @@ export default function PartnersPage() {
   const [deleting, setDeleting] = useState<string | null>(null);
   const [choosing, setChoosing] = useState<string[] | null>(null);
   const [busy, setBusy] = useState(false);
+  // Confirmación discreta en la propia tarjeta tras guardar (la de arriba de la página quedaría fuera de la vista).
+  const [saved, setSaved] = useState<{ id: string; text: string } | null>(null);
+  // Al cerrar la edición (guardar o cancelar) se devuelve a la vista la fila de botones de esa tarjeta, si quedó fuera.
+  const revealActions = useRef<string | null>(null);
+  useEffect(() => {
+    const id = revealActions.current;
+    if (!id || editing) return;
+    revealActions.current = null;
+    const el = document.querySelector<HTMLElement>(`[data-card-actions="${id}"]`);
+    if (el) return revealWhenStable(el, el, "nearest");
+  }, [editing]);
 
   const apply = useCallback((d: PartnersResponse | (Data & { ok?: boolean })) => {
     setData((prev) => ({
@@ -232,7 +243,7 @@ export default function PartnersPage() {
                 {data.scheduledRetention && !data.scheduledRetention.keepIds.includes(p.id) && (
                   <p className="mt-1 text-xs font-semibold text-brand-deep">Se eliminará definitivamente cuando empiece tu nuevo plan</p>
                 )}
-                <div className="mt-4 flex flex-wrap gap-2">
+                <div data-card-actions={p.id} className="mt-4 flex flex-wrap gap-2 scroll-mt-[calc(env(safe-area-inset-top)+1rem)]">
                   {p.active ? (
                     <Link
                       href={`/chat?p=${p.id}`}
@@ -250,6 +261,7 @@ export default function PartnersPage() {
                     type="button"
                     onClick={() => {
                       setDeleting(null);
+                      setSaved(null);
                       setEditing(editing === p.id ? null : p.id);
                     }}
                     aria-expanded={editing === p.id}
@@ -261,6 +273,7 @@ export default function PartnersPage() {
                     type="button"
                     onClick={() => {
                       setEditing(null);
+                      setSaved(null);
                       setDeleting(deleting === p.id ? null : p.id);
                     }}
                     aria-expanded={deleting === p.id}
@@ -269,13 +282,24 @@ export default function PartnersPage() {
                     Eliminar
                   </button>
                 </div>
+                {saved?.id === p.id && (
+                  <p role="status" data-testid="partner-saved" className="mt-3 flex items-center gap-1.5 text-sm text-ink-soft">
+                    <Icon name="check" className="h-4 w-4 text-brand" />
+                    {saved.text}
+                  </p>
+                )}
                 {editing === p.id && (
                   <EditPartner
                     partner={p}
+                    onCancel={() => {
+                      revealActions.current = p.id;
+                      setEditing(null);
+                    }}
                     onDone={(d) => {
                       apply(d);
+                      revealActions.current = p.id;
                       setEditing(null);
-                      setNotice(`Se han guardado los cambios de ${d.partners.find((x) => x.id === p.id)?.name ?? p.name}.`);
+                      setSaved({ id: p.id, text: `Se han guardado los cambios de ${d.partners.find((x) => x.id === p.id)?.name ?? p.name}.` });
                     }}
                   />
                 )}
@@ -307,30 +331,39 @@ export default function PartnersPage() {
  */
 const FIELD = "h-11 w-full rounded-xl border border-line bg-cream px-3 text-base outline-none focus:border-brand";
 
-function EditPartner({ partner, onDone }: { partner: PartnerSummary; onDone: (d: Data) => void }) {
+/**
+ * «Editar pareja»: solo el nombre y la voz se pueden cambiar. La identidad y el aspecto (identidad, edad, descripción
+ * física y retrato) se muestran en modo lectura: se fijan al crearla y el servidor rechaza cualquier cambio.
+ * Al abrirse, la página se desplaza hasta el encabezado del formulario (con el nombre a la vista), sin dar el foco a
+ * ningún campo: no se abre el teclado.
+ */
+function EditPartner({ partner, onDone, onCancel }: { partner: PartnerSummary; onDone: (d: Data) => void; onCancel: () => void }) {
   const [name, setName] = useState(partner.name);
-  const [appearance, setAppearance] = useState(partner.appearance);
   const [voiceId, setVoiceId] = useState(partner.voiceId ?? "");
-  const [identity, setIdentity] = useState<PartnerIdentity | null>(partner.identity ?? null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const savedVoice = voiceById(partner.voiceId);
-  // Cambiar la identidad no cambia la voz guardada: si la actual no es de su grupo, hay que elegir una antes de guardar.
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const nameRef = useRef<HTMLLabelElement>(null);
+  const identity = partner.identity ?? null;
   const voiceChanged = voiceId !== (partner.voiceId ?? "");
-  const identityChanged = identity !== (partner.identity ?? null);
-  const needsVoice = identity !== null && (identityChanged || voiceChanged) && !voiceFitsIdentity(voiceId, identity);
+  const nameChanged = name.trim() !== partner.name;
+  const voiceOk = !identity || !voiceId || voiceFitsIdentity(voiceId, identity);
+
+  // Al abrir: hasta el inicio del formulario, cuando ya está pintado y su posición es estable.
+  useEffect(() => {
+    if (!headingRef.current) return;
+    return revealWhenStable(headingRef.current, nameRef.current ?? headingRef.current, "start");
+  }, []);
 
   async function save() {
-    if (needsVoice) return setError("Elige una de las cuatro voces de esta identidad antes de guardar.");
-    const mod = moderateText(`${name} ${appearance}`, { media: true });
+    const mod = moderateText(name, { media: true });
     if (!mod.allowed) return setError(mod.reason);
     setBusy(true);
     setError(null);
     try {
-      const body: Record<string, string> = {};
-      if (name.trim() !== partner.name) body.name = name.trim();
-      if (appearance.trim() !== partner.appearance) body.appearance = appearance.trim();
-      if (identity && identityChanged) body.identity = identity;
+      // Solo nombre y voz: nada más viaja al servidor.
+      const body: { name?: string; voiceId?: string } = {};
+      if (nameChanged) body.name = name.trim();
       if (voiceId && voiceChanged) body.voiceId = voiceId;
       onDone(await api<Data>(`/api/partners/${partner.id}`, { method: "PATCH", body }));
     } catch (e) {
@@ -340,52 +373,72 @@ function EditPartner({ partner, onDone }: { partner: PartnerSummary; onDone: (d:
     }
   }
 
+  const created = new Date(partner.createdAt);
   return (
-    <div className="mt-4 space-y-3 border-t border-line/70 pt-4 text-sm">
-      <label className="block">
-        <span className="mb-1 block font-semibold">Nombre</span>
-        <input value={name} maxLength={40} onChange={(e) => setName(e.target.value)} className={FIELD} />
-      </label>
-      <label className="block">
-        <span className="mb-1 block font-semibold">Descripción física</span>
-        <textarea
-          value={appearance}
-          maxLength={MAX_APPEARANCE_LENGTH}
-          rows={4}
-          onChange={(e) => setAppearance(e.target.value)}
-          className="w-full resize-none rounded-xl border border-line bg-cream px-3 py-2 text-base outline-none focus:border-brand"
-        />
-        <span className="mt-1 block text-xs text-ink-soft">El retrato no cambia: se usa como referencia de su cara en fotos y vídeos.</span>
-      </label>
-      <IdentityPicker
-        name={`identity-${partner.id}`}
-        value={identity}
-        size="md"
-        onChange={setIdentity}
-        hint={partner.identity ? undefined : "Sin indicar. Elígela para ver sus voces; mientras tanto el chat funciona con normalidad."}
-      />
-      {identity ? (
-        <>
-          <VoicePicker key={identity} name={`voice-${partner.id}`} identity={identity} value={voiceId || null} onChange={setVoiceId} />
-          {needsVoice && (
-            <p className="rounded-xl border border-gold/50 bg-gold/10 px-3 py-2 text-xs text-ink" data-testid="voice-required">
-              {savedVoice ? `Su voz actual (${savedVoice.label}) no está entre las voces de «${identityLabel(identity)}».` : "Todavía no tiene una voz de este grupo."}{" "}
-              Elige una para guardar los cambios.
-            </p>
+    <section aria-labelledby={`edit-${partner.id}`} data-testid="edit-partner" className="mt-4 border-t border-line/70 pt-4 text-sm">
+      <h2 id={`edit-${partner.id}`} ref={headingRef} className="scroll-mt-[calc(env(safe-area-inset-top)+1rem)] font-display text-lg font-bold">
+        Editar pareja
+      </h2>
+
+      <div className="mt-3 space-y-3">
+        <h3 className="text-xs font-semibold uppercase tracking-wide text-brand-deep">Personalización</h3>
+        <label ref={nameRef} className="block">
+          <span className="mb-1 block font-semibold">Nombre</span>
+          <input value={name} maxLength={40} onChange={(e) => setName(e.target.value)} className={FIELD} />
+        </label>
+        <VoicePicker name={`voice-${partner.id}`} identity={identity} value={voiceId || null} onChange={setVoiceId} />
+      </div>
+
+      <div data-testid="partner-permanent" className="mt-5">
+        <h3 className="text-xs font-semibold uppercase tracking-wide text-brand-deep">Identidad y apariencia</h3>
+        <dl className="mt-2 divide-y divide-line/70 rounded-2xl border border-line bg-cream px-4">
+          <div className="flex items-baseline justify-between gap-4 py-2.5">
+            <dt className="text-ink-soft">Género</dt>
+            <dd className="text-right font-semibold">{identity ? identityLabel(identity) : "Sin indicar"}</dd>
+          </div>
+          <div className="flex items-baseline justify-between gap-4 py-2.5">
+            <dt className="text-ink-soft">Edad</dt>
+            <dd className="text-right font-semibold">{partner.age ? `${partner.age} años` : "Sin indicar"}</dd>
+          </div>
+          <div className="py-2.5">
+            <dt className="text-ink-soft">Descripción física</dt>
+            <dd className="mt-1 whitespace-pre-line break-words leading-relaxed">{partner.appearance}</dd>
+          </div>
+          <div className="flex items-baseline justify-between gap-4 py-2.5">
+            <dt className="text-ink-soft">Retrato</dt>
+            <dd className="text-right">El de su foto de perfil</dd>
+          </div>
+          {!Number.isNaN(created.getTime()) && (
+            <div className="flex items-baseline justify-between gap-4 py-2.5">
+              <dt className="text-ink-soft">Creada el</dt>
+              <dd className="text-right">{created.toLocaleDateString("es-ES", { day: "numeric", month: "long", year: "numeric" })}</dd>
+            </div>
           )}
-        </>
-      ) : (
-        savedVoice && <p className="text-xs text-ink-soft">Voz actual: {voiceSummary(savedVoice)}.</p>
-      )}
+        </dl>
+        <p className="mt-2 text-xs leading-relaxed text-ink-soft">
+          La identidad y el aspecto de tu pareja se mantienen desde su creación. Para cambiarlos, tendrás que crear una pareja nueva.
+        </p>
+      </div>
+
       {error && (
-        <p role="alert" className="text-brand-deep">
+        <p role="alert" className="mt-3 text-brand-deep">
           {error}
         </p>
       )}
-      <button type="button" disabled={busy || needsVoice || !name.trim() || appearance.trim().length < 10} onClick={() => void save()} className={`${btn.base} ${btn.primary} ${btn.size.md}`}>
-        {busy ? "Guardando…" : "Guardar cambios"}
-      </button>
-    </div>
+      <div className="mt-4 flex flex-wrap gap-2">
+        <button
+          type="button"
+          disabled={busy || !name.trim() || !voiceOk || (!nameChanged && !voiceChanged)}
+          onClick={() => void save()}
+          className={`${btn.base} ${btn.primary} ${btn.size.md}`}
+        >
+          {busy ? "Guardando…" : "Guardar cambios"}
+        </button>
+        <button type="button" disabled={busy} onClick={onCancel} className={`${btn.base} ${btn.ghost} ${btn.size.md}`}>
+          Cancelar
+        </button>
+      </div>
+    </section>
   );
 }
 

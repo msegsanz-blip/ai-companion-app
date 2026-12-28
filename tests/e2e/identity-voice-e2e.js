@@ -1,4 +1,5 @@
-// E2E (SIMULADO) de «Identidad» y selección de voz: creación con identidad obligatoria, edición con tarjetas de voz,
+// E2E (SIMULADO) de «Identidad» y selección de voz: creación con identidad obligatoria, edición (solo nombre y voz; la
+// identidad y el aspecto en modo lectura y protegidos en el servidor) con tarjetas de voz,
 // muestras estáticas (sin llamadas a Venice), una sola muestra a la vez, parejas anteriores sin identidad y móvil 320/390.
 // App real + Supabase simulado (tests/fakes/fake-supabase.mjs) + Venice simulado (fake-venice-mod.mjs). Sin coste.
 // Uso: node tests/e2e/identity-voice-e2e.js [shotsDir] [app] [supabase-fake] [venice-fake]
@@ -118,126 +119,70 @@ async function account(browser, label, viewport) {
     check("crear: la voz guardada pertenece a «No binario»", /^nb-/.test(rowA.voice_id), rowA.voice_id);
     check("crear: ninguna llamada de voz (TTS) al crear", (await get(VEN, "/__state")).speech.length === 0);
 
-    // 3. Editar: identidad actual, cuatro tarjetas de su grupo, voz actual seleccionada, sin reproducción automática.
+    // 3. Editar: solo nombre y voz. La identidad y el aspecto se ven en modo lectura; cuatro tarjetas de su grupo.
     await p.goto(`${BASE}/parejas`);
     await p.getByRole("button", { name: "Editar" }).click();
     await p.waitForSelector("text=Escucha las muestras");
-    check("editar: la identidad actual aparece marcada", await p.getByRole("radio", { name: "No binario" }).isChecked());
-    const cards = () => p.locator("li[data-voice]");
-    const ids = async () => cards().evaluateAll((els) => els.map((e) => e.getAttribute("data-voice")));
+    const perm = p.getByTestId("partner-permanent");
+    check("editar: la identidad se muestra en modo lectura («No binario»), sin selector", /Género\s*No binario/.test(await perm.innerText()) && (await p.getByRole("radio", { name: "No binario" }).count()) === 0 && (await p.getByRole("radio", { name: "Mujer" }).count()) === 0);
+    check("editar: edad y descripción física completas en modo lectura", /Edad\s*30 años/.test(await perm.innerText()) && (await perm.innerText()).includes(character.appearance) && (await perm.locator("input, textarea, select").count()) === 0);
+    check("editar: solo dos datos editables (nombre y voz)", (await p.getByTestId("edit-partner").locator("input:not([type=radio]), textarea, select").count()) === 1);
+    check("editar: aviso de que la identidad y el aspecto se mantienen", /se mantienen desde su creación\. Para cambiarlos, tendrás que crear una pareja nueva\./.test(await p.getByTestId("edit-partner").innerText()));
+    const cards = (page = p) => page.locator("li[data-voice]");
+    const ids = async (page = p) => cards(page).evaluateAll((els) => els.map((e) => e.getAttribute("data-voice")));
     check("editar: cuatro tarjetas de voz de «No binario»", JSON.stringify(await ids()) === JSON.stringify(["nb-claro", "nb-suave", "nb-cercano", "nb-sereno"]), (await ids()).join(","));
     check("editar: sin desplegable de voz", (await p.locator("main select").count()) === 0);
     check("editar: la voz actual aparece seleccionada", await p.locator(`li[data-voice="${rowA.voice_id}"] input[type=radio]`).isChecked());
     const labels = await p.getByRole("button", { name: /la muestra de la voz/ }).evaluateAll((b) => b.map((x) => x.getAttribute("aria-label")));
     check("editar: cada botón de reproducción tiene un nombre accesible distinto", labels.length === 4 && new Set(labels).size === 4, labels.join(" | "));
-    const probe = () => p.evaluate(() => ({ plays: window.__audio.plays, max: window.__audio.maxConcurrent }));
+    const probe = (page = p) => page.evaluate(() => ({ plays: window.__audio.plays, max: window.__audio.maxConcurrent }));
     check("editar: no hay reproducción automática ni descarga de muestras al abrir", (await probe()).plays.length === 0);
     await shot(p, "editar-390-nobinario");
     check("editar: sin desbordamiento horizontal a 390 px", await noOverflow(p));
-
-    // Teclado: las flechas cambian la identidad dentro del grupo de radio.
-    await p.getByRole("radio", { name: "No binario" }).focus();
-    await p.keyboard.press("ArrowLeft");
-    check("editar: con el teclado (flechas) se cambia la identidad", await p.getByRole("radio", { name: "Hombre" }).isChecked());
-    check("editar: al cambiar a «Hombre» aparecen sus cuatro voces", (await ids()).every((id) => id.startsWith("m-")) && (await ids()).length === 4);
-    // Cambiar de identidad no cambia la voz guardada: hay que elegir una del grupo antes de guardar.
     const save = p.getByRole("button", { name: "Guardar cambios" });
-    check("editar: la voz anterior no es del grupo → aviso y «Guardar cambios» bloqueado", (await p.getByTestId("voice-required").count()) === 1 && (await save.isDisabled()));
-    rowA = await row(pidA);
-    check("editar: nada se guarda sin pulsar «Guardar cambios»", rowA.identity === "nonbinary" && /^nb-/.test(rowA.voice_id));
+    check("editar: sin cambios, «Guardar cambios» no está disponible", await save.isDisabled());
 
-    // 4. Reproducción (Mujer · Cálida tiene muestra; el resto aún no): estados, pausa, una sola a la vez, sin Venice.
-    await p.getByRole("radio", { name: "Mujer" }).check({ force: true });
-    const venBefore = paidCalls(await get(VEN, "/__state"));
-    const listenReqs = [];
-    const onReq = (r) => listenReqs.push(r.url());
-    p.on("request", onReq);
-    const btnFor = (id) => p.locator(`li[data-voice="${id}"] button`);
-    await btnFor("f-calida").click();
-    await p.waitForFunction(() => document.querySelector('li[data-voice="f-calida"] button')?.getAttribute("aria-label")?.startsWith("Pausar"), null, { timeout: 10000 });
-    await p.waitForFunction(() => window.__audio.maxConcurrent >= 1, null, { timeout: 10000 }).catch(() => {});
-    check("muestra: «Escuchar» reproduce la muestra (estado reproduciendo)", (await btnFor("f-calida").getAttribute("aria-label")) === `Pausar la muestra de la voz ${L.calida}`);
-    check("muestra: anuncio para lectores de pantalla", /Reproduciendo|Cargando/.test(await p.locator("[aria-live=polite]").last().innerText()));
-    await shot(p, "editar-390-reproduciendo");
-    await btnFor("f-calida").click();
-    await p.waitForFunction(() => document.querySelector('li[data-voice="f-calida"] button')?.getAttribute("aria-label")?.startsWith("Reanudar"), null, { timeout: 5000 }).catch(() => {});
-    check("muestra: se puede pausar (estado en pausa)", (await btnFor("f-calida").getAttribute("aria-label")) === `Reanudar la muestra de la voz ${L.calida}`);
-    await btnFor("f-calida").click();
-    await p.waitForFunction(() => document.querySelector('li[data-voice="f-calida"] button')?.getAttribute("aria-label")?.startsWith("Pausar"), null, { timeout: 5000 }).catch(() => {});
-    check("muestra: y reanudar", (await btnFor("f-calida").getAttribute("aria-label")) === `Pausar la muestra de la voz ${L.calida}`);
-    // Otra voz: detiene la anterior y suena.
-    await btnFor("f-serena").click();
-    await p.waitForFunction(() => document.querySelector('li[data-voice="f-serena"] button')?.getAttribute("aria-label")?.startsWith("Pausar"), null, { timeout: 10000 }).catch(() => {});
-    check("muestra: empezar otra detiene la anterior", (await btnFor("f-calida").getAttribute("aria-label")) === `Escuchar la muestra de la voz ${L.calida}`);
-    check("muestra: la segunda voz se reproduce", (await btnFor("f-serena").getAttribute("aria-label")) === `Pausar la muestra de la voz ${L.serena}`);
-    // Las 12 tarjetas (3 identidades × 4) reproducen su muestra sin errores.
-    const played = [];
-    for (const idn of ["Hombre", "No binario", "Mujer"]) {
-      await p.getByRole("radio", { name: idn }).check({ force: true });
-      for (const id of await ids()) {
-        await btnFor(id).click();
-        const ok = await p
-          .waitForFunction((v) => document.querySelector(`li[data-voice="${v}"] button`)?.getAttribute("aria-label")?.startsWith("Pausar"), id, { timeout: 10000 })
-          .then(() => p.waitForFunction(() => [...window.__audio.els].some((e) => !e.paused && e.currentTime > 0.2), null, { timeout: 10000 }))
-          .then(() => true)
-          .catch(() => false);
-        played.push(`${id}:${ok ? "ok" : "NO"}`);
-      }
-    }
-    check("muestra: las 12 voces reproducen su archivo (avanza el audio)", played.length === 12 && played.every((x) => x.endsWith(":ok")), played.join(" "));
-    check("muestra: ninguna tarjeta en estado de error", (await p.locator("text=Muestra no disponible").count()) === 0);
-    const srcs = await p.evaluate(() => window.__audio.plays.map((s) => s.split("/").pop()));
-    check(`muestra: cada perfil pide la muestra de su voz de ${ELEVEN ? "ElevenLabs" : XAI ? "xAI" : "Gemini"}`, SAMPLE_NAMES.every((g) => srcs.includes(`${g}.mp3`)), [...new Set(srcs)].join(","));
-    // Estado de error: si el archivo no llega (simulado), se avisa sin romper la pantalla.
-    await p.route(`**/voices/${DEEP_SAMPLE}`, (route) => route.fulfill({ status: 404, body: "" }));
-    await btnFor("f-calida").click(); // «Profunda» era la última en sonar: se empieza otra para que el clic la cargue de nuevo
-    await p.waitForTimeout(300);
-    await btnFor("f-profunda").click();
-    await p.waitForSelector('li[data-voice="f-profunda"] >> text=Muestra no disponible', { timeout: 10000 }).catch(() => {});
-    check("muestra: si falta el archivo se muestra el estado de error", (await p.locator('li[data-voice="f-profunda"]', { hasText: "Muestra no disponible" }).count()) === 1);
-    await p.unroute(`**/voices/${DEEP_SAMPLE}`);
-    p.off("request", onReq);
-    const apiReqs = listenReqs.filter((u) => u.includes("/api/"));
-    check("muestra: escuchar no hace ninguna petición a la API de Kascai (ni créditos ni TTS)", apiReqs.length === 0 && listenReqs.some((u) => u.includes("/voices/")), `${listenReqs.length} peticiones, ${apiReqs.length} a /api/`);
-    const pr = await probe();
-    check("muestra: nunca suenan dos a la vez (un único elemento de audio)", pr.max <= 1, `max=${pr.max}`);
-    check("muestra: solo se piden archivos estáticos /voices/*.mp3", pr.plays.length >= 14 && pr.plays.every((s) => (ELEVEN ? /\/voices\/elevenlabs\/[A-Za-z0-9]{20}\.mp3$/ : XAI ? /\/voices\/xai\/[a-z]+\.mp3$/ : /\/voices\/[a-z]+\.mp3$/).test(s)), `${pr.plays.length} reproducciones`);
-    check("muestra: escuchar no llama a Venice (0 llamadas de pago)", paidCalls(await get(VEN, "/__state")) === venBefore);
-    const sample = await A.api.get(`${BASE}/voices/${WARM_SAMPLE}`);
-    check("muestra: el archivo se sirve como audio/mpeg", sample.status() === 200 && /audio\/mpeg/.test(sample.headers()["content-type"] ?? ""), `${sample.status()} ${sample.headers()["content-type"]}`);
-    const anon = await (await browser.newContext()).request.get(`${BASE}/voices/${WARM_SAMPLE}`, { maxRedirects: 0 });
-    check("muestra: sin la puerta de edad no se sirve", anon.status() !== 200, String(anon.status()));
-
-    // 5. Elegir y guardar.
-    await p.locator('li[data-voice="f-calida"] label').click();
-    check("editar: al elegir una voz del grupo se puede guardar", (await p.getByTestId("voice-required").count()) === 0 && (await save.isEnabled()));
-    check("editar: indicador de selección en la tarjeta elegida", await p.locator('li[data-voice="f-calida"] input[type=radio]').isChecked());
+    // Elegir otra voz del grupo y guardar: identidad, edad, aspecto y retrato intactos.
+    const otherNb = (await ids()).find((id) => id !== rowA.voice_id);
+    const beforeA = await row(pidA);
+    await p.locator(`li[data-voice="${otherNb}"] label`).click();
+    check("editar: al elegir otra voz del grupo se puede guardar", await save.isEnabled());
     await save.click();
     await p.waitForSelector("text=/Se han guardado los cambios/", { timeout: 10000 });
     rowA = await row(pidA);
-    check("guardar: identidad y voz nuevas persistidas", rowA.identity === "woman" && rowA.voice_id === "f-calida", `${rowA.identity} ${rowA.voice_id}`);
-    check("guardar: el retrato no cambia", typeof rowA.portrait_path === "string" && rowA.portrait_path.endsWith("portrait.webp"));
+    check("guardar: la voz nueva persiste y la identidad, la edad, la descripción y el retrato no cambian",
+      rowA.voice_id === otherNb && rowA.identity === "nonbinary" && rowA.age === beforeA.age && rowA.appearance === beforeA.appearance && rowA.portrait_path === beforeA.portrait_path,
+      `${rowA.voice_id} ${rowA.identity}`);
     await p.getByRole("button", { name: "Editar" }).click();
     await p.waitForSelector("text=Escucha las muestras");
-    check("editar de nuevo: aparece la identidad y la voz guardadas", (await p.getByRole("radio", { name: "Mujer" }).isChecked()) && (await p.locator('li[data-voice="f-calida"] input[type=radio]').isChecked()));
+    check("editar de nuevo: aparece la voz guardada", await p.locator(`li[data-voice="${otherNb}"] input[type=radio]`).isChecked());
     // Al cerrar la edición se detiene cualquier muestra.
-    await btnFor("f-calida").click();
+    await p.locator(`li[data-voice="${otherNb}"] button`).click();
     await p.waitForTimeout(400);
-    await p.getByRole("button", { name: "Editar" }).click();
+    await p.getByRole("button", { name: "Cancelar" }).click();
     await p.waitForTimeout(300);
     check("cerrar la edición detiene la muestra", await p.evaluate(() => [...window.__audio.els].every((e) => e.paused)));
 
-    // API: incoherencias rechazadas.
-    r = await A.api.patch(`${BASE}/api/partners/${pidA}`, { headers: ORIGIN, data: { identity: "man" } });
-    check("API: cambiar la identidad sin una voz de su grupo → 400 voice_identity_mismatch", r.status() === 400 && (await r.json()).code === "voice_identity_mismatch");
+    // API: los rasgos permanentes no se pueden cambiar; la voz debe ser de su grupo.
+    for (const [label, data] of [
+      ["identidad", { identity: "man" }],
+      ["identidad no válida", { identity: "otro" }],
+      ["descripción física", { appearance: "Mujer rubia de ojos azules y pelo largo" }],
+      ["edad", { age: 45 }],
+      ["retrato", { portrait: "data:image/webp;base64,AAAA", portraitPath: "x/portrait.webp" }],
+      ["nombre + identidad (todo o nada)", { name: "Otro nombre", identity: "woman" }],
+    ]) {
+      r = await A.api.patch(`${BASE}/api/partners/${pidA}`, { headers: ORIGIN, data });
+      const jr = await r.json();
+      check(`API: cambiar ${label} → 400 immutable_field`, r.status() === 400 && jr.code === "immutable_field", `${r.status()} ${jr.code}`);
+    }
     r = await A.api.patch(`${BASE}/api/partners/${pidA}`, { headers: ORIGIN, data: { voiceId: "m-grave" } });
-    check("API: voz de otra identidad → 400", r.status() === 400);
-    r = await A.api.patch(`${BASE}/api/partners/${pidA}`, { headers: ORIGIN, data: { identity: "otro" } });
-    check("API: identidad no válida → 400", r.status() === 400);
-    rowA = await row(pidA);
-    check("API: tras los rechazos no cambia nada", rowA.identity === "woman" && rowA.voice_id === "f-calida");
+    check("API: voz de otra identidad → 400 voice_identity_mismatch", r.status() === 400 && (await r.json()).code === "voice_identity_mismatch");
+    const afterRejects = await row(pidA);
+    check("API: tras los rechazos no cambia nada", JSON.stringify(afterRejects) === JSON.stringify(rowA), `${afterRejects.name} ${afterRejects.identity} ${afterRejects.voice_id}`);
 
-    // 6. Pareja anterior a 0024 (sin identidad, 320 px): conserva voz y chat; puede completar la identidad.
+    // 4. Pareja anterior a 0024 (sin identidad, 320 px): conserva voz y chat; la identidad sigue «Sin indicar» y puede
+    //    elegir cualquiera de las 12 voces (tres grupos). Aquí se prueban también las muestras.
     const B = await account(browser, 2, { width: 320, height: 568 });
     const legacy = (await post(SB, "/__seed", { user: B.uid, portrait: fs.readFileSync(PORTRAIT).toString("base64"), name: "Lucía" })).character;
     const before = await row(legacy);
@@ -247,30 +192,79 @@ async function account(browser, label, viewport) {
     check("antigua: el chat funciona sin identidad", await q.waitForSelector('textarea[aria-label^="Mensaje para"]', { timeout: 15000 }).then(() => true).catch(() => false));
     await q.goto(`${BASE}/parejas`);
     await q.getByRole("button", { name: "Editar" }).click();
-    await q.waitForSelector("text=Sin indicar");
-    check("antigua: identidad sin marcar y aviso de que el chat sigue funcionando", (await q.getByRole("radio", { checked: true }).count()) === 0 && /chat funciona con normalidad/.test(await q.locator("main").innerText()));
-    check("antigua: muestra su voz actual sin tarjetas hasta elegir identidad", new RegExp(`Voz actual: ${L.calida}`).test(await q.locator("main").innerText()) && (await q.locator("li[data-voice]").count()) === 0);
+    await q.waitForSelector("text=Escucha las muestras");
+    check("antigua: identidad «Sin indicar» en modo lectura", /Género\s*Sin indicar/.test(await q.getByTestId("partner-permanent").innerText()) && (await q.getByRole("radio", { name: "Mujer" }).count()) === 0);
+    check("antigua: 12 tarjetas de voz en tres grupos y su voz actual seleccionada",
+      (await ids(q)).length === 12 && /MUJER|Mujer/.test(await q.getByTestId("edit-partner").innerText()) && (await q.locator('li[data-voice="f-calida"] input[type=radio]').isChecked()));
     await shot(q, "editar-320-antigua");
     check("antigua: sin desbordamiento horizontal a 320 px", await noOverflow(q));
-    // Guardar solo el nombre no exige identidad.
-    await q.locator("main input:not([type=radio])").first().fill("Lucía M.");
+
+    // Reproducción: estados, pausa, una sola a la vez, sin Venice.
+    const venBefore = paidCalls(await get(VEN, "/__state"));
+    const listenReqs = [];
+    const onReq = (r) => listenReqs.push(r.url());
+    q.on("request", onReq);
+    const btnFor = (id) => q.locator(`li[data-voice="${id}"] button`);
+    await btnFor("f-calida").click();
+    await q.waitForFunction(() => document.querySelector('li[data-voice="f-calida"] button')?.getAttribute("aria-label")?.startsWith("Pausar"), null, { timeout: 10000 });
+    await q.waitForFunction(() => window.__audio.maxConcurrent >= 1, null, { timeout: 10000 }).catch(() => {});
+    check("muestra: «Escuchar» reproduce la muestra (estado reproduciendo)", (await btnFor("f-calida").getAttribute("aria-label")) === `Pausar la muestra de la voz ${L.calida}`);
+    check("muestra: anuncio para lectores de pantalla", /Reproduciendo|Cargando/.test(await q.locator("[aria-live=polite]").last().innerText()));
+    await btnFor("f-calida").click();
+    await q.waitForFunction(() => document.querySelector('li[data-voice="f-calida"] button')?.getAttribute("aria-label")?.startsWith("Reanudar"), null, { timeout: 5000 }).catch(() => {});
+    check("muestra: se puede pausar (estado en pausa)", (await btnFor("f-calida").getAttribute("aria-label")) === `Reanudar la muestra de la voz ${L.calida}`);
+    await btnFor("f-calida").click();
+    await q.waitForFunction(() => document.querySelector('li[data-voice="f-calida"] button')?.getAttribute("aria-label")?.startsWith("Pausar"), null, { timeout: 5000 }).catch(() => {});
+    check("muestra: y reanudar", (await btnFor("f-calida").getAttribute("aria-label")) === `Pausar la muestra de la voz ${L.calida}`);
+    await btnFor("f-serena").click();
+    await q.waitForFunction(() => document.querySelector('li[data-voice="f-serena"] button')?.getAttribute("aria-label")?.startsWith("Pausar"), null, { timeout: 10000 }).catch(() => {});
+    check("muestra: empezar otra detiene la anterior", (await btnFor("f-calida").getAttribute("aria-label")) === `Escuchar la muestra de la voz ${L.calida}`);
+    check("muestra: la segunda voz se reproduce", (await btnFor("f-serena").getAttribute("aria-label")) === `Pausar la muestra de la voz ${L.serena}`);
+    // Las 12 tarjetas reproducen su muestra sin errores.
+    const played = [];
+    for (const id of await ids(q)) {
+      await btnFor(id).click();
+      const ok = await q
+        .waitForFunction((v) => document.querySelector(`li[data-voice="${v}"] button`)?.getAttribute("aria-label")?.startsWith("Pausar"), id, { timeout: 10000 })
+        .then(() => q.waitForFunction(() => [...window.__audio.els].some((e) => !e.paused && e.currentTime > 0.2), null, { timeout: 10000 }))
+        .then(() => true)
+        .catch(() => false);
+      played.push(`${id}:${ok ? "ok" : "NO"}`);
+    }
+    check("muestra: las 12 voces reproducen su archivo (avanza el audio)", played.length === 12 && played.every((x) => x.endsWith(":ok")), played.join(" "));
+    check("muestra: ninguna tarjeta en estado de error", (await q.locator("text=Muestra no disponible").count()) === 0);
+    const srcs = await q.evaluate(() => window.__audio.plays.map((s) => s.split("/").pop()));
+    check(`muestra: cada perfil pide la muestra de su voz de ${ELEVEN ? "ElevenLabs" : XAI ? "xAI" : "Gemini"}`, SAMPLE_NAMES.every((g) => srcs.includes(`${g}.mp3`)), [...new Set(srcs)].join(","));
+    await q.route(`**/voices/${DEEP_SAMPLE}`, (route) => route.fulfill({ status: 404, body: "" }));
+    await btnFor("f-calida").click();
+    await q.waitForTimeout(300);
+    await btnFor("f-profunda").click();
+    await q.waitForSelector('li[data-voice="f-profunda"] >> text=Muestra no disponible', { timeout: 10000 }).catch(() => {});
+    check("muestra: si falta el archivo se muestra el estado de error", (await q.locator('li[data-voice="f-profunda"]', { hasText: "Muestra no disponible" }).count()) === 1);
+    await q.unroute(`**/voices/${DEEP_SAMPLE}`);
+    q.off("request", onReq);
+    const apiReqs = listenReqs.filter((u) => u.includes("/api/"));
+    check("muestra: escuchar no hace ninguna petición a la API de Kascai (ni créditos ni TTS)", apiReqs.length === 0 && listenReqs.some((u) => u.includes("/voices/")), `${listenReqs.length} peticiones, ${apiReqs.length} a /api/`);
+    const pr = await probe(q);
+    check("muestra: nunca suenan dos a la vez (un único elemento de audio)", pr.max <= 1, `max=${pr.max}`);
+    check("muestra: solo se piden archivos estáticos /voices/*.mp3", pr.plays.length >= 14 && pr.plays.every((s) => (ELEVEN ? /\/voices\/elevenlabs\/[A-Za-z0-9]{20}\.mp3$/ : XAI ? /\/voices\/xai\/[a-z]+\.mp3$/ : /\/voices\/[a-z]+\.mp3$/).test(s)), `${pr.plays.length} reproducciones`);
+    check("muestra: escuchar no llama a Venice (0 llamadas de pago)", paidCalls(await get(VEN, "/__state")) === venBefore);
+    const sample = await B.api.get(`${BASE}/voices/${WARM_SAMPLE}`);
+    check("muestra: el archivo se sirve como audio/mpeg", sample.status() === 200 && /audio\/mpeg/.test(sample.headers()["content-type"] ?? ""), `${sample.status()} ${sample.headers()["content-type"]}`);
+    const anon = await (await browser.newContext()).request.get(`${BASE}/voices/${WARM_SAMPLE}`, { maxRedirects: 0 });
+    check("muestra: sin la puerta de edad no se sirve", anon.status() !== 200, String(anon.status()));
+
+    // Guardar solo el nombre, y después otra voz de cualquier grupo: la identidad sigue sin indicar.
+    await q.getByTestId("edit-partner").locator("input:not([type=radio])").fill("Lucía M.");
     await q.getByRole("button", { name: "Guardar cambios" }).click();
     await q.waitForSelector("text=/Se han guardado los cambios/", { timeout: 10000 });
     let rowB = await row(legacy);
-    check("antigua: editar solo el nombre conserva voz y deja la identidad sin indicar", rowB.name === "Lucía M." && rowB.voice_id === "f-calida" && (rowB.identity ?? null) === null);
-    // Completar la identidad: «Mujer» conserva su voz (ya es del grupo) y se puede guardar sin elegir otra.
+    check("antigua: editar solo el nombre conserva voz e identidad sin indicar", rowB.name === "Lucía M." && rowB.voice_id === "f-calida" && (rowB.identity ?? null) === null);
     await q.getByRole("button", { name: "Editar" }).click();
-    await q.getByRole("radio", { name: "Mujer" }).check({ force: true });
-    check("antigua: al elegir «Mujer» su voz actual aparece seleccionada", await q.locator('li[data-voice="f-calida"] input[type=radio]').isChecked());
-    await q.getByRole("radio", { name: "Hombre" }).check({ force: true });
-    check("antigua: con «Hombre» hay que elegir voz antes de guardar", await q.getByRole("button", { name: "Guardar cambios" }).isDisabled());
-    await shot(q, "editar-320-hombre");
-    check("editar: sin desbordamiento horizontal a 320 px con tarjetas", await noOverflow(q));
     await q.locator('li[data-voice="m-grave"] label').click();
     await q.getByRole("button", { name: "Guardar cambios" }).click();
-    // El aviso «Se han guardado los cambios» ya está visible por el guardado anterior: se espera al dato guardado.
-    for (let i = 0; i < 40; i++) { rowB = await row(legacy); if (rowB.identity === "man") break; await q.waitForTimeout(250); }
-    check("antigua: identidad completada y nueva voz guardadas; retrato intacto", rowB.identity === "man" && rowB.voice_id === "m-grave" && rowB.portrait_path === before.portrait_path, `${rowB.identity} ${rowB.voice_id}`);
+    for (let i = 0; i < 40; i++) { rowB = await row(legacy); if (rowB.voice_id === "m-grave") break; await q.waitForTimeout(250); }
+    check("antigua: voz nueva guardada; identidad sin indicar y retrato intacto", rowB.voice_id === "m-grave" && (rowB.identity ?? null) === null && rowB.portrait_path === before.portrait_path, `${rowB.identity} ${rowB.voice_id}`);
     const conv = await (await B.api.get(`${BASE}/api/companion?partner=${legacy}`)).json();
     check("antigua: la conversación sigue disponible tras editar", Array.isArray(conv.state?.messages));
   } catch (e) {
