@@ -367,6 +367,9 @@ const shot = async (p, name) => { if (SHOTS) await p.screenshot({ path: `${SHOTS
     await pB.waitForSelector("[data-notice=error]", { timeout: 10000 });
     check("envío fallido (sin red): el texto se conserva en el cuadro", (await box.inputValue()) === "Este mensaje no sale");
     check("envío fallido: el mensaje no queda como enviado", (await pB.locator("main").getByText("Este mensaje no sale").count()) === 0);
+    const failSlot = await slot();
+    check("envío fallido con el cuadro enfocado: vuelve el texto, se ve Enviar (usable) y el cuadro sigue enfocado",
+      failSlot.value === "Este mensaje no sale" && failSlot.send?.shown && !failSlot.send.locked && !failSlot.voice?.shown && failSlot.focus && failSlot.same, JSON.stringify(failSlot));
     await pB.unroute("**/api/chat");
     await box.fill("");
 

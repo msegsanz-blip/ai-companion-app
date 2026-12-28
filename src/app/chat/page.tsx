@@ -500,7 +500,7 @@ export default function ChatPage() {
       });
     } catch (e) {
       setMessages(base);
-      setInput(text);
+      restoreInput(text);
       setAttachment(image);
       if (e instanceof ApiError && (e.code === "partner_inactive" || e.code === "partner_selection_required")) {
         // La pareja dejó de estar entre las elegidas (cambio de plan en otro dispositivo): se recarga y se muestra la pantalla de elección.
@@ -529,6 +529,16 @@ export default function ChatPage() {
     if (res.media) await generateMedia(res.media.kind, res.media.request, { fromChat: true, list });
   }
 
+  /**
+   * Devuelve al cuadro un texto que no se pudo enviar. El contenido del cuadro cambia de todos modos (como al escribir),
+   * así que la fila se pone al día también con el cuadro enfocado: se ve Enviar y el cuadro recupera su alto.
+   */
+  function restoreInput(text: string) {
+    userEdited.current = true;
+    setInput(text);
+    setComposerShown({ input: text, busy: false });
+  }
+
   /** Accesos rápidos «Pedir foto / vídeo» (el texto escrito se usa como detalle). */
   async function requestMedia(kind: "image" | "video") {
     if (busy || !character || attachment) return;
@@ -539,7 +549,7 @@ export default function ChatPage() {
     setInput("");
     // Con la prestación incluida se genera directamente; sin ella, el servidor guarda una tarjeta bloqueada (sin coste).
     const ok = await generateMedia(kind, detail, { fromChat: false, list: messages });
-    if (!ok) setInput(detail);
+    if (!ok) restoreInput(detail);
   }
 
   async function generateMedia(
