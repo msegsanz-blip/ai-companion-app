@@ -167,12 +167,12 @@ export function ListenOffer({
           {busy ? <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-brand border-t-transparent" /> : <Icon name="voice" className="h-4 w-4 text-brand" />}
           {busy ? "Preparando la nota de voz…" : view.primary.label}
         </button>
-        {error && !busy && <p data-testid="listen-error" className="mt-1 text-xs text-ink-soft">{error}</p>}
+        {error && !busy && <p data-testid="listen-error" className="mt-1 text-xs text-bubble-partner-time">{error}</p>}
       </div>
     );
   }
   return (
-    <div data-testid="listen-offer" data-state="no-credits" className="mt-1.5 rounded-2xl bg-cream-2/70 px-3 py-2 text-[13px] leading-snug text-ink-soft">
+    <div data-testid="listen-offer" data-state="no-credits" className="mt-1.5 rounded-2xl bg-cream-2 px-3 py-2 text-[13px] leading-snug text-ink-soft">
       <p>{view.title}. Puedes seguir hablando por escrito.</p>
       <div className="mt-1 flex flex-wrap gap-x-3">
         <button type="button" data-testid="offer-primary" data-action={view.primary.action} onClick={() => onAction(view.primary.action, view.price)} className="min-h-8 font-semibold text-brand-deep underline underline-offset-2">

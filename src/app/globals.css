@@ -19,6 +19,13 @@
   --color-brand-deep: var(--brand-deep);
   --color-brand-soft: var(--brand-soft);
   --color-gold: var(--gold);
+  --color-bubble-partner: var(--bubble-partner);
+  --color-bubble-partner-text: var(--bubble-partner-text);
+  --color-bubble-partner-time: var(--bubble-partner-time);
+  --color-bubble-user: var(--bubble-user);
+  --color-bubble-user-text: var(--bubble-user-text);
+  --color-bubble-user-time: var(--bubble-user-time);
+  --color-bubble-user-line: var(--bubble-user-line);
 
   --shadow-soft: var(--shadow-soft);
   --shadow-lift: var(--shadow-lift);
@@ -38,6 +45,15 @@
   --brand-deep: oklch(0.42 0.13 8);
   --brand-soft: oklch(0.93 0.035 15);
   --gold: oklch(0.78 0.11 75);
+
+  /* Burbujas del chat: la pareja en granate frambuesa; el usuario en blanco con un borde sutil sobre el crema. */
+  --bubble-partner: #b23d60;
+  --bubble-partner-text: #ffffff;
+  --bubble-partner-time: #f6dce5;
+  --bubble-user: #ffffff;
+  --bubble-user-text: #30252a;
+  --bubble-user-time: #70666b;
+  --bubble-user-line: #e8dde0;
 
   --shadow-soft: 0 1px 0 0 oklch(1 0 0 / 70%) inset, 0 18px 50px -26px oklch(0.25 0.03 40 / 22%);
   --shadow-lift: 0 24px 60px -24px oklch(0.42 0.13 8 / 35%);

@@ -57,7 +57,24 @@ const fmtTime = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60
  * Reproductor de notas de voz (grabaciones del usuario y respuestas habladas de la pareja), con
  * reproducción, pausa, barra de progreso pulsable y reproducción automática opcional.
  */
-export function VoiceNotePlayer({ src, mine, label = "nota de voz", autoPlay = false }: { src: string; mine: boolean; label?: string; autoPlay?: boolean }) {
+/**
+ * `tone` (burbujas del chat): «dark» sobre la burbuja de la pareja (frambuesa), «light» sobre la del usuario (blanca).
+ * Sin `tone`, se ve como siempre según `mine` (p. ej. la escucha previa de la grabación en el pie).
+ */
+export function VoiceNotePlayer({
+  src,
+  mine,
+  tone,
+  label = "nota de voz",
+  autoPlay = false,
+}: {
+  src: string;
+  mine: boolean;
+  tone?: "dark" | "light";
+  label?: string;
+  autoPlay?: boolean;
+}) {
+  const onDark = tone ? tone === "dark" : mine;
   const audio = useRef<HTMLAudioElement>(null);
   // Reproducción automática al llegar, si el navegador la permite. Si la bloquea, el
   // reproductor ya está visible para iniciarla a mano.
@@ -76,7 +93,7 @@ export function VoiceNotePlayer({ src, mine, label = "nota de voz", autoPlay = f
         type="button"
         aria-label={playing ? `Pausar ${label}` : `Reproducir ${label}`}
         onClick={() => (playing ? audio.current?.pause() : void audio.current?.play())}
-        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition active:scale-95 ${mine ? "bg-paper text-ink" : "bg-brand text-paper"}`}
+        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition active:scale-95 ${onDark ? (tone ? "bg-white text-bubble-partner" : "bg-paper text-ink") : "bg-brand text-paper"}`}
       >
         <Icon name={playing ? "pause" : "play"} className={`h-4 w-4 ${playing ? "" : "ml-0.5"}`} />
       </button>
@@ -93,9 +110,9 @@ export function VoiceNotePlayer({ src, mine, label = "nota de voz", autoPlay = f
           const r = e.currentTarget.getBoundingClientRect();
           el.currentTime = ((e.clientX - r.left) / r.width) * duration;
         }}
-        className={`relative h-1.5 flex-1 cursor-pointer overflow-hidden rounded-full ${mine ? "bg-paper/30" : "bg-ink/10"}`}
+        className={`relative h-1.5 flex-1 cursor-pointer overflow-hidden rounded-full ${onDark ? "bg-paper/30" : "bg-ink/10"}`}
       >
-        <span className={`block h-full ${mine ? "bg-paper" : "bg-brand"}`} style={{ width: `${progress * 100}%` }} />
+        <span className={`block h-full ${onDark ? "bg-paper" : "bg-brand"}`} style={{ width: `${progress * 100}%` }} />
       </span>
       <span className="w-9 text-right text-[11px] tabular-nums opacity-70">{fmtTime(playing || time ? time : duration)}</span>
       <audio

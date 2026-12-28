@@ -1296,16 +1296,16 @@ function VoiceNotePanel({ rec, busy, onSend }: { rec: ReturnType<typeof useVoice
 function PendingBubble({ kind }: { kind: Exclude<Pending, null> }) {
   return (
     <div className="flex justify-start animate-rise" role="status">
-      <div className="flex items-center gap-2.5 rounded-3xl rounded-bl-md bg-paper px-4 py-3 text-sm text-ink-soft shadow-soft">
+      <div className="flex items-center gap-2.5 rounded-3xl rounded-bl-md bg-bubble-partner px-4 py-3 text-sm text-bubble-partner-time shadow-soft">
         {kind === "text" ? (
           <span className="flex gap-1" aria-label="Escribiendo">
             {[0, 1, 2].map((i) => (
-              <span key={i} className="h-2 w-2 animate-bounce rounded-full bg-ink-soft/60" style={{ animationDelay: `${i * 120}ms` }} />
+              <span key={i} className="h-2 w-2 animate-bounce rounded-full bg-bubble-partner-time/80" style={{ animationDelay: `${i * 120}ms` }} />
             ))}
           </span>
         ) : (
           <>
-            <span className="h-4 w-4 animate-spin rounded-full border-2 border-brand border-t-transparent" />
+            <span className="h-4 w-4 animate-spin rounded-full border-2 border-bubble-partner-text border-t-transparent" />
             {kind === "image" ? "Preparando su foto… (unos 20 s)" : kind === "voice" ? "Grabando un audio…" : "Preparando su vídeo…"}
           </>
         )}
@@ -1365,9 +1365,9 @@ function Bubble({
   if (m.status === "locked") {
     return (
       <div data-mid={m.id} className="flex animate-rise justify-start">
-        <div className="max-w-[82%] overflow-hidden rounded-3xl rounded-bl-md bg-paper text-ink shadow-soft sm:max-w-[70%]">
+        <div className="max-w-[82%] overflow-hidden rounded-3xl rounded-bl-md bg-bubble-partner text-bubble-partner-text shadow-soft sm:max-w-[70%]">
           {card}
-          <p className="px-4 py-1.5 text-right text-[10px] text-ink-soft">{time}</p>
+          <p className="px-4 py-1.5 text-right text-[10px] text-bubble-partner-time">{time}</p>
         </div>
       </div>
     );
@@ -1379,7 +1379,9 @@ function Bubble({
     <div className={`flex animate-rise ${mine ? "justify-end" : "justify-start"}`}>
       <div
         className={`max-w-[82%] overflow-hidden text-[15px] leading-relaxed sm:max-w-[70%] ${
-          mine ? "rounded-3xl rounded-br-md bg-ink text-paper" : "rounded-3xl rounded-bl-md bg-paper text-ink shadow-soft"
+          mine
+            ? "rounded-3xl rounded-br-md border border-bubble-user-line bg-bubble-user text-bubble-user-text"
+            : "rounded-3xl rounded-bl-md bg-bubble-partner text-bubble-partner-text shadow-soft"
         }`}
       >
         {m.kind === "image" && m.mediaUrl && m.locked && (
@@ -1416,21 +1418,21 @@ function Bubble({
         )}
         {m.kind === "audio" && m.mediaUrl && (
           <div className="px-3 pt-3">
-            <VoiceNotePlayer src={m.mediaUrl} mine={mine} />
+            <VoiceNotePlayer src={m.mediaUrl} mine={mine} tone={mine ? "light" : "dark"} />
           </div>
         )}
         {/* Respuesta de la pareja convertida en voz: solo el reproductor; la transcripción, a petición. */}
         {m.audioUrl && (
           <div className="px-3 pt-3">
-            <VoiceNotePlayer src={m.audioUrl} mine={false} label={`audio de ${name}`} autoPlay={autoPlay} />
+            <VoiceNotePlayer src={m.audioUrl} mine={false} tone="dark" label={`audio de ${name}`} autoPlay={autoPlay} />
           </div>
         )}
         <div className="px-4 py-2.5">
-          {m.kind === "audio" && m.status === "pending" && <p className={`text-sm ${mine ? "text-paper/70" : "text-ink-soft"}`}>Transcribiendo…</p>}
+          {m.kind === "audio" && m.status === "pending" && <p className={`text-sm ${mine ? "text-bubble-user-time" : "text-bubble-partner-time"}`}>Transcribiendo…</p>}
           {/* Notas de voz (del usuario o de la pareja): la transcripción queda oculta hasta que se abre. */}
           {m.content && m.status !== "pending" && (voiced ? <Transcript text={m.content} mine={mine} /> : <p className="whitespace-pre-wrap">{m.content}</p>)}
           {listen}
-          <p className={`mt-0.5 text-right text-[10px] ${mine ? "text-paper/60" : "text-ink-soft"}`}>{time}</p>
+          <p className={`mt-0.5 text-right text-[10px] ${mine ? "text-bubble-user-time" : "text-bubble-partner-time"}`}>{time}</p>
         </div>
       </div>
     </div>
@@ -1446,7 +1448,7 @@ function Transcript({ text, mine }: { text: string; mine: boolean }) {
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        className={`text-[12px] font-semibold underline-offset-2 hover:underline ${mine ? "text-paper/75" : "text-ink-soft"}`}
+        className={`text-[12px] font-semibold underline-offset-2 hover:underline ${mine ? "text-bubble-user-time" : "text-bubble-partner-time"}`}
       >
         {open ? "Ocultar transcripción" : "Ver transcripción"}
       </button>
