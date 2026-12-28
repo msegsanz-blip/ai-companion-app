@@ -1418,13 +1418,13 @@ function Bubble({
         )}
         {m.kind === "audio" && m.mediaUrl && (
           <div className="px-3 pt-3">
-            <VoiceNotePlayer src={m.mediaUrl} mine={mine} tone={mine ? "light" : "dark"} />
+            <VoiceNotePlayer src={m.mediaUrl} mine={mine} tone="light" />
           </div>
         )}
         {/* Respuesta de la pareja convertida en voz: solo el reproductor; la transcripción, a petición. */}
         {m.audioUrl && (
           <div className="px-3 pt-3">
-            <VoiceNotePlayer src={m.audioUrl} mine={false} tone="dark" label={`audio de ${name}`} autoPlay={autoPlay} />
+            <VoiceNotePlayer src={m.audioUrl} mine={false} tone="light" label={`audio de ${name}`} autoPlay={autoPlay} />
           </div>
         )}
         <div className="px-4 py-2.5">

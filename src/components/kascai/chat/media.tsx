@@ -58,7 +58,7 @@ const fmtTime = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60
  * reproducción, pausa, barra de progreso pulsable y reproducción automática opcional.
  */
 /**
- * `tone` (burbujas del chat): «dark» sobre la burbuja de la pareja (frambuesa), «light» sobre la del usuario (blanca).
+ * `tone` (burbujas del chat): «light» sobre burbujas claras (pareja y usuario); «dark» para fondos oscuros.
  * Sin `tone`, se ve como siempre según `mine` (p. ej. la escucha previa de la grabación en el pie).
  */
 export function VoiceNotePlayer({

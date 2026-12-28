@@ -46,10 +46,10 @@
   --brand-soft: oklch(0.93 0.035 15);
   --gold: oklch(0.78 0.11 75);
 
-  /* Burbujas del chat: la pareja en granate frambuesa; el usuario en blanco con un borde sutil sobre el crema. */
-  --bubble-partner: #b23d60;
-  --bubble-partner-text: #ffffff;
-  --bubble-partner-time: #f6dce5;
+  /* Burbujas del chat: la pareja en frambuesa suavizado con texto oscuro; el usuario en blanco con un borde sutil. */
+  --bubble-partner: #cfa1ae;
+  --bubble-partner-text: #30252a;
+  --bubble-partner-time: #57414a;
   --bubble-user: #ffffff;
   --bubble-user-text: #30252a;
   --bubble-user-time: #70666b;
