@@ -262,10 +262,39 @@ const shot = async (p, name) => { if (SHOTS) await p.screenshot({ path: `${SHOTS
     await box.fill("Respuesta lenta");
     await pB.click("[aria-label=Enviar]");
     await pB.waitForTimeout(300);
-    check("con una respuesta en curso, el nombre no abre el cambio de pareja", await pB.getByRole("button", { name: /Cambiar de pareja/ }).isDisabled());
+    const switchBtn = pB.getByRole("button", { name: /Cambiar de pareja/ });
+    await switchBtn.click({ force: true }); // force: Playwright no pulsa elementos con aria-disabled; un dedo sí
+    await pB.waitForTimeout(150);
+    check("con una respuesta en curso, el nombre no abre el cambio de pareja", (await switchBtn.getAttribute("aria-disabled")) === "true" && (await switchBtn.getAttribute("aria-expanded")) !== "true" && (await pB.locator("#partner-switcher").count()) === 0);
     await idle(pB);
     await pB.unroute("**/api/chat");
-    check("terminada la respuesta, se puede volver a cambiar de pareja", await pB.getByRole("button", { name: /Cambiar de pareja/ }).isEnabled());
+    check("terminada la respuesta, se puede volver a cambiar de pareja", (await switchBtn.getAttribute("aria-disabled")) === null && (await switchBtn.isEnabled()));
+
+    // iPhone (ronda 3b, 2026-12-28): cambiar el atributo `disabled` de un botón mientras se escribe saca el cursor del
+    // cuadro en Safari. Mientras la pareja responde, los botones se bloquean con aria-disabled y nunca tocan `disabled`.
+    await pB.evaluate(() => {
+      window.__disabledChanges = 0;
+      new MutationObserver((ms) => (window.__disabledChanges += ms.length)).observe(document.querySelector("[data-chat-root]"), { attributes: true, subtree: true, attributeFilter: ["disabled"] });
+    });
+    await pB.route("**/api/chat", async (r) => { await new Promise((ok) => setTimeout(ok, 2000)); await r.continue(); });
+    let fileDialog = false;
+    pB.on("filechooser", () => (fileDialog = true));
+    await box.focus();
+    await box.fill("Otra respuesta lenta");
+    await pB.click("[aria-label=Enviar]");
+    await pB.waitForTimeout(300);
+    const lockedNow = await pB.evaluate(() => ["Adjuntar una foto", "Grabar nota de voz", "Pedir foto", "Pedir vídeo"].map((l) => [...document.querySelectorAll(`footer button[aria-label="${l}"]`)].map((b) => b.getAttribute("aria-disabled"))).flat());
+    const opacity = await pB.evaluate(() => getComputedStyle(document.querySelector('footer button[aria-label="Adjuntar una foto"]')).opacity);
+    await pB.locator('footer button[aria-label="Adjuntar una foto"]').click({ force: true });
+    await pB.locator('footer button[aria-label="Grabar nota de voz"]').click({ force: true });
+    await pB.waitForTimeout(200);
+    const recording = await pB.getByText(/Grabando|Escuchar/).count();
+    check("respuesta en curso: botones del pie bloqueados (aria-disabled), con el mismo aspecto, y sin efecto al pulsarlos", lockedNow.length >= 2 && lockedNow.every((v) => v === "true") && opacity === "0.4" && !fileDialog && recording === 0, JSON.stringify({ lockedNow, opacity, fileDialog, recording }));
+    await idle(pB);
+    await pB.unroute("**/api/chat");
+    await pB.waitForTimeout(300);
+    const after = await pB.evaluate(() => ({ changes: window.__disabledChanges, locked: document.querySelectorAll('footer [aria-disabled="true"], header [aria-disabled="true"]').length, focus: document.activeElement?.tagName }));
+    check("respuesta completa con el cuadro enfocado: ningún botón cambia `disabled`, se desbloquean y el foco sigue en el cuadro (tocar un botón bloqueado no lo quita)", after.changes === 0 && after.locked === 0 && after.focus === "TEXTAREA", JSON.stringify(after));
 
     // Con el cursor en el cuadro, pulsar el botón de un aviso funciona a la primera (el pie no se mueve bajo el dedo)
     await box.focus();

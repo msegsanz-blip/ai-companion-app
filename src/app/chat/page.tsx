@@ -809,14 +809,14 @@ export default function ChatPage() {
             <div className="relative flex min-w-0 flex-1">
               <button
                 type="button"
-                onClick={() => setSwitcher((v) => !v)}
-                disabled={busy || switching}
+                onClick={() => !(busy || switching) && setSwitcher((v) => !v)}
+                {...locked(busy || switching)}
                 aria-label={`${character.name}. Cambiar de pareja`}
                 aria-haspopup="menu"
                 aria-expanded={switcher}
                 aria-controls="partner-switcher"
                 title={busy ? "Espera a que termine la respuesta para cambiar de pareja" : "Cambiar de pareja"}
-                className="flex min-h-11 min-w-0 max-w-full touch-manipulation items-center gap-2.5 rounded-2xl py-1 pl-1 pr-2 text-left transition hover:bg-cream-2 disabled:cursor-default disabled:hover:bg-transparent"
+                className="flex min-h-11 min-w-0 max-w-full touch-manipulation items-center gap-2.5 rounded-2xl py-1 pl-1 pr-2 text-left transition hover:bg-cream-2 aria-disabled:cursor-default aria-disabled:hover:bg-transparent"
               >
                 {nameBlock}
               </button>
@@ -1014,10 +1014,10 @@ export default function ChatPage() {
               poca altura, pasan a iconos dentro de la fila del compositor. */}
           {!attachment && !typing && (
             <div data-chips className="mb-2 flex gap-2 overflow-x-auto [scrollbar-width:none] [@media(max-height:500px)]:hidden">
-              <Chip onClick={() => requestMedia("image")} disabled={busy} icon="photo">
+              <Chip onClick={() => requestMedia("image")} {...locked(busy)} icon="photo">
                 Pedir foto
               </Chip>
-              <Chip onClick={() => requestMedia("video")} disabled={busy} icon="video">
+              <Chip onClick={() => requestMedia("video")} {...locked(busy)} icon="video">
                 Pedir vídeo
               </Chip>
             </div>
@@ -1046,10 +1046,10 @@ export default function ChatPage() {
                 <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => void pickPhoto(e.target.files?.[0])} />
                 <button
                   type="button"
-                  onClick={() => fileRef.current?.click()}
-                  disabled={busy}
+                  onClick={() => !busy && fileRef.current?.click()}
+                  {...locked(busy)}
                   aria-label="Adjuntar una foto"
-                  className="flex h-12 w-11 shrink-0 items-center justify-center rounded-full text-ink-soft transition hover:bg-cream-2 disabled:opacity-40 sm:w-12"
+                  className="flex h-12 w-11 shrink-0 items-center justify-center rounded-full text-ink-soft transition hover:bg-cream-2 aria-disabled:opacity-40 sm:w-12"
                 >
                   <Icon name="image" className="h-6 w-6" />
                 </button>
@@ -1057,10 +1057,10 @@ export default function ChatPage() {
             )}
             {!attachment && (
               <span className="hidden shrink-0 [@media(max-height:500px)]:flex">
-                <button type="button" onClick={() => requestMedia("image")} disabled={busy} aria-label="Pedir foto" className="flex h-12 w-11 items-center justify-center rounded-full text-brand hover:bg-cream-2 disabled:opacity-40">
+                <button type="button" onClick={() => requestMedia("image")} {...locked(busy)} aria-label="Pedir foto" className="flex h-12 w-11 items-center justify-center rounded-full text-brand hover:bg-cream-2 aria-disabled:opacity-40">
                   <Icon name="photo" className="h-5 w-5" />
                 </button>
-                <button type="button" onClick={() => requestMedia("video")} disabled={busy} aria-label="Pedir vídeo" className="flex h-12 w-11 items-center justify-center rounded-full text-brand hover:bg-cream-2 disabled:opacity-40">
+                <button type="button" onClick={() => requestMedia("video")} {...locked(busy)} aria-label="Pedir vídeo" className="flex h-12 w-11 items-center justify-center rounded-full text-brand hover:bg-cream-2 aria-disabled:opacity-40">
                   <Icon name="video" className="h-5 w-5" />
                 </button>
               </span>
@@ -1093,9 +1093,10 @@ export default function ChatPage() {
             {features.voiceNotes && !input.trim() && !attachment ? (
               <button
                 type="button"
-                disabled={busy}
+                {...locked(busy)}
                 aria-label="Grabar nota de voz"
                 onClick={async () => {
+                  if (busy) return;
                   if (!canRecordVoice()) return flash("Este navegador no permite grabar audio.");
                   try {
                     clearNotice();
@@ -1104,19 +1105,23 @@ export default function ChatPage() {
                     flash("No se puede acceder al micrófono. Revisa los permisos del navegador.");
                   }
                 }}
-                className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-brand text-paper shadow-lift transition active:scale-95 disabled:bg-ink/15 disabled:text-ink-soft disabled:shadow-none"
+                className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-brand text-paper shadow-lift transition active:scale-95 aria-disabled:bg-ink/15 aria-disabled:text-ink-soft aria-disabled:shadow-none aria-disabled:active:scale-100"
               >
                 <Icon name="voice" className="h-5 w-5" />
               </button>
             ) : (
               <button
                 type="submit"
-                disabled={(!input.trim() && !attachment) || busy}
+                {...locked((!input.trim() && !attachment) || busy)}
                 aria-label="Enviar"
+                // Bloqueado: no envía (sendMessage también lo comprueba).
+                onClick={(e) => {
+                  if ((!input.trim() && !attachment) || busy) e.preventDefault();
+                }}
                 // Enviar no cierra el teclado: el foco se queda en el cuadro de texto.
                 onPointerDown={(e) => e.preventDefault()}
                 onMouseDown={(e) => e.preventDefault()}
-                className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-brand text-paper shadow-lift transition active:scale-95 disabled:bg-ink/15 disabled:text-ink-soft disabled:shadow-none"
+                className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-brand text-paper shadow-lift transition active:scale-95 aria-disabled:bg-ink/15 aria-disabled:text-ink-soft aria-disabled:shadow-none aria-disabled:active:scale-100"
               >
                 <Icon name="send" className="h-5 w-5" />
               </button>
@@ -1158,12 +1163,25 @@ function omit<T>(record: Record<string, T>, key: string): Record<string, T> {
   return next;
 }
 
+/**
+ * Botones que se bloquean mientras la pareja responde (`busy`). Se marcan con `aria-disabled` y cada acción lo
+ * comprueba, en lugar de cambiar el atributo `disabled`: en Safari (iPhone), activar o desactivar con `disabled` un
+ * botón mientras se escribe saca el cursor del cuadro de texto (probado en un iPhone real, ronda 3b del 2026-12-28:
+ * solo fallaban las pruebas que cambiaban `disabled`). Mismo aspecto y mismo bloqueo; los lectores de pantalla siguen
+ * anunciándolos como no disponibles. Si el botón ya tiene su propio onPointerDown/onMouseDown, debe ir después.
+ */
+function locked(off: boolean) {
+  // Como un botón `disabled`: tocarlo mientras está bloqueado no le da el foco (el teclado sigue abierto).
+  const keepFocus = off ? (e: React.SyntheticEvent) => e.preventDefault() : undefined;
+  return { "aria-disabled": off || undefined, onPointerDown: keepFocus, onMouseDown: keepFocus } as const;
+}
+
 function Chip({ children, icon, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { icon: "photo" | "video" }) {
   return (
     <button
       type="button"
       {...props}
-      className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-line bg-cream px-3.5 text-sm font-medium text-ink transition hover:bg-cream-2 active:scale-95 disabled:opacity-40"
+      className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-line bg-cream px-3.5 text-sm font-medium text-ink transition hover:bg-cream-2 active:scale-95 aria-disabled:opacity-40 aria-disabled:active:scale-100"
     >
       <Icon name={icon} className="h-4 w-4 text-brand" />
       {children}

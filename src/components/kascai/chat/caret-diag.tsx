@@ -24,8 +24,9 @@ import { createPortal } from "react-dom";
  * foco, sin tocar nada más. Cada toque en el panel anota si el cuadro conserva el foco («foco tras el toque: sí/no»).
  * Sigue registrando lo que ocurre con mensajes reales. Nunca registra ni envía el texto escrito.
  */
-type Test = "1 Nada" | "2 Botones" | "3 Mensaje" | "4 Lista" | "5 Todo";
-const TESTS: Test[] = ["1 Nada", "2 Botones", "3 Mensaje", "4 Lista", "5 Todo"];
+// 6 = lo mismo que 5, pero bloqueando los botones como lo hace ahora el chat (aria-disabled, sin tocar `disabled`).
+type Test = "1 Nada" | "2 Botones" | "3 Mensaje" | "4 Lista" | "5 Todo" | "6 Corregido";
+const TESTS: Test[] = ["1 Nada", "2 Botones", "3 Mensaje", "4 Lista", "5 Todo", "6 Corregido"];
 const STORE = "kascai-caret-diag4";
 
 type Result = { test: Test | "real"; verdict: "bien" | "mal" };
@@ -56,7 +57,17 @@ function runTest(test: Test, el: HTMLTextAreaElement, log: (s: string) => void) 
       log("botones reactivados");
     }, 600);
   }
-  if (test === "3 Mensaje" || test === "5 Todo") {
+  if (test === "6 Corregido") {
+    // Como hace ahora el chat al enviar y al llegar la respuesta: aria-disabled, sin tocar el atributo `disabled`.
+    const buttons = formButtons(el).filter((b) => b.getAttribute("aria-disabled") !== "true");
+    buttons.forEach((b) => b.setAttribute("aria-disabled", "true"));
+    log(`botones bloqueados con aria-disabled (${buttons.length})`);
+    setTimeout(() => {
+      buttons.forEach((b) => b.removeAttribute("aria-disabled"));
+      log("botones desbloqueados (aria-disabled)");
+    }, 600);
+  }
+  if (test === "3 Mensaje" || test === "5 Todo" || test === "6 Corregido") {
     const list = main?.firstElementChild;
     const last = list?.lastElementChild;
     if (list && last) {
@@ -68,7 +79,7 @@ function runTest(test: Test, el: HTMLTextAreaElement, log: (s: string) => void) 
       log(`burbuja añadida (alto ${Math.round(bubble.getBoundingClientRect().height)})`);
     }
   }
-  if (test === "4 Lista" || test === "5 Todo") {
+  if (test === "4 Lista" || test === "5 Todo" || test === "6 Corregido") {
     if (main) {
       main.scrollTop = Math.max(0, main.scrollTop - 300);
       requestAnimationFrame(() => main.scrollTo({ top: main.scrollHeight, behavior: "smooth" }));
@@ -142,9 +153,10 @@ export function CaretDiag({ textRef }: { textRef: RefObject<HTMLTextAreaElement 
     });
     if (content) moMsgs.observe(content, { childList: true });
     const moFoot = new MutationObserver((ms) => {
-      if (ms.some((m) => m.attributeName === "disabled")) add("botones del pie (cambio)");
+      if (ms.some((m) => m.attributeName === "disabled")) add("botones del pie: cambia `disabled`");
+      else if (ms.some((m) => m.attributeName === "aria-disabled")) add("botones del pie: cambia aria-disabled");
     });
-    if (foot) moFoot.observe(foot, { attributes: true, subtree: true, attributeFilter: ["disabled"] });
+    if (foot) moFoot.observe(foot, { attributes: true, subtree: true, attributeFilter: ["disabled", "aria-disabled"] });
     el.addEventListener("focus", onFocus);
     el.addEventListener("click", onFocus);
     el.addEventListener("blur", onBlur);
@@ -187,7 +199,7 @@ export function CaretDiag({ textRef }: { textRef: RefObject<HTMLTextAreaElement 
   return createPortal(
     <div data-caret-diag style={{ top }} className="fixed inset-x-1 z-[60] rounded-xl border border-ink/20 bg-paper/95 p-2 text-[10px] leading-tight text-ink shadow-lift">
       <div className="mb-1 flex flex-wrap items-center gap-1">
-        <span className="font-semibold">Ronda 3b</span>
+        <span className="font-semibold">Ronda 4</span>
         {TESTS.map((t) => (
           <button key={t} type="button" onPointerDown={keep} onClick={() => (tapped(t), arm(t))} className={`${btn} ${t === armed ? "bg-brand text-paper" : ""}`}>
             {t}
