@@ -17,7 +17,7 @@ import type { Character, ChatMessage, StorageMode } from "@/lib/types";
 import { formatDuration, timeStatusFromJson, timeView, type TimeStatus } from "@/lib/kascai/quotas";
 import { useActivityHeartbeat } from "@/lib/client/heartbeat";
 import { composerHeight, composerMaxHeight, noticeQueue } from "@/lib/kascai/chat-ui";
-import { CaretDiag, caretDiagEnabled, caretDiagState } from "@/components/kascai/chat/caret-diag";
+import { CaretDiag, caretDiagEnabled } from "@/components/kascai/chat/caret-diag";
 import { InfoSheet, useChatScroll, useKeyboardViewport } from "@/components/kascai/chat/layout";
 import { useConfirmSheet } from "@/components/kascai/sheet";
 import { ListenOffer, LockedCard } from "@/components/kascai/chat/locked-card";
@@ -797,8 +797,7 @@ export default function ChatPage() {
       // Con el teclado de iPhone, el chat se coloca con `top` (posición real) y nunca con `transform`: Safari no vuelve a
       // dibujar el cursor de un campo enfocado cuando se desplaza con transform un contenedor suyo, y el cursor se
       // quedaba en la posición anterior, por encima del cuadro de texto.
-      // TEMPORAL (diagnóstico del cursor, variante E): el chat no sigue el desplazamiento de Safari.
-      style={keyboard ? { height: keyboard.height, top: caretDiag && caretDiagState.variant === "E" ? 0 : keyboard.top } : undefined}
+      style={keyboard ? { height: keyboard.height, top: keyboard.top } : undefined}
     >
       {/* Cabecera: atrás · pareja (tocar para cambiar) · información · cuenta */}
       <header data-state={busy ? "busy" : "idle"} className="z-20 shrink-0 border-b border-line/80 bg-paper/90 pt-[env(safe-area-inset-top)] backdrop-blur-xl">

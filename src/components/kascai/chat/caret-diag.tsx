@@ -9,68 +9,85 @@ import { createPortal } from "react-dom";
  * Solo existe fuera de Production (NEXT_PUBLIC_CARET_DIAG, fijado en next.config a partir de VERCEL_ENV) y solo se
  * activa con `?diag=cursor` en la URL. Sin ese parámetro el chat se comporta exactamente igual que siempre.
  *
- * Ronda 2 (2026-12-28). Las cuatro variantes de la ronda 1 fallaron en el iPhone y en todos los intentos Safari
- * desplazó la página. Esta ronda registra los VALORES (no solo el nombre del evento), con su hora, para saber qué se
- * mueve justo antes de que el cursor se descoloque y quién lo mueve primero:
- *  - Safari: eventos `scroll` de la ventana y `resize`/`scroll` de visualViewport (scrollY, offsetTop, pageTop, alto).
- *  - La app: cambios de `top`/`height` del contenedor del chat (respuesta de la app al teclado).
- *  - El cuadro de texto: posición en pantalla y en la página; mensajes nuevos, botones del pie y `selectionchange`.
- * Al pulsar «Mal» se congela el registro y se calcula qué ha cambiado desde el último `selectionchange` (la última vez
- * que Safari colocó el cursor). Nunca registra ni envía el texto escrito.
- *
- * Variantes (pruebas para separar causas, no correcciones):
- *  - A: la app actual.
- *  - E: el chat NO sigue el desplazamiento de Safari (solo ajusta su alto al teclado). Si el cursor queda bien, el
- *       desencadenante es que la app mueve el chat cuando Safari desplaza la vista.
- *  - F: mientras se escribe, si Safari desplaza la página, se devuelve al principio (scrollTo(0, 0)). Si el cursor
- *       queda bien, el desencadenante es el propio desplazamiento de Safari.
+ * Ronda 3 (2026-12-28). La ronda 2 demostró en el iPhone que, al llegar el mensaje, NO cambia ninguna posición (página,
+ * vista, chat y cuadro: Δ0) y que el fallo sigue aunque Safari no desplace la página (F). Lo único que pasa entonces
+ * es: entra un mensaje en la lista, se reactivan los botones del pie (atributo `disabled`) y la lista baja.
+ * Esta ronda reproduce cada cambio POR SEPARADO, sin enviar mensajes ni gastar nada, con el teclado abierto y sin
+ * quitar el foco al cuadro, para ver cuál descoloca el cursor:
+ *  1 Nada        control (pulsar el panel no debe mover el cursor).
+ *  2 Botones     desactiva y reactiva los botones del pie, como al empezar y terminar una respuesta.
+ *  3 Mensaje     añade una burbuja de prueba al final de la lista (solo en pantalla; se quita con «Limpiar»).
+ *  4 Lista       sube la lista 300 px y la vuelve a bajar con animación, como al llegar un mensaje.
+ *  5 Todo        2 + 3 + 4 a la vez (debe reproducir el fallo real).
+ * Sigue registrando lo que ocurre con mensajes reales. Nunca registra ni envía el texto escrito.
  */
-export type CaretVariant = "A" | "E" | "F";
-const VARIANTS: CaretVariant[] = ["A", "E", "F"];
-const STORE = "kascai-caret-diag3";
+type Test = "1 Nada" | "2 Botones" | "3 Mensaje" | "4 Lista" | "5 Todo";
+const TESTS: Test[] = ["1 Nada", "2 Botones", "3 Mensaje", "4 Lista", "5 Todo"];
+const STORE = "kascai-caret-diag4";
 
-/** Leído por la página del chat: con la variante E, el contenedor no sigue el desplazamiento de Safari. */
-export const caretDiagState: { variant: CaretVariant } = { variant: "A" };
-
-type Episode = { v: CaretVariant; lines: string[]; delta?: string; verdict?: "bien" | "mal" };
+type Result = { test: Test | "real"; verdict: "bien" | "mal" };
 
 export const caretDiagEnabled = () =>
   process.env.NEXT_PUBLIC_CARET_DIAG === "1" && typeof window !== "undefined" && new URLSearchParams(window.location.search).get("diag") === "cursor";
 
-function loadSaved(): { variant: CaretVariant; done: Episode[] } {
+function loadSaved(): Result[] {
   try {
-    const saved = JSON.parse(sessionStorage.getItem(STORE) ?? "null") as { variant?: CaretVariant; done?: Episode[] } | null;
-    return { variant: saved?.variant && VARIANTS.includes(saved.variant) ? saved.variant : "A", done: Array.isArray(saved?.done) ? saved.done.slice(-9) : [] };
+    const saved = JSON.parse(sessionStorage.getItem(STORE) ?? "null") as Result[] | null;
+    return Array.isArray(saved) ? saved.slice(-30) : [];
   } catch {
-    return { variant: "A", done: [] };
+    return [];
   }
 }
 
-type Snap = { sy: number; vt: number; vp: number; vh: number; rt: number; rh: number; ty: number; mh: number };
+const formButtons = (el: HTMLTextAreaElement) => [...(el.closest("footer")?.querySelectorAll<HTMLButtonElement>("button") ?? [])].filter((b) => !b.disabled);
+
+function runTest(test: Test, el: HTMLTextAreaElement, log: (s: string) => void) {
+  const main = document.querySelector("main");
+  if (test === "2 Botones" || test === "5 Todo") {
+    // Como al enviar: los botones del pie se desactivan y, al llegar la respuesta, se reactivan.
+    const buttons = formButtons(el);
+    buttons.forEach((b) => (b.disabled = true));
+    log(`botones desactivados (${buttons.length})`);
+    setTimeout(() => {
+      buttons.forEach((b) => (b.disabled = false));
+      log("botones reactivados");
+    }, 600);
+  }
+  if (test === "3 Mensaje" || test === "5 Todo") {
+    const list = main?.firstElementChild;
+    const last = list?.lastElementChild;
+    if (list && last) {
+      // Burbuja de prueba: copia visual del último mensaje, marcada para poder quitarla.
+      const bubble = last.cloneNode(true) as HTMLElement;
+      bubble.dataset.caretDiagBubble = "";
+      bubble.style.opacity = "0.5";
+      list.appendChild(bubble);
+      log(`burbuja añadida (alto ${Math.round(bubble.getBoundingClientRect().height)})`);
+    }
+  }
+  if (test === "4 Lista" || test === "5 Todo") {
+    if (main) {
+      main.scrollTop = Math.max(0, main.scrollTop - 300);
+      requestAnimationFrame(() => main.scrollTo({ top: main.scrollHeight, behavior: "smooth" }));
+      log("lista: sube 300 px y baja con animación");
+    }
+  }
+  if (test === "1 Nada") log("control: nada");
+}
 
 export function CaretDiag({ textRef }: { textRef: RefObject<HTMLTextAreaElement | null> }) {
   // Solo se monta en el navegador (tras comprobar ?diag=cursor), así que puede leer sessionStorage al iniciar.
-  const [variant, setVariant] = useState<CaretVariant>(() => loadSaved().variant);
-  const [done, setDone] = useState<Episode[]>(() => loadSaved().done);
-  const [live, setLive] = useState<Episode | null>(null);
-  const [frozen, setFrozen] = useState<Episode | null>(null);
+  const [results, setResults] = useState<Result[]>(loadSaved);
+  const [lines, setLines] = useState<string[]>([]);
+  const [last, setLast] = useState<Test | "real">("real");
   const [top, setTop] = useState(0);
-  const variantRef = useRef<CaretVariant>(variant);
-  const episode = useRef<Episode | null>(null);
-  const atSel = useRef<Snap | null>(null);
-  const readRef = useRef<() => Snap>(() => ({ sy: 0, vt: 0, vp: 0, vh: 0, rt: 0, rh: 0, ty: 0, mh: 0 }));
+  const t0 = useRef(0);
 
   useEffect(() => {
-    variantRef.current = variant;
-    caretDiagState.variant = variant;
-    sessionStorage.setItem(STORE, JSON.stringify({ variant, done }));
-  }, [variant, done]);
-  useEffect(
-    () => () => {
-      caretDiagState.variant = "A";
-    },
-    [],
-  );
+    sessionStorage.setItem(STORE, JSON.stringify(results));
+  }, [results]);
+
+  const log = (s: string) => setLines((l) => [...l, `${Math.round(performance.now() - t0.current)} ${s}`].slice(-12));
 
   // El panel sigue al área visible (con el teclado abierto, Safari puede desplazar la página).
   useEffect(() => {
@@ -85,166 +102,90 @@ export function CaretDiag({ textRef }: { textRef: RefObject<HTMLTextAreaElement 
     };
   }, []);
 
+  // Mensajes reales: se anota cuándo llegan y cuándo cambian los botones (sin el texto).
   useEffect(() => {
     const el = textRef.current;
     if (!el) return;
-    const main = document.querySelector("main");
-    const root = document.querySelector<HTMLElement>("[data-chat-root]");
+    const content = document.querySelector("main")?.firstElementChild;
     const foot = el.closest("footer");
-    const vv = window.visualViewport;
-    const read = (): Snap => {
-      const r = el.getBoundingClientRect();
-      const rr = root?.getBoundingClientRect();
-      return {
-        sy: Math.round(window.scrollY),
-        vt: Math.round(vv?.offsetTop ?? 0),
-        vp: Math.round(vv?.pageTop ?? 0),
-        vh: Math.round(vv?.height ?? 0),
-        rt: Math.round(rr?.top ?? 0),
-        rh: Math.round(rr?.height ?? 0),
-        ty: Math.round(r.top),
-        mh: Math.round(main?.scrollHeight ?? 0),
-      };
-    };
-    readRef.current = read;
-    let t0 = performance.now();
-    let raf = 0;
-    let prev = read();
-    const fmt = (s: Snap) => `sy${s.sy} vt${s.vt} vp${s.vp} vh${s.vh} | chat t${s.rt} h${s.rh} | cuadro y${s.ty}`;
-    const add = (what: string) => {
-      const ep = episode.current;
-      if (!ep || document.activeElement !== el) return;
-      ep.lines = [...ep.lines, `${Math.round(performance.now() - t0)} ${what}`].slice(-40);
-      setLive({ ...ep });
-    };
-    const undoPageScroll = () => {
-      // Variante F: deshacer el desplazamiento de Safari mientras se escribe.
-      if (variantRef.current === "F" && document.activeElement === el && (window.scrollY !== 0 || (vv?.offsetTop ?? 0) !== 0)) {
-        window.scrollTo(0, 0);
-        add("F: página devuelta a 0");
-      }
-    };
-    const onWinScroll = () => {
-      add(`SAFARI window.scroll → ${fmt(read())}`);
-      undoPageScroll();
-    };
-    const onVv = (e: Event) => {
-      add(`SAFARI vv.${e.type} → ${fmt(read())}`);
-      if (e.type === "scroll") undoPageScroll();
-    };
-    const onSel = () => {
-      if (document.activeElement !== el) return;
-      atSel.current = read();
-      add(`selectionchange (${fmt(atSel.current)})`);
-    };
-    const tick = () => {
-      if (document.activeElement !== el) return;
-      const now = read();
-      if (now.rt !== prev.rt || now.rh !== prev.rh) add(`APP chat t${prev.rt}→${now.rt} h${prev.rh}→${now.rh}`);
-      if (now.ty !== prev.ty) add(`cuadro y${prev.ty}→${now.ty}`);
-      if (now.mh !== prev.mh) add(`lista alto ${prev.mh}→${now.mh}`);
-      prev = now;
-      raf = requestAnimationFrame(tick);
-    };
     const onFocus = () => {
-      cancelAnimationFrame(raf);
-      t0 = performance.now();
-      prev = read();
-      atSel.current = prev;
-      episode.current = { v: variantRef.current, lines: [`0 foco (${fmt(prev)})`] };
-      setFrozen(null);
-      setLive({ ...episode.current });
-      raf = requestAnimationFrame(tick);
+      t0.current = performance.now();
+      setLines(["0 foco"]);
     };
-    const onBlur = () => cancelAnimationFrame(raf);
-    const content = main?.firstElementChild;
+    const add = (s: string) => {
+      if (document.activeElement !== el) return;
+      setLines((l) => [...l, `${Math.round(performance.now() - t0.current)} ${s}`].slice(-12));
+    };
     const moMsgs = new MutationObserver((ms) => {
-      if (ms.some((m) => m.addedNodes.length || m.removedNodes.length)) add(`mensaje nuevo/cambia la lista (${fmt(read())})`);
+      if (ms.some((m) => [...m.addedNodes].some((n) => n instanceof HTMLElement && n.dataset.caretDiagBubble === undefined))) {
+        add("mensaje real");
+        setLast("real");
+      }
     });
     if (content) moMsgs.observe(content, { childList: true });
     const moFoot = new MutationObserver((ms) => {
-      if (ms.some((m) => m.attributeName === "disabled")) add("botones del pie");
+      if (ms.some((m) => m.attributeName === "disabled")) add("botones del pie (cambio)");
     });
     if (foot) moFoot.observe(foot, { attributes: true, subtree: true, attributeFilter: ["disabled"] });
-    window.addEventListener("scroll", onWinScroll, { passive: true });
-    vv?.addEventListener("resize", onVv);
-    vv?.addEventListener("scroll", onVv);
-    document.addEventListener("selectionchange", onSel);
     el.addEventListener("focus", onFocus);
-    el.addEventListener("blur", onBlur);
     return () => {
-      cancelAnimationFrame(raf);
       moMsgs.disconnect();
       moFoot.disconnect();
-      window.removeEventListener("scroll", onWinScroll);
-      vv?.removeEventListener("resize", onVv);
-      vv?.removeEventListener("scroll", onVv);
-      document.removeEventListener("selectionchange", onSel);
       el.removeEventListener("focus", onFocus);
-      el.removeEventListener("blur", onBlur);
     };
   }, [textRef]);
 
-  const judge = (verdict: "bien" | "mal") => {
-    const ep = episode.current;
-    if (!ep) return;
-    const now = readRef.current();
-    const s = atSel.current ?? now;
-    // Lo que ha cambiado desde la última vez que Safari colocó el cursor.
-    const delta = `desde la última selección: página Δ${now.sy - s.sy} · vista Δ${now.vt - s.vt} (pageTop Δ${now.vp - s.vp}, alto Δ${now.vh - s.vh}) · chat Δ${now.rt - s.rt} · cuadro en pantalla Δ${now.ty - s.ty}`;
-    const closed = { ...ep, verdict, delta };
-    setDone((list) => [...list, { v: closed.v, lines: [], delta, verdict }].slice(-9));
-    if (verdict === "mal") setFrozen(closed);
-    // Se sigue midiendo (el foco no se pierde): un episodio nuevo desde ahora.
-    episode.current = { v: variantRef.current, lines: [] };
-    atSel.current = now;
-    setLive({ ...episode.current });
-  };
-  // Cambiar de variante empieza un episodio nuevo (si el cuadro tiene el foco), para no mezclar valoraciones.
-  const choose = (v: CaretVariant) => {
-    variantRef.current = v;
-    setVariant(v);
-    setFrozen(null);
-    if (episode.current) {
-      episode.current = { v, lines: [] };
-      setLive({ ...episode.current });
-    }
-  };
-  const summary = VARIANTS.map((v) => {
-    const t = done.filter((x) => x.v === v);
-    return `${v} ${t.filter((x) => x.verdict === "mal").length}✗/${t.length}`;
-  }).join(" · ");
   const keep = (e: ReactPointerEvent) => e.preventDefault(); // tocar el panel no quita el foco ni cierra el teclado
-  const shown = frozen ?? live;
+  const run = (test: Test) => {
+    const el = textRef.current;
+    if (!el) return;
+    if (document.activeElement !== el) return log("primero toca el cuadro (teclado abierto)");
+    setLast(test);
+    runTest(test, el, log);
+  };
+  const judge = (verdict: "bien" | "mal") => setResults((r) => [...r, { test: last, verdict }].slice(-30));
+  const clean = () => {
+    document.querySelectorAll("[data-caret-diag-bubble]").forEach((n) => n.remove());
+    setResults([]);
+    setLines([]);
+  };
+  const summary = [...TESTS, "real" as const]
+    .map((t) => {
+      const r = results.filter((x) => x.test === t);
+      return r.length ? `${t.split(" ")[0]}:${r.filter((x) => x.verdict === "mal").length}✗/${r.length}` : null;
+    })
+    .filter(Boolean)
+    .join(" · ");
 
-  const btn = "rounded-full border border-ink/20 px-2.5 py-1 text-[12px] font-semibold";
+  const btn = "rounded-full border border-ink/20 px-2 py-1 text-[11.5px] font-semibold";
   return createPortal(
     <div data-caret-diag style={{ top }} className="fixed inset-x-1 z-[60] rounded-xl border border-ink/20 bg-paper/95 p-2 text-[10px] leading-tight text-ink shadow-lift">
       <div className="mb-1 flex flex-wrap items-center gap-1">
-        <span className="font-semibold">Ronda 2</span>
-        {VARIANTS.map((v) => (
-          <button key={v} type="button" onPointerDown={keep} onClick={() => choose(v)} className={`${btn} ${v === variant ? "bg-brand text-paper" : ""}`}>
-            {v}
+        <span className="font-semibold">Ronda 3</span>
+        {TESTS.map((t) => (
+          <button key={t} type="button" onPointerDown={keep} onClick={() => run(t)} className={`${btn} ${t === last ? "bg-brand text-paper" : ""}`}>
+            {t}
           </button>
         ))}
-        <button type="button" onPointerDown={keep} onClick={() => judge("bien")} disabled={!live} className={`${btn} ml-auto disabled:opacity-40`}>
+      </div>
+      <div className="mb-1 flex items-center gap-1">
+        <span className="font-mono">Última: {last}</span>
+        <button type="button" onPointerDown={keep} onClick={() => judge("bien")} className={`${btn} ml-auto`}>
           Bien
         </button>
-        <button type="button" onPointerDown={keep} onClick={() => judge("mal")} disabled={!live} className={`${btn} disabled:opacity-40`}>
+        <button type="button" onPointerDown={keep} onClick={() => judge("mal")} className={btn}>
           Mal
         </button>
+        <button type="button" onPointerDown={keep} onClick={clean} className={btn}>
+          Limpiar
+        </button>
       </div>
-      <p data-caret-summary className="font-mono">
-        {summary}
+      <p data-caret-summary className="font-mono font-semibold text-brand-deep">
+        {summary || "Sin resultados todavía."}
       </p>
-      {frozen?.delta && (
-        <p data-caret-delta className="mt-0.5 font-mono font-semibold text-brand-deep">
-          {frozen.v} MAL · {frozen.delta}
-        </p>
-      )}
-      <div data-caret-events className="mt-0.5 max-h-[42vh] overflow-y-auto whitespace-pre-wrap break-all font-mono text-ink-soft">
-        {shown?.lines.length ? (frozen ? shown.lines : shown.lines.slice(-10)).join("\n") : "Elige variante, toca el cuadro, envía un mensaje y espera la respuesta con el teclado abierto. Si el cursor sale, pulsa Mal."}
-      </div>
+      <p data-caret-events className="mt-0.5 whitespace-pre-line font-mono text-ink-soft">
+        {lines.length ? lines.slice(-6).join("\n") : "Toca el cuadro (teclado abierto) y pulsa una prueba. Mira el cursor y marca Bien o Mal. Toca dentro del cuadro para recolocarlo antes de la siguiente."}
+      </p>
     </div>,
     document.body,
   );
