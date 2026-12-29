@@ -73,8 +73,29 @@ const MEMORY = ["Le gusta el cine de autor", "Vive en Valencia", "Trabaja de arq
     await page.goto(`/chat?p=${sandy}`);
     await page.waitForSelector('textarea[aria-label^="Mensaje para"]');
     const { width: w, height: h } = opts.viewport;
+    // Apertura: se registra la posición del panel fotograma a fotograma desde el clic.
+    await page.evaluate(() => {
+      window.__frames = [];
+      const tick = () => {
+        const el = document.getElementById("partner-info");
+        if (el) window.__frames.push(el.getBoundingClientRect().top);
+        if (window.__frames.length < 30) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
     const panel = await open(page, "Sandy");
     const text = (await panel.innerText()).replace(/\s+/g, " ");
+    const geo = await page.evaluate(() => {
+      const hb = document.querySelector("header[data-state]").getBoundingClientRect().bottom;
+      const p = document.getElementById("partner-info").getBoundingClientRect();
+      return { hb, top: p.top, bottom: p.bottom, frames: window.__frames, vh: innerHeight };
+    });
+    const firstTop = geo.frames[0] ?? geo.top;
+    check(`${label}: se despliega desde arriba, justo bajo la cabecera (no desde abajo)`,
+      Math.abs(geo.top - (geo.hb + 8)) <= 1 && firstTop < geo.hb + 20 && geo.frames.every((y) => y < geo.hb + 20),
+      `cabecera ${Math.round(geo.hb)} · panel ${Math.round(geo.top)}–${Math.round(geo.bottom)}/${geo.vh} · 1.er fotograma ${Math.round(firstTop)}`);
+    // Coherente con el menú del icono de persona: los dos aparecen bajo la cabecera, con la misma animación.
+    const anim = await panel.evaluate((el) => getComputedStyle(el).animationName);
 
     check(`${label}: título «Sobre Sandy», nombre y edad`, /Sobre Sandy/.test(text) && /Sandy 25 años/.test(text), text.slice(0, 80));
     check(`${label}: identidad y voz reales («Mujer», «Dulce»)`, /Identidad Mujer/.test(text) && /Voz Dulce/.test(text));
@@ -108,6 +129,12 @@ const MEMORY = ["Le gusta el cine de autor", "Vive en Valencia", "Trabaja de arq
     await page.waitForTimeout(250);
     check(`${label}: se cierra con su botón`, (await page.locator("#partner-info").count()) === 0);
     check(`${label}: el aviso de personaje ficticio sigue en el chat`, (await page.locator("main").innerText()).includes("Personaje ficticio generado por IA"));
+    await page.getByRole("button", { name: "Tu cuenta" }).click();
+    const menu = page.getByRole("menu", { name: "Tu cuenta" });
+    await menu.waitFor();
+    const m = await menu.evaluate((el) => ({ top: el.getBoundingClientRect().top, anim: getComputedStyle(el).animationName, hb: document.querySelector("header[data-state]").getBoundingClientRect().bottom }));
+    check(`${label}: igual que el menú de la cuenta (bajo la cabecera, misma animación «${anim}»)`, m.anim === anim && m.top >= m.hb - 20 && m.top <= m.hb + 20, `menú ${Math.round(m.top)} cabecera ${Math.round(m.hb)} ${m.anim}`);
+    await page.keyboard.press("Escape");
     check(`${label}: sin errores en la consola`, errors.length === 0, errors.join(" | "));
     await ctx.close();
   }

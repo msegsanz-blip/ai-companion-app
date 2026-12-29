@@ -127,7 +127,8 @@ const shot = async (p, name) => { if (SHOTS) await p.screenshot({ path: `${SHOTS
       await pB.waitForTimeout(400); // fin de la animación de entrada
       const box = await panel.boundingBox();
       const scrollable = await panel.evaluate((el) => { const s = [el, ...el.querySelectorAll("*")].find((x) => getComputedStyle(x).overflowY === "auto"); return s ? s.scrollHeight >= s.clientHeight : false; });
-      info = { inView: box.y >= -1 && box.y + box.height <= h + 1 && box.x >= -1 && box.x + box.width <= w + 1, hPct: Math.round((box.height / h) * 100), scrollable };
+      const headerBottom = await pB.evaluate(() => document.querySelector("header[data-state]").getBoundingClientRect().bottom);
+      info = { inView: box.y >= -1 && box.y + box.height <= h + 1 && box.x >= -1 && box.x + box.width <= w + 1, hPct: Math.round((box.height / h) * 100), underHeader: box.y >= headerBottom - 1 && box.y <= headerBottom + 12, scrollable };
       await shot(pB, `info-${tag}`);
       await pB.keyboard.press("Escape");
       await pB.waitForTimeout(200);
@@ -147,7 +148,8 @@ const shot = async (p, name) => { if (SHOTS) await p.screenshot({ path: `${SHOTS
     const cap = h < 700 ? 96 : 132;
     check(`${tag}: compositor con texto largo ≤ ${cap} px y la conversación sigue visible (≥ ${land ? 25 : 45} %)`, mLong.textarea <= cap + 1 && mLong.ratio >= (land ? 25 : 45), `${mLong.textarea} px · ${mLong.ratio} %`);
     check(`${tag}: selector de parejas dentro de la pantalla y se cierra con Escape`, sw?.inView && sw?.closed, JSON.stringify(sw));
-    check(`${tag}: panel de información dentro de la pantalla (${land && w < 640 ? "hoja ≤ 60 %" : w >= 640 ? "lateral" : "hoja"}), con desplazamiento propio, Escape lo cierra y el foco vuelve`, info?.inView && info?.closed && info?.focusBack && info?.scrollable && (!land || w >= 640 || info.hPct <= 61), JSON.stringify(info));
+    // La ficha se despliega desde arriba, bajo la cabecera (que queda visible), en todos los tamaños y orientaciones.
+    check(`${tag}: panel de información desplegado bajo la cabecera y dentro de la pantalla, con desplazamiento propio, Escape lo cierra y el foco vuelve`, info?.inView && info?.underHeader && info?.closed && info?.focusBack && info?.scrollable, JSON.stringify(info));
   }
   if (SHOTS) fs.writeFileSync(`${SHOTS}/${LABEL}-medidas.json`, JSON.stringify(results, null, 1));
 

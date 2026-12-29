@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { Icon } from "@/components/kascai/icons";
@@ -107,12 +107,23 @@ export function useChatScroll(key: string | null, items: { length: number; lastI
   return { scrollRef, contentRef, onScroll, onUserScroll };
 }
 
+/** Bajo la cabecera del chat (con su área segura) y, desde 640 px, con el borde derecho bajo el botón (i). */
+function infoSheetPosition(): { top: number; right: number | null } {
+  const header = document.querySelector("header[data-state]");
+  const top = header ? Math.max(0, header.getBoundingClientRect().bottom) : 0;
+  const opener = document.querySelector('[aria-controls="partner-info"]');
+  const right = window.innerWidth >= 640 && opener ? Math.max(8, window.innerWidth - opener.getBoundingClientRect().right) : null;
+  return { top, right };
+}
+
 /**
  * Ficha «Sobre [nombre]»: foto, nombre, edad, identidad, voz y descripción física completa, con los datos guardados
  * de la pareja (un dato que una pareja antigua no tenga, no se muestra). Sin recuerdos: la memoria sigue funcionando en
  * la conversación, solo no se enseña aquí. «Editar» y «Eliminar» llevan a su tarjeta de «Mis parejas» (misma lógica y
- * misma confirmación). Hoja inferior en móvil (hasta el 85 % del alto; 60 % en horizontal) y panel lateral desde 640 px.
- * Se cierra con Escape, tocando fuera o con su botón, y devuelve el foco a quien lo abrió.
+ * misma confirmación). Se despliega desde arriba, justo bajo la cabecera del chat y con la misma animación que el menú
+ * de la cuenta (icono de persona): a lo ancho en móvil y, desde 640 px, alineada bajo el botón (i). Si el contenido no
+ * cabe, se desplaza por dentro sin mover el panel. Se cierra con Escape, tocando fuera o con su botón, y devuelve el
+ * foco a quien lo abrió.
  */
 export function InfoSheet({
   partnerId,
@@ -140,6 +151,23 @@ export function InfoSheet({
   onDelete: () => void;
 }) {
   const closeRef = useRef<HTMLButtonElement>(null);
+  // Posición bajo la cabecera (incluye el área segura superior) y, en pantallas anchas, bajo el botón (i).
+  // Se calcula ya en el primer render (el panel solo existe en el navegador) para que esté visible desde el inicio y el
+  // foco pueda ir a «Cerrar».
+  const [pos, setPos] = useState(infoSheetPosition);
+  useLayoutEffect(() => {
+    const place = () => {
+      const next = infoSheetPosition();
+      setPos((p) => (p.top === next.top && p.right === next.right ? p : next));
+    };
+    place();
+    window.addEventListener("resize", place);
+    window.visualViewport?.addEventListener("resize", place);
+    return () => {
+      window.removeEventListener("resize", place);
+      window.visualViewport?.removeEventListener("resize", place);
+    };
+  }, []);
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
     closeRef.current?.focus({ preventScroll: true });
@@ -159,7 +187,12 @@ export function InfoSheet({
         role="dialog"
         aria-modal="true"
         aria-labelledby="partner-info-title"
-        className="fixed inset-x-0 bottom-0 z-50 flex max-h-[85dvh] animate-rise flex-col rounded-t-[1.75rem] border-t border-line bg-paper pb-safe shadow-lift [@media(max-height:500px)]:max-h-[60dvh] sm:inset-y-0 sm:left-auto sm:right-0 sm:max-h-none sm:w-[24rem] sm:rounded-none sm:rounded-l-[1.75rem] sm:border-l sm:border-t-0 sm:pt-[env(safe-area-inset-top)]"
+        style={{
+          top: pos.top + 8,
+          right: pos.right ?? undefined,
+          maxHeight: `calc(100dvh - ${pos.top + 16}px - env(safe-area-inset-bottom))`,
+        }}
+        className="fixed left-[max(0.5rem,env(safe-area-inset-left))] right-[max(0.5rem,env(safe-area-inset-right))] z-50 flex animate-rise flex-col rounded-[1.75rem] border border-line bg-paper shadow-lift sm:left-auto sm:w-[24rem]"
       >
         <div className="flex shrink-0 items-center justify-between gap-2 px-5 pb-1 pt-3">
           <h2 id="partner-info-title" className="font-display text-lg font-bold">
