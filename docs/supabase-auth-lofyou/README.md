@@ -1,0 +1,51 @@
+# Correos de Supabase Auth: Kascai → lofyou (preparado, sin aplicar)
+
+Proyecto `qqgsakmfmgzttwwoweog`. Supabase Auth es compartido con Producción, pero el código de Producción (`main` y
+`claude/festive-cannon-su0pbp`) no usa acceso por correo (ni `signInWithOtp`, ni `signUp`, ni enlaces de Auth): el cambio
+solo afecta a quien pide un código en la Preview. Nada de este directorio contiene secretos.
+
+## Qué usa la app
+`/api/auth/otp` → `signInWithOtp({ email, shouldCreateUser: true })`; `/api/auth/verify` → `verifyOtp({ type: "email" })`.
+Cuenta nueva: plantilla **Confirm signup** (`confirmation`); cuenta existente: **Magic Link** (`magic_link`). Ambas deben
+contener `{{ .Token }}` (código de 6 dígitos). Google usa OAuth y no envía correo.
+
+## Copia de la configuración actual (`copia-kascai/`)
+- SMTP (datos del titular): host `smtp.resend.com`, puerto `465`, usuario `resend`, remitente `no-reply@kascai.com`,
+  nombre `Kascai`. Contraseña: clave de Resend «Kascai Supabase SMTP» (no recuperable desde Resend).
+- `plantilla-codigo-actual.html`: cuerpo actual de la plantilla del código, reconstruido byte a byte desde tres correos
+  reales entregados por Resend (21–29 dic.; el código sustituido por `{{ .Token }}`). Asunto: `Tu código de acceso a Kascai`.
+  Los tres coinciden, también el de una cuenta nueva, así que «Confirm signup» y «Magic Link» usan hoy el mismo texto.
+  No tiene enlaces ni imágenes. Las plantillas que no se envían (Invite, Reset password, Change email, Reauthentication)
+  no se pueden leer sin acceso al panel: copiarlas allí si se quieren conservar.
+
+## Plantillas nuevas
+Generadas con `node --experimental-strip-types scripts/generate-auth-email-templates.ts` (mismo diseño que los correos de
+la app; logotipo de lofyou desde Supabase Storage).
+
+| Plantilla del panel | Archivo | Asunto | Variable |
+| --- | --- | --- | --- |
+| Confirm signup | `confirmation.html` | Tu código de acceso a lofyou | `{{ .Token }}` |
+| Magic Link | `magic_link.html` | Tu código de acceso a lofyou | `{{ .Token }}` |
+| Reauthentication | `reauthentication.html` | Tu código de verificación de lofyou | `{{ .Token }}` |
+| Invite user | `invite.html` | Te han invitado a lofyou | `{{ .ConfirmationURL }}` |
+| Reset password | `recovery.html` | Restablece tu acceso a lofyou | `{{ .ConfirmationURL }}` |
+| Change email address | `email_change.html` | Confirma tu nuevo correo en lofyou | `{{ .ConfirmationURL }}` |
+
+Sin enlaces que dependan de la «Site URL» y sin «responde a este correo» (el SMTP de Supabase no admite Reply-To).
+`auth-templates.json`: los mismos asuntos y cuerpos con los nombres de la API de gestión (`mailer_*`).
+
+## Aplicar (cuando se autorice)
+1. Resend → API Keys → `lofyou-supabase-smtp`: comprobar permiso «Sending access» y dominio `lofyou.com` o «All domains».
+2. Supabase → Authentication → Emails → SMTP Settings, en **un solo guardado**: Sender email `no-reply@lofyou.com`,
+   Sender name `lofyou`, Password = valor de `lofyou-supabase-smtp` (pegado desde Resend). Host, puerto, usuario e
+   intervalo sin cambios.
+3. Prueba: un código en `/acceder` con una dirección propia → remitente `lofyou <no-reply@lofyou.com>`, aún con el texto Kascai.
+4. Templates → «Magic Link»: asunto y cuerpo de `magic_link.html` → guardar → pedir otro código y comprobar que funciona.
+5. Igual con «Confirm signup» (`confirmation.html`) y, opcionalmente, el resto.
+
+## Volver atrás
+- Plantillas: pegar `copia-kascai/plantilla-codigo-actual.html` con el asunto `Tu código de acceso a Kascai`. Inmediato.
+- SMTP: Sender email `no-reply@kascai.com`, nombre `Kascai`, y una contraseña válida para `kascai.com`:
+  - si `lofyou-supabase-smtp` tiene «All domains», basta con cambiar remitente y nombre (inmediato);
+  - si su dominio es solo `lofyou.com`, hace falta el valor de la clave antigua o crear en Resend otra clave de envío
+    para `kascai.com` (1 minuto). Las claves antiguas no se desactivan.
