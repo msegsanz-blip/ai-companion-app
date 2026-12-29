@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import { Icon } from "@/components/kascai/icons";
 import { AccountMenu } from "@/components/kascai/account-menu";
 import { btn } from "@/components/kascai/ui";
-import { blobToDataUrl, canRecordVoice, ChatVideoPlayer, fmtTime, Lightbox, prepareUserPhoto, useVoiceNote, VoiceNotePlayer } from "@/components/kascai/chat/media";
+import { blobToDataUrl, canRecordVoice, fmtTime, Lightbox, prepareUserPhoto, useVoiceNote, VoiceNotePlayer } from "@/components/kascai/chat/media";
 import { api, ApiError, errorText, lastPartner, supportCode, uiError, type UiError, localPayload, rememberPartner, type AppFeatures, type CompanionResponse, type PartnerSummary } from "@/lib/client/api";
 import { localStore } from "@/lib/client/local-store";
 import { MAX_MESSAGE_LENGTH, moderateText } from "@/lib/safety/moderation";
@@ -1443,7 +1443,7 @@ function Bubble({
           </button>
         )}
         {m.kind === "video" && m.status === "ready" && m.mediaUrl && (
-          <ChatVideoPlayer src={m.mediaUrl} label={mine ? "tu vídeo" : `vídeo de ${name}`} />
+          <video src={m.mediaUrl} controls playsInline preload="metadata" className="aspect-[3/4] w-64 max-w-full bg-ink object-cover" />
         )}
         {m.kind === "video" && m.status === "pending" && (
           <div className="flex aspect-[3/4] w-64 max-w-full flex-col items-center justify-center gap-3 bg-cream-2 px-6 text-center text-xs text-ink-soft">
