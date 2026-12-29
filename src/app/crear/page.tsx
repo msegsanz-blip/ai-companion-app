@@ -321,7 +321,7 @@ export default function CreatePartnerPage() {
                     maxLength={MAX_APPEARANCE_LENGTH}
                     onChange={(e) => setAppearance(e.target.value)}
                     rows={5}
-                    placeholder="Ej. Mujer de unos 30 años, pelo castaño ondulado, ojos verdes, pecas y una sonrisa cálida."
+                    placeholder="Ej. Pelo castaño ondulado, ojos verdes, piel ligeramente bronceada, pecas, labios carnosos y una sonrisa cálida."
                     className="w-full resize-none rounded-2xl border border-line bg-paper px-4 py-3 leading-relaxed outline-none transition placeholder:text-ink-soft/60 focus:border-brand"
                   />
                 </label>
