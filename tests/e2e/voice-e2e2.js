@@ -82,15 +82,16 @@ const check = (label, ok, detail = '') => { ok ? pass++ : fail++; log(`${ok ? 'P
   // 2. Nota de voz -> responde con nota de voz: solo el reproductor; transcripción oculta hasta abrirla
   c0 = await calls();
   const sawLabel = await recordAndSend(p);
-  await p.waitForSelector('[aria-label="Pausar audio de Clara"]', { timeout: 5000 }).catch(() => {});
+  await p.waitForSelector('[aria-label="Reproducir audio de Clara"]', { timeout: 5000 }).catch(() => {});
+  await p.waitForTimeout(800);
   c = await calls();
   const players2 = await replyPlayers();
-  const autoplay = (await p.locator('[aria-label="Pausar audio de Clara"]').count()) === 1;
-  check('2. nota de voz: «Grabando un audio…», 1 llamada TTS con la regla de voz, reproducción automática', sawLabel && c.speech - c0.speech === 1 && c.spokenRule - c0.spokenRule === 1 && players2 === 1 && autoplay, `label=${sawLabel} tts=${c.speech - c0.speech} rule=${c.spokenRule - c0.spokenRule} players=${players2} autoplay=${autoplay}`);
+  // Nunca se reproduce sola: llega en pausa, con el botón Play (aunque el navegador permitiese la reproducción automática).
+  const paused = (await p.locator('[aria-label="Pausar audio de Clara"]').count()) === 0 && (await p.evaluate(() => [...document.querySelectorAll("audio")].every((a) => a.paused)));
+  check('2. nota de voz: «Grabando un audio…», 1 llamada TTS con la regla de voz, llega en pausa (sin reproducción automática)', sawLabel && c.speech - c0.speech === 1 && c.spokenRule - c0.spokenRule === 1 && players2 === 1 && paused, `label=${sawLabel} tts=${c.speech - c0.speech} rule=${c.spokenRule - c0.spokenRule} players=${players2} paused=${paused}`);
   check('   solo el reproductor: ni la respuesta ni la transcripción del usuario se muestran como texto', (await visibleText(SPOKEN)) === 1 && (await visibleText('Hola, ¿qué tal estás hoy?')) === 0 && (await toggles()) === 2,
     `textos visibles=${await visibleText(SPOKEN)} toggles=${await toggles()}`);
   await p.screenshot({ path: OUT + '/1-voice-reply.png' });
-  await p.click('[aria-label="Pausar audio de Clara"]').catch(() => {});
   await p.getByRole('button', { name: 'Ver transcripción' }).last().click();
   check('   «Ver transcripción» la muestra y coincide exactamente con lo enviado al TTS', (await visibleText(SPOKEN)) === 2 && c.speechInputs.at(-1)?.input === SPOKEN && (await p.getByRole('button', { name: 'Ocultar transcripción' }).count()) === 1);
   await p.screenshot({ path: OUT + '/2-transcript-open.png' });
@@ -121,7 +122,7 @@ const check = (label, ok, detail = '') => { ok ? pass++ : fail++; log(`${ok ? 'P
   await p.screenshot({ path: OUT + '/3-rejected.png' });
   check('   sin errores en la página', p.errs.length === 0, p.errs.join(' | '));
 
-  // 6. El navegador bloquea la reproducción automática -> reproductor visible y se inicia a mano
+  // 6. Navegador que bloquea la reproducción automática: la app ni siquiera la intenta; se inicia a mano
   const q = await open(b, { blockAutoplay: true });
   await recordAndSend(q);
   await q.waitForSelector('[aria-label="Reproducir audio de Clara"]', { timeout: 5000 });
@@ -129,7 +130,7 @@ const check = (label, ok, detail = '') => { ok ? pass++ : fail++; log(`${ok ? 'P
   await q.evaluate(() => { window.__allowPlay = true; });
   await q.click('[aria-label="Reproducir audio de Clara"]');
   await q.waitForTimeout(700);
-  check('6. reproducción automática bloqueada: el reproductor permite iniciarla a mano', blocked >= 1 && (await q.locator('[aria-label="Pausar audio de Clara"]').count()) === 1 && q.errs.length === 0);
+  check('6. sin intento de reproducción automática; el reproductor permite iniciarla a mano', blocked === 0 && (await q.locator('[aria-label="Pausar audio de Clara"]').count()) === 1 && q.errs.length === 0);
   await b.close();
   log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);

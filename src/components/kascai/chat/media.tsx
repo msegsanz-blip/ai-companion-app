@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "@/components/kascai/icons";
 
 /* ----------------------------------------------------- Preparar foto del usuario */
@@ -55,8 +55,11 @@ const fmtTime = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60
 
 /**
  * Reproductor de notas de voz (grabaciones del usuario y respuestas habladas de la pareja), con
- * reproducción, pausa, barra de progreso pulsable y reproducción automática opcional.
+ * reproducción, pausa y barra de progreso pulsable. Nunca se reproduce sola: solo al pulsar Play.
  */
+/** Nota de voz que está sonando (para que nunca suenen dos a la vez). */
+let activeNote: HTMLAudioElement | null = null;
+
 /**
  * `tone` (burbujas del chat): «light» sobre burbujas claras (pareja y usuario); «dark» para fondos oscuros.
  * Sin `tone`, se ve como siempre según `mine` (p. ej. la escucha previa de la grabación en el pie).
@@ -66,21 +69,28 @@ export function VoiceNotePlayer({
   mine,
   tone,
   label = "nota de voz",
-  autoPlay = false,
 }: {
   src: string;
   mine: boolean;
   tone?: "dark" | "light";
   label?: string;
-  autoPlay?: boolean;
 }) {
   const onDark = tone ? tone === "dark" : mine;
   const audio = useRef<HTMLAudioElement>(null);
-  // Reproducción automática al llegar, si el navegador la permite. Si la bloquea, el
-  // reproductor ya está visible para iniciarla a mano.
-  useEffect(() => {
-    if (autoPlay) audio.current?.play().catch(() => {});
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- solo al montar el reproductor
+  // Solo suena tras pulsar Play: nunca al montar ni al volver al chat. Con Cache Components, Next.js no desmonta el
+  // chat al salir: lo oculta con <Activity> (display: none), conserva su estado y, al volver, vuelve a ejecutar los
+  // efectos. Un <audio> oculto seguiría sonando, así que al ocultarse (limpieza del efecto), al desmontarse o al salir
+  // de la página (pagehide: caché de páginas del navegador) se detiene. Al volver queda en pausa, con el botón Play.
+  useLayoutEffect(() => {
+    const el = audio.current;
+    if (!el) return;
+    const stop = () => el.pause();
+    window.addEventListener("pagehide", stop);
+    return () => {
+      window.removeEventListener("pagehide", stop);
+      stop();
+      if (activeNote === el) activeNote = null;
+    };
   }, []);
   const [playing, setPlaying] = useState(false);
   const [time, setTime] = useState(0);
@@ -119,8 +129,17 @@ export function VoiceNotePlayer({
         ref={audio}
         src={src}
         preload="metadata"
-        onPlay={() => setPlaying(true)}
-        onPause={() => setPlaying(false)}
+        onPlay={(e) => {
+          // Una sola nota a la vez: al empezar esta, se pausa la que estuviera sonando.
+          const el = e.currentTarget;
+          if (activeNote && activeNote !== el) activeNote.pause();
+          activeNote = el;
+          setPlaying(true);
+        }}
+        onPause={(e) => {
+          if (activeNote === e.currentTarget) activeNote = null;
+          setPlaying(false);
+        }}
         onEnded={() => {
           setPlaying(false);
           setTime(0);

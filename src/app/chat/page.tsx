@@ -67,8 +67,6 @@ export default function ChatPage() {
   const textRef = useRef<HTMLTextAreaElement>(null);
   const noticeTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const voiceNote = useVoiceNote(60);
-  // Respuesta hablada que se reproduce sola al llegar (solo la recién recibida, nunca al recargar).
-  const [autoplayId, setAutoplayId] = useState<string | null>(null);
   // Aviso comercial de la interfaz (sin presión): opciones cuando no quedan fotos ni créditos.
   const [paywall, setPaywall] = useState<string | null>(null);
   // Tiempo de conversación (0025): prueba, cuota del plan y horas adicionales, siempre del servidor (carga, latidos,
@@ -354,7 +352,6 @@ export default function ChatPage() {
     setOfferError({});
     setViewer(null);
     setShowInfo(false);
-    setAutoplayId(null);
     setLoadError(null);
     return load(id);
   }
@@ -687,8 +684,8 @@ export default function ChatPage() {
   }
 
   /**
-   * Respuesta hablada que ha generado el servidor: se adjunta al mensaje (que conserva su texto) y
-   * se reproduce sola si el navegador lo permite. Si falló, solo queda el texto con un aviso discreto.
+   * Respuesta hablada que ha generado el servidor: se adjunta al mensaje (que conserva su texto). No se reproduce sola:
+   * solo suena cuando el usuario pulsa Play. Si falló, solo queda el texto con un aviso discreto.
    */
   async function withReplyAudio(list: ChatMessage[], audio?: SpokenAudio): Promise<ChatMessage[]> {
     // Si la nota de voz no se pudo generar, el servidor ya envía un aviso de la app en lugar de la respuesta.
@@ -699,7 +696,6 @@ export default function ChatPage() {
       audioUrl = await localStore.saveReplyAudio(audio.messageId, new Blob([bytes], { type: audio.mime ?? "audio/mpeg" }));
     }
     if (!audioUrl) return list;
-    setAutoplayId(audio.messageId);
     return list.map((m) => (m.id === audio.messageId ? { ...m, audioUrl } : m));
   }
 
@@ -742,7 +738,6 @@ export default function ChatPage() {
         if (partnerRef.current === pid && url) {
           if (next) replaceMessage(m.id, { ...next, audioUrl: url, offer: undefined });
           else setMessages((list) => list.map((x) => (x.id === m.id ? { ...x, audioUrl: url, offer: undefined } : x)));
-          setAutoplayId(m.id);
         }
       } else {
         const r = await api<Sent>(offer.kind === "photo" ? "/api/chat/photo" : "/api/chat/video", { body: { ...payload(), offerId: offer.id, expectedCredits: price } });
@@ -937,7 +932,6 @@ export default function ChatPage() {
               m={m}
               name={character.name}
               onOpen={(src, alt) => setViewer({ src, alt })}
-              autoPlay={autoplayId === m.id}
               onUnlock={m.locked ? () => void unlockPhoto(m, legacyIncluded ? 0 : legacyPrice) : undefined}
               unlocking={unlocking === m.id}
               unlockText={legacyIncluded ? "Desbloquear · incluida en tu plan" : `Desbloquear · ${creditsText(legacyPrice)}`}
@@ -1361,7 +1355,6 @@ function Bubble({
   m,
   name,
   onOpen,
-  autoPlay,
   onUnlock,
   unlocking,
   unlockText = "Desbloquear",
@@ -1372,7 +1365,6 @@ function Bubble({
   m: ChatMessage;
   name: string;
   onOpen: (src: string, alt: string) => void;
-  autoPlay?: boolean;
   onUnlock?: () => void;
   unlocking?: boolean;
   unlockText?: string;
@@ -1467,7 +1459,7 @@ function Bubble({
         {/* Respuesta de la pareja convertida en voz: solo el reproductor; la transcripción, a petición. */}
         {m.audioUrl && (
           <div className="px-3 pt-3">
-            <VoiceNotePlayer src={m.audioUrl} mine={false} tone="light" label={`audio de ${name}`} autoPlay={autoPlay} />
+            <VoiceNotePlayer src={m.audioUrl} mine={false} tone="light" label={`audio de ${name}`} />
           </div>
         )}
         <div className="px-4 py-2.5">
