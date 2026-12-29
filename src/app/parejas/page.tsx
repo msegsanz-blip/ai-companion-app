@@ -69,6 +69,15 @@ export default function PartnersPage() {
         if (d.mode === "local") return router.replace("/chat");
         if (!d.partners.length) return router.replace("/crear");
         apply(d);
+        // Desde la ficha «Sobre [nombre]» del chat: /parejas?editar=<id> o ?eliminar=<id> abre esa tarjeta con el mismo
+        // formulario de siempre (y su desplazamiento hasta él). El parámetro se quita para no reabrirlo al recargar.
+        const q = new URLSearchParams(window.location.search);
+        const target = (id: string | null) => (id && d.partners.some((p) => p.id === id) ? id : null);
+        const edit = target(q.get("editar"));
+        const del = edit ? null : target(q.get("eliminar"));
+        if (edit) setEditing(edit);
+        if (del) setDeleting(del);
+        if (q.has("editar") || q.has("eliminar")) window.history.replaceState(window.history.state, "", "/parejas");
       })
       .catch((e) => !cancelled && setLoadError(uiError(e, "No se pudieron cargar tus parejas.")));
     return () => {
@@ -447,6 +456,13 @@ function DeletePartner({ partner, onDone }: { partner: PartnerSummary; onDone: (
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const ok = typed.trim() === partner.name.trim() && !busy;
+  const boxRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  // Al abrir: si la confirmación queda fuera de la pantalla, se lleva a la vista (sin foco: no abre el teclado).
+  useEffect(() => {
+    if (!boxRef.current) return;
+    return revealWhenStable(boxRef.current, buttonRef.current ?? boxRef.current, "start");
+  }, []);
 
   async function remove() {
     if (!ok) return;
@@ -464,7 +480,7 @@ function DeletePartner({ partner, onDone }: { partner: PartnerSummary; onDone: (
   }
 
   return (
-    <div className="mt-4 space-y-3 border-t border-line/70 pt-4 text-sm">
+    <div ref={boxRef} data-testid="delete-partner" className="mt-4 scroll-mt-[calc(env(safe-area-inset-top)+1rem)] space-y-3 border-t border-line/70 pt-4 text-sm">
       <p>
         Se borrarán definitivamente {partner.name}, vuestra conversación, sus recuerdos, fotos, vídeos y notas de voz. Tus otras parejas, tu plan y
         tus créditos no cambian. No se puede deshacer.
@@ -478,7 +494,7 @@ function DeletePartner({ partner, onDone }: { partner: PartnerSummary; onDone: (
           {error}
         </p>
       )}
-      <button type="button" disabled={!ok} onClick={() => void remove()} className={`${btn.base} ${btn.brand} ${btn.size.md}`}>
+      <button ref={buttonRef} type="button" disabled={!ok} onClick={() => void remove()} className={`${btn.base} ${btn.brand} ${btn.size.md}`}>
         {busy ? "Eliminando…" : `Eliminar a ${partner.name}`}
       </button>
     </div>

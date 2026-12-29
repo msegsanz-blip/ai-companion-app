@@ -1,6 +1,6 @@
 import type { Feature } from "@/lib/kascai/content";
 
-type IconName = Feature["icon"] | "check" | "minus" | "play" | "plus" | "back" | "send" | "image" | "close" | "info" | "pause" | "stop" | "alert" | "user" | "logout" | "chevron-down" | "lock" | "audio";
+type IconName = Feature["icon"] | "check" | "minus" | "play" | "plus" | "back" | "send" | "image" | "close" | "info" | "pause" | "stop" | "alert" | "user" | "logout" | "chevron-down" | "lock" | "audio" | "edit" | "trash";
 
 const paths: Record<IconName, string> = {
   memory: "M12 3a6 6 0 0 0-6 6c0 2.2 1.2 3.6 2.2 4.6.6.6.8 1.3.8 2.1V17h6v-1.3c0-.8.2-1.5.8-2.1 1-1 2.2-2.4 2.2-4.6a6 6 0 0 0-6-6Zm-3 17h6m-5 0a2 2 0 0 0 4 0",
@@ -27,6 +27,8 @@ const paths: Record<IconName, string> = {
   alert: "M12 9v4m0 4h.01M10.3 3.9 2.6 17.2A2 2 0 0 0 4.3 20h15.4a2 2 0 0 0 1.7-2.8L13.7 3.9a2 2 0 0 0-3.4 0Z",
   user: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 8a7 7 0 0 1 14 0",
   logout: "M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 16l-4-4 4-4M6 12h10",
+  edit: "M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4ZM13.5 6.5l4 4",
+  trash: "M4 7h16M9 7V4.5h6V7M6.5 7l1 12.5h9l1-12.5M10 11v5M14 11v5",
 };
 
 export function Icon({ name, className = "h-5 w-5" }: { name: IconName; className?: string }) {

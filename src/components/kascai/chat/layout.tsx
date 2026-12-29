@@ -108,25 +108,32 @@ export function useChatScroll(key: string | null, items: { length: number; lastI
 }
 
 /**
- * Panel de información de la pareja: hoja inferior en móvil (hasta el 85 % del alto; 60 % en horizontal) y panel
- * lateral desde 640 px. Se cierra con Escape, tocando fuera o con su botón, y devuelve el foco a quien lo abrió.
+ * Ficha «Sobre [nombre]»: foto, nombre, edad, identidad, voz y descripción física completa, con los datos guardados
+ * de la pareja (un dato que una pareja antigua no tenga, no se muestra). Sin recuerdos: la memoria sigue funcionando en
+ * la conversación, solo no se enseña aquí. «Editar» y «Eliminar» llevan a su tarjeta de «Mis parejas» (misma lógica y
+ * misma confirmación). Hoja inferior en móvil (hasta el 85 % del alto; 60 % en horizontal) y panel lateral desde 640 px.
+ * Se cierra con Escape, tocando fuera o con su botón, y devuelve el foco a quien lo abrió.
  */
 export function InfoSheet({
+  partnerId,
   name,
   age,
+  identity,
   voice,
+  appearance,
   portraitUrl,
-  memory,
   mode,
   onClose,
   onOpenPortrait,
   onDelete,
 }: {
+  partnerId: string;
   name: string;
   age?: number | null;
+  identity?: string | null;
   voice?: string | null;
+  appearance?: string | null;
   portraitUrl: string;
-  memory: string[];
   mode: "local" | "supabase";
   onClose: () => void;
   onOpenPortrait: () => void;
@@ -163,40 +170,51 @@ export function InfoSheet({
           </button>
         </div>
         <div className="min-h-0 overflow-y-auto overscroll-contain px-5 pb-5">
-          <div className="flex gap-4 pt-2">
+          <div className="flex items-center gap-4 pt-2">
             <button type="button" onClick={onOpenPortrait} aria-label={`Ampliar el retrato de ${name}`} className="shrink-0 rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={portraitUrl} alt="" className="h-20 w-20 rounded-2xl object-cover" />
             </button>
-            <div className="min-w-0 text-sm">
-              <p className="font-display text-lg font-bold">{name}</p>
-              {age ? <p className="text-ink-soft">{age} años</p> : null}
-              {voice && <p className="text-ink-soft">Voz: {voice}</p>}
-              <p className="mt-1 text-xs text-ink-soft">Personaje ficticio generado por IA. No es una persona real.</p>
+            <div className="min-w-0">
+              <p className="break-words font-display text-xl font-bold leading-tight">{name}</p>
+              {age ? <p className="mt-0.5 text-sm text-ink-soft">{age} años</p> : null}
             </div>
           </div>
-          <div className="mt-4 rounded-2xl border border-line bg-cream p-4 text-sm">
-            <p className="flex items-center gap-2 font-semibold">
-              <Icon name="memory" className="h-4 w-4 text-brand" /> Lo que {name} recuerda de ti
-            </p>
-            {memory.length ? (
-              <ul className="mt-2 space-y-1 text-ink-soft">
-                {memory.map((m) => (
-                  <li key={m}>· {m}</li>
-                ))}
-              </ul>
-            ) : (
-              <p className="mt-2 text-ink-soft">Aún nada. Irá guardando lo importante que le cuentes.</p>
-            )}
-          </div>
-          <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
+          {(identity || voice || appearance) && (
+            <dl data-testid="partner-details" className="mt-4 divide-y divide-line/70 border-y border-line/70 text-sm">
+              {identity && (
+                <div className="flex items-baseline justify-between gap-4 py-2.5">
+                  <dt className="text-ink-soft">Identidad</dt>
+                  <dd className="text-right font-semibold">{identity}</dd>
+                </div>
+              )}
+              {voice && (
+                <div className="flex items-baseline justify-between gap-4 py-2.5">
+                  <dt className="text-ink-soft">Voz</dt>
+                  <dd className="text-right font-semibold">{voice}</dd>
+                </div>
+              )}
+              {appearance && (
+                <div className="py-2.5">
+                  <dt className="text-ink-soft">Descripción física</dt>
+                  <dd className="mt-1 whitespace-pre-line break-words leading-relaxed">{appearance}</dd>
+                </div>
+              )}
+            </dl>
+          )}
+          <div className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-1 text-sm">
             {mode === "supabase" ? (
-              <Link href="/parejas" className="inline-flex min-h-11 items-center font-semibold text-brand-deep underline underline-offset-2">
-                Editar o eliminar en Mis parejas
-              </Link>
+              <>
+                <Link href={`/parejas?editar=${encodeURIComponent(partnerId)}`} className="inline-flex min-h-11 items-center gap-1.5 font-semibold text-brand-deep underline-offset-2 hover:underline">
+                  <Icon name="edit" className="h-4 w-4" /> Editar pareja
+                </Link>
+                <Link href={`/parejas?eliminar=${encodeURIComponent(partnerId)}`} className="inline-flex min-h-11 items-center gap-1.5 font-semibold text-brand-deep underline-offset-2 hover:underline">
+                  <Icon name="trash" className="h-4 w-4" /> Eliminar pareja
+                </Link>
+              </>
             ) : (
-              <button type="button" onClick={onDelete} className="inline-flex min-h-11 items-center font-semibold text-brand-deep underline underline-offset-2">
-                Eliminar pareja
+              <button type="button" onClick={onDelete} className="inline-flex min-h-11 items-center gap-1.5 font-semibold text-brand-deep underline-offset-2 hover:underline">
+                <Icon name="trash" className="h-4 w-4" /> Eliminar pareja
               </button>
             )}
           </div>

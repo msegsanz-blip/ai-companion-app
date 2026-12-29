@@ -29,3 +29,17 @@ test("«Editar pareja»: sin autofoco y con desplazamiento al formulario", () =>
   assert.ok(edit.includes("La identidad y el aspecto de tu pareja se mantienen desde su creación. Para cambiarlos, tendrás que crear una pareja nueva."));
   assert.doesNotMatch(edit, /IdentityPicker|<textarea/);
 });
+
+// Ficha «Sobre [nombre]» del chat: solo identidad de la pareja. Sin recuerdos ni aviso de personaje ficticio (este
+// sigue en el chat). Editar/Eliminar reutilizan los formularios de «Mis parejas».
+test("ficha «Sobre [nombre]»: sin recuerdos ni aviso ficticio; Editar y Eliminar a su tarjeta", () => {
+  const layout = src("src/components/kascai/chat/layout.tsx");
+  const sheet = layout.slice(layout.indexOf("export function InfoSheet("));
+  assert.doesNotMatch(sheet, /recuerda de ti|memory|Personaje ficticio/);
+  assert.match(sheet, /\/parejas\?editar=\$\{encodeURIComponent\(partnerId\)\}/);
+  assert.match(sheet, /\/parejas\?eliminar=\$\{encodeURIComponent\(partnerId\)\}/);
+  assert.match(src("src/app/chat/page.tsx"), /Personaje ficticio generado por IA\. Recuerda lo que le cuentas/);
+  const page = src("src/app/parejas/page.tsx");
+  assert.match(page, /q\.get\("editar"\)/);
+  assert.match(page, /q\.get\("eliminar"\)/);
+});

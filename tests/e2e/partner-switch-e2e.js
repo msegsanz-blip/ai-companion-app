@@ -137,16 +137,20 @@ async function run(engineName, browserType, device) {
     await page.getByPlaceholder("Escribe a Susan…").waitFor({ timeout: 15000 });
     check(`${T} la respuesta de Pati no aparece en el chat de Susan`, (await page.getByText("Vuelta lenta para Pati").count()) === 0);
 
-    // 7. Memoria en el panel de información: la de cada pareja.
+    // 7. Panel de información de cada pareja (sin recuerdos: la ficha solo muestra su identidad) y memorias separadas
+    //    (comprobadas en el estado de la conversación, que es lo que usa el chat).
     await page.getByRole("button", { name: "Información de Susan" }).tap();
-    const memSusan = await page.locator("#partner-info").textContent();
+    const infoSusan = await page.locator("#partner-info").textContent();
     await page.getByRole("button", { name: "Cambiar de pareja" }).tap();
     await page.getByRole("menu", { name: "Tus parejas" }).getByRole("menuitem", { name: "Pati" }).tap();
     await page.getByPlaceholder("Escribe a Pati…").waitFor({ timeout: 15000 });
     check(`${T} al cambiar se cierra el panel de la pareja anterior`, (await page.locator("#partner-info").count()) === 0);
     await page.getByRole("button", { name: "Información de Pati" }).tap();
-    const memPati = await page.locator("#partner-info").textContent();
-    check(`${T} memorias separadas: Pati recuerda lo que le contaste y Susan no`, /Lo que Pati recuerda/.test(memPati) && memPati.includes("Le gusta el cine") && /Aún nada/.test(memSusan) && !memSusan.includes("Le gusta el cine"));
+    const infoPati = await page.locator("#partner-info").textContent();
+    check(`${T} cada panel muestra su pareja y ningún recuerdo`, /Sobre Pati/.test(infoPati) && /Sobre Susan/.test(infoSusan) && !/recuerda/.test(infoPati + infoSusan) && !infoPati.includes("cine"));
+    const memPati = ((await (await U.api.get(`/api/companion?partner=${pati}`)).json()).state?.memory ?? []).join(" | ");
+    const memSusan = ((await (await U.api.get(`/api/companion?partner=${susan}`)).json()).state?.memory ?? []).join(" | ");
+    check(`${T} memorias separadas: Pati recuerda lo que le contaste y Susan no`, /cine/i.test(memPati) && !/cine/i.test(memSusan), `${memPati} // ${memSusan}`);
 
     // 8. Pareja bloqueada: no se entra en su chat y se explica.
     await admin(`/rest/v1/rpc/billing_sync_subscription`, {

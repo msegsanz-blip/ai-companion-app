@@ -11,7 +11,7 @@ import { blobToDataUrl, canRecordVoice, fmtTime, Lightbox, prepareUserPhoto, use
 import { api, ApiError, errorText, lastPartner, supportCode, uiError, type UiError, localPayload, rememberPartner, type AppFeatures, type CompanionResponse, type PartnerSummary } from "@/lib/client/api";
 import { localStore } from "@/lib/client/local-store";
 import { MAX_MESSAGE_LENGTH, moderateText } from "@/lib/safety/moderation";
-import { voiceById, voiceSummary } from "@/lib/voice/catalog";
+import { identityLabel, voiceById } from "@/lib/voice/catalog";
 import { voiceRequestText, wantsSpokenReply } from "@/lib/voice/intent";
 import type { Character, ChatMessage, StorageMode } from "@/lib/types";
 import { formatDuration, timeStatusFromJson, timeView, type TimeStatus } from "@/lib/kascai/quotas";
@@ -1212,11 +1212,13 @@ export default function ChatPage() {
 
       {showInfo && (
         <InfoSheet
+          partnerId={character.id}
           name={character.name}
           age={character.age}
-          voice={voice ? voiceSummary(voice) : null}
+          identity={identityLabel(character.identity)}
+          voice={voice?.label ?? null}
+          appearance={character.appearance}
           portraitUrl={character.portraitUrl}
-          memory={memory}
           mode={mode}
           onClose={closeInfo}
           onOpenPortrait={() => {
