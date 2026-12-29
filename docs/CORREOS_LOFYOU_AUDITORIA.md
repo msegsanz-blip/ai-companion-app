@@ -132,3 +132,32 @@ Cuerpo (igual para ambas; `{{ .Token }}` es el código de 6 dígitos que ya usa 
 
 Antes de sustituirlas hay que copiar las plantillas actuales (para poder volver atrás) y comprobar que usan
 `{{ .Token }}` y no un enlace: el texto del código debe seguir siendo el mismo.
+
+## 5. Avance (2026-12-29)
+
+- Paso 5: correo de prueba `lofyou <no-reply@lofyou.com>` → `info@lofyou.com` (Reply-To `info@lofyou.com`) entregado y
+  recibido (confirmado por el titular).
+- Paso 4: logotipo sustituido en `email-assets/email/kascai-logo.png`. La URL pública devuelve un PNG de 744 × 247
+  idéntico byte a byte al del repositorio (SHA-256 `9e39e277…b198d`). Copia del anterior (Kascai, 2172 × 724)
+  entregada al titular.
+
+## 6. Orden seguro para cambiar los remitentes
+
+Nota: el remitente de los correos de la app se lee de la configuración en cada envío (no de la cola). Un 403 de Resend
+(clave sin permiso para el dominio) se trata como error permanente: ese correo no se reintenta.
+
+0. Comprobación sin riesgo (panel de Resend → API Keys): permiso y dominio de `kascai-preview-transaccional` y de
+   `Kascai Supabase SMTP`. Si alguna está limitada a `kascai.com`, parar y decidir (clave nueva = mismo nombre de
+   variable, otro valor).
+0b. Vercel: confirmar que Producción no usa el Supabase `qqgsakmfmgzttwwoweog`; si lo usa, el cambio de Supabase Auth
+   también afectaría a Producción.
+1. Vercel, solo entorno Preview: `EMAIL_FROM=lofyou <no-reply@lofyou.com>`, `EMAIL_REPLY_TO=info@lofyou.com`,
+   `NEXT_PUBLIC_SUPPORT_EMAIL=info@lofyou.com`.
+2. Código: valores por defecto de `src/lib/email/config.ts` iguales a los anteriores, pruebas y docs; el push redespliega
+   la Preview con las variables nuevas.
+3. Prueba: un correo de la app a una dirección de `EMAIL_ALLOWLIST`; en Resend debe constar el remitente nuevo y el
+   Reply-To `info@lofyou.com`. Reversión: variables anteriores y nuevo despliegue.
+4. Supabase Auth → SMTP Settings: solo «Sender email» `no-reply@lofyou.com` y «Sender name» `lofyou`. Probar en el acto
+   pidiendo un código en `/acceder`; si no llega o Supabase da error, volver a `no-reply@kascai.com` / `Kascai`.
+5. Supabase Auth → Email Templates: copiar las actuales; sustituir «Magic Link» y probar con una cuenta existente;
+   después «Confirm signup» (y opcionalmente «Invite user»). Una plantilla cada vez, probada antes de la siguiente.
