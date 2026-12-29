@@ -35,7 +35,7 @@ const templates: T[] = [
   // No las usa la app hoy; se dejan con la marca y las variables estándar de Supabase.
   link("invite", "Te han invitado a lofyou", "Te han invitado a lofyou", "Te han invitado a crear una cuenta en lofyou.", "Aceptar la invitación"),
   link("recovery", "Restablece tu acceso a lofyou", "Restablece tu acceso", "Hemos recibido una solicitud para restablecer el acceso a tu cuenta de lofyou.", "Restablecer acceso"),
-  link("email_change", "Confirma tu nuevo correo en lofyou", "Confirma tu nuevo correo", "Confirma que quieres usar esta dirección en tu cuenta de lofyou.", "Confirmar el cambio"),
+  link("email_change", "Confirma tu nuevo correo en lofyou", "Confirma tu nuevo correo", "Confirma que quieres usar {{ .NewEmail }} en tu cuenta de lofyou.", "Confirmar el cambio"),
 ];
 
 /**

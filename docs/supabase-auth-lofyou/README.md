@@ -49,3 +49,17 @@ Sin enlaces que dependan de la «Site URL» y sin «responde a este correo» (el
   - si `lofyou-supabase-smtp` tiene «All domains», basta con cambiar remitente y nombre (inmediato);
   - si su dominio es solo `lofyou.com`, hace falta el valor de la clave antigua o crear en Resend otra clave de envío
     para `kascai.com` (1 minuto). Las claves antiguas no se desactivan.
+
+## Copia completa por API (2026-12-29)
+`copia-kascai/config-auth-completa.json`: configuración de Auth leída con la API de gestión (`GET /v1/projects/…/config/auth`),
+207 campos, **sin** los 37 secretos (`smtp_pass`, `*_secret(s)`, claves de SMS). Comprobado: «Confirm signup» y «Magic Link»
+son idénticas a `plantilla-codigo-actual.html`; Invite, Reset password, Change email y Reauthentication son las de serie
+de Supabase (en inglés). `site_url` y la lista de redirección apuntan solo a la Preview (y localhost).
+
+## Aplicación por API (tras la aprobación)
+1. Plantillas: `PATCH config/auth` con `auth-templates.json` (12 campos `mailer_*`). Se comprueba la respuesta.
+2. SMTP: crear en Resend una clave de **solo envío limitada a lofyou.com** y pasarla directamente a `smtp_pass` en el
+   mismo `PATCH` que `smtp_admin_email=no-reply@lofyou.com` y `smtp_sender_name=lofyou` (host, puerto y usuario sin tocar).
+   El valor nunca se muestra ni se guarda. `lofyou-supabase-smtp` no puede usarse: Resend no vuelve a mostrar su valor.
+3. Volver atrás: `PATCH` con los 12 campos y el remitente de la copia; para la contraseña, una clave de envío limitada
+   a kascai.com creada en ese momento. Ninguna clave existente se borra ni se desactiva.
