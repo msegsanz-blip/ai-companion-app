@@ -58,6 +58,22 @@ Los valores exactos para `lofyou.com` solo existen cuando se añade el dominio e
 - Los reintentos de la cola usan la instantánea guardada (remitente incluido): un correo encolado antes del cambio
   puede salir aún desde `kascai.com`. Por eso `kascai.com` debe seguir verificado.
 
+## 1b. Paso 1 hecho (2026-12-29): `lofyou.com` añadido en Resend
+
+Dominio `424ac2ec-bb0f-461a-9394-70e5768caeed`, región `eu-west-1`, estado `not_started`. `kascai.com` sigue
+verificado y sin cambios; claves y remitentes sin cambios; ningún correo enviado; ningún DNS tocado.
+
+Registros que pide Resend (TTL automático), todos en subdominios de `lofyou.com`:
+
+| Tipo | Nombre | Valor | Prioridad |
+| --- | --- | --- | --- |
+| TXT | `resend._domainkey` | `p=MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQC1tNy9fzfYPFmtfAbqjv1L7ZQ18pgld04AAKmPDITuPW7WQOsfzFag0dpP8uoDzGC97IWlBYkywbiHi9VBUU+UFxDPCsWu8xrL0ilPHXFRQyNSbaamtHDAUuAKQRfUtZoeAtP/QtaPIde8H+ikkrynAs8hGds+LKhCylNrzdb+cQIDAQAB` | — |
+| MX | `send` | `feedback-smtp.eu-west-1.amazonses.com` | 10 |
+| TXT | `send` | `v=spf1 include:amazonses.com ~all` | — |
+| CNAME | `rsend` | `send.forge.rmta.net` | — |
+
+El MX es del subdominio `send.lofyou.com` (rebotes de Resend), no de la raíz: no afecta a `info@lofyou.com`.
+
 ## 2. Riesgos
 
 1. **Clave de API restringida a `kascai.com`.** Según la guía de activación, `kascai-preview-transaccional` se creó con
