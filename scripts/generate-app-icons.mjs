@@ -1,63 +1,77 @@
-// Genera los iconos de la app instalada (pantalla de inicio de iOS y Android, instalación PWA) a partir del isotipo
-// de lofyou, sin redibujarlo ni cambiar sus colores o proporciones. Uso: node scripts/generate-app-icons.mjs
+// Genera los iconos de la app instalada (pantalla de inicio de iOS y Android, instalación PWA) y el favicon a partir
+// del icono de lofyou, sin redibujarlo ni cambiar colores o proporciones. Uso: node scripts/generate-app-icons.mjs
 //
-// Original: assets/brand/lofyou_isotipo.webp (275 × 325, fondo transparente): la «o» con degradado del logotipo de
-// lofyou, extraída de la imagen de referencia quitando el fondo y la letra vecina. Su hueco central es TRANSPARENTE.
-// (Antes: assets/brand/Kascai_isotipo.webp, 1290 × 1219, que se conserva.) Por eso:
-// - iOS (apple-icon.png) rellena de negro la transparencia de los iconos: se compone sobre blanco opaco.
-// - Android «maskable»: el lanzador recorta el icono con su forma (círculo, squircle, gota…) y exige fondo opaco a
-//   sangre; el isotipo cabe entero en la zona segura (círculo centrado de radio 40 % del lado).
-// - «any» (instalación en escritorio y lanzadores sin máscara): transparente, como el original.
-// Limpieza: el original trae ruido casi invisible (opacidad ≤ 4/255) disperso por el lienzo; se elimina para que no
-// ensucie el encuadre ni deje bruma alrededor. El antialias de los bordes (opacidad > 4) se conserva tal cual.
+// Original: assets/brand/lofyou_icono_app.jpg (1254 × 1254): isotipo de lofyou (degradado rosa–granate) sobre fondo
+// negro. El dibujo ocupa el 84 % del alto y está desplazado ~1 % respecto al centro del lienzo; aquí solo se recentra
+// (misma escala, mismo fondo). (Antes: assets/brand/lofyou_isotipo.webp y Kascai_isotipo.webp, que se conservan.)
+// - iOS (apple-icon.png, 180) y «any» (192, 512): el icono tal cual, con su fondo negro.
+// - Android «maskable»: el lanzador recorta el icono con su forma; todo el dibujo dentro de la zona segura (círculo
+//   centrado de radio 40 % del lado), sobre el mismo fondo negro a sangre.
+// - favicon.ico: 16, 32 y 48 px.
 import sharp from "sharp";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 
-const SRC = "assets/brand/lofyou_isotipo.webp";
-const NOISE = 4; // opacidad máxima del ruido que se elimina (de 255)
-const WHITE = { r: 255, g: 255, b: 255, alpha: 1 };
-const CLEAR = { r: 0, g: 0, b: 0, alpha: 0 };
+const SRC = "assets/brand/lofyou_icono_app.jpg";
+const INK = 40; // un píxel con algún canal > 40 es dibujo; por debajo, fondo negro (ruido del JPEG)
+const BLACK = { r: 0, g: 0, b: 0, alpha: 1 };
 
-/** Isotipo limpio y recortado a su dibujo, en RGBA crudo. */
+/** Dibujo recortado (con su fondo negro alrededor) y su radio máximo desde el centro. */
 async function loadArt() {
-  const { data, info } = await sharp(SRC).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const { data, info } = await sharp(SRC).removeAlpha().raw().toBuffer({ resolveWithObject: true });
   const { width: w, height: h } = info;
   let x0 = w, y0 = h, x1 = -1, y1 = -1;
   for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++) {
-      const i = (y * w + x) * 4;
-      if (data[i + 3] <= NOISE) data[i] = data[i + 1] = data[i + 2] = data[i + 3] = 0;
-      else { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+      const i = (y * w + x) * 3;
+      if (Math.max(data[i], data[i + 1], data[i + 2]) > INK) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
     }
-  const cw = x1 - x0 + 1, ch = y1 - y0 + 1;
-  const crop = Buffer.alloc(cw * ch * 4);
-  for (let y = 0; y < ch; y++) data.copy(crop, y * cw * 4, ((y + y0) * w + x0) * 4, ((y + y0) * w + x1 + 1) * 4);
-  // Distancia máxima de un píxel visible al centro del recorte (para la zona segura de «maskable»).
+  const pad = 6; // margen negro del propio original, para no cortar el antialias del borde
+  const box = { left: x0 - pad, top: y0 - pad, width: x1 - x0 + 1 + 2 * pad, height: y1 - y0 + 1 + 2 * pad };
+  const crop = await sharp(SRC).extract(box).png().toBuffer();
   let r = 0;
-  for (let y = 0; y < ch; y++)
-    for (let x = 0; x < cw; x++) if (crop[(y * cw + x) * 4 + 3] > NOISE) r = Math.max(r, Math.hypot(x + 0.5 - cw / 2, y + 0.5 - ch / 2));
-  return { crop, cw, ch, radius: r, box: [x0, y0, x1, y1] };
+  const cx = (x0 + x1 + 1) / 2, cy = (y0 + y1 + 1) / 2;
+  for (let y = y0; y <= y1; y++)
+    for (let x = x0; x <= x1; x++) {
+      const i = (y * w + x) * 3;
+      if (Math.max(data[i], data[i + 1], data[i + 2]) > INK) r = Math.max(r, Math.hypot(x + 0.5 - cx, y + 0.5 - cy));
+    }
+  return { crop, box, side: w, art: [x1 - x0 + 1, y1 - y0 + 1], radius: r };
 }
 
-/** Compone el isotipo centrado en un lienzo cuadrado, escalado sin deformar (misma escala en ambos ejes). */
-async function render(art, size, scale, background, out) {
-  const w = Math.round(art.cw * scale), h = Math.round(art.ch * scale);
-  const scaled = await sharp(art.crop, { raw: { width: art.cw, height: art.ch, channels: 4 } }).resize(w, h, { kernel: "lanczos3", fit: "fill" }).png().toBuffer();
-  await sharp({ create: { width: size, height: size, channels: 4, background } })
+/** Lienzo negro cuadrado con el dibujo centrado, escalado sin deformar. */
+async function render(a, size, scale) {
+  const w = Math.round(a.box.width * scale), h = Math.round(a.box.height * scale);
+  const scaled = await sharp(a.crop).resize(w, h, { kernel: "lanczos3", fit: "fill" }).toBuffer();
+  return sharp({ create: { width: size, height: size, channels: 4, background: BLACK } })
     .composite([{ input: scaled, left: Math.round((size - w) / 2), top: Math.round((size - h) / 2) }])
+    .removeAlpha()
     .png({ compressionLevel: 9 })
-    .toFile(out);
-  return { out, size, art: `${w}×${h}` };
+    .toBuffer();
 }
 
-const art = await loadArt();
-const big = Math.max(art.cw, art.ch);
+const a = await loadArt();
+const same = (s) => s / a.side; // misma escala que el original
+const safe = (s) => (s * 0.4 * 0.96) / a.radius; // zona segura de «maskable» con un 4 % de holgura
 mkdirSync("public/icons", { recursive: true });
-const made = [];
-// iOS: fondo blanco; el isotipo ocupa el 72 % del lado (margen para las esquinas redondeadas de iOS).
-made.push(await render(art, 180, (180 * 0.72) / big, WHITE, "src/app/apple-icon.png"));
-// «any»: transparente, el isotipo ocupa el 86 % del lado.
-for (const s of [192, 512]) made.push(await render(art, s, (s * 0.86) / big, CLEAR, `public/icons/icon-${s}.png`));
-// «maskable»: fondo blanco a sangre; todo el dibujo dentro del círculo seguro (radio 40 % del lado), con un 4 % de holgura.
-for (const s of [192, 512]) made.push(await render(art, s, (s * 0.4 * 0.96) / art.radius, WHITE, `public/icons/maskable-${s}.png`));
-console.log(JSON.stringify({ source: SRC, artBox: art.box, art: `${art.cw}×${art.ch}`, made }, null, 1));
+const out = {
+  "src/app/apple-icon.png": await render(a, 180, same(180)),
+  "public/icons/icon-192.png": await render(a, 192, same(192)),
+  "public/icons/icon-512.png": await render(a, 512, same(512)),
+  "public/icons/maskable-192.png": await render(a, 192, safe(192)),
+  "public/icons/maskable-512.png": await render(a, 512, safe(512)),
+};
+for (const [f, b] of Object.entries(out)) writeFileSync(f, b);
+
+// favicon.ico con PNG incrustados (16, 32, 48); los lectores de ICO exigen PNG RGBA (aquí, opaco).
+const pngs = await Promise.all([16, 32, 48].map(async (s) => sharp(await render(a, s, same(s))).ensureAlpha().png({ compressionLevel: 9 }).toBuffer()));
+const head = Buffer.alloc(6 + 16 * pngs.length);
+head.writeUInt16LE(0, 0); head.writeUInt16LE(1, 2); head.writeUInt16LE(pngs.length, 4);
+let off = head.length;
+pngs.forEach((p, i) => {
+  const s = [16, 32, 48][i], e = 6 + 16 * i;
+  head.writeUInt8(s, e); head.writeUInt8(s, e + 1); head.writeUInt8(0, e + 2); head.writeUInt8(0, e + 3);
+  head.writeUInt16LE(1, e + 4); head.writeUInt16LE(32, e + 6); head.writeUInt32LE(p.length, e + 8); head.writeUInt32LE(off, e + 12);
+  off += p.length;
+});
+writeFileSync("src/app/favicon.ico", Buffer.concat([head, ...pngs]));
+console.log(JSON.stringify({ source: SRC, art: a.art, radius: Math.round(a.radius), made: [...Object.keys(out), "src/app/favicon.ico"] }, null, 1));

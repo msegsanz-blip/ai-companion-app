@@ -7,12 +7,12 @@ const root = (p: string) => new URL(`../../${p}`, import.meta.url);
 const src = (p: string) => readFileSync(root(p), "utf8");
 const ICONS = [
   { file: "src/app/apple-icon.png", size: 180, opaque: true },
-  { file: "public/icons/icon-192.png", size: 192, opaque: false },
-  { file: "public/icons/icon-512.png", size: 512, opaque: false },
+  { file: "public/icons/icon-192.png", size: 192, opaque: true },
+  { file: "public/icons/icon-512.png", size: 512, opaque: true },
   { file: "public/icons/maskable-192.png", size: 192, opaque: true },
   { file: "public/icons/maskable-512.png", size: 512, opaque: true },
 ];
-const ORIGINAL_RATIO = 267 / 317; // dibujo del isotipo original (assets/brand/lofyou_isotipo.webp), sin márgenes
+const ORIGINAL_RATIO = 888 / 1054; // dibujo del isotipo en el original (assets/brand/lofyou_icono_app.jpg), sin márgenes
 
 async function pixels(file: string) {
   const { data, info } = await sharp(readFileSync(root(file))).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
@@ -38,11 +38,10 @@ test("iconos PNG cuadrados en los tamaños de iOS y Android, con la proporción 
     // Centrado (±2 px) y sin tocar los bordes del lienzo (sin recortes).
     assert.ok(Math.abs((x0 + x1) / 2 - (w - 1) / 2) <= 2 && Math.abs((y0 + y1) / 2 - (h - 1) / 2) <= 2, `${icon.file}: centrado`);
     assert.ok(x0 > 0 && y0 > 0 && x1 < w - 1 && y1 < h - 1, `${icon.file}: recortado`);
-    // Opaco (iOS y maskable: fondo blanco) o con fondo transparente («any»): esquinas.
+    // Fondo negro opaco, como el original: esquinas.
     for (const [x, y] of [[0, 0], [w - 1, 0], [0, h - 1], [w - 1, h - 1]]) {
       const i = (y * w + x) * 4;
-      if (icon.opaque) assert.deepEqual([...data.subarray(i, i + 4)], [255, 255, 255, 255], `${icon.file}: esquina no blanca`);
-      else assert.equal(data[i + 3], 0, `${icon.file}: esquina no transparente`);
+      assert.deepEqual([...data.subarray(i, i + 4)], [0, 0, 0, 255], `${icon.file}: esquina no negra`);
     }
   }
 });
@@ -54,23 +53,23 @@ test("maskable: todo el isotipo dentro de la zona segura (círculo de radio 40 %
     for (let y = 0; y < h; y++)
       for (let x = 0; x < w; x++) {
         const i = (y * w + x) * 4;
-        if (data[i + 1] < 200) max = Math.max(max, Math.hypot(x + 0.5 - w / 2, y + 0.5 - h / 2)); // cualquier píxel no blanco
+        if (Math.max(data[i], data[i + 1], data[i + 2]) > 40) max = Math.max(max, Math.hypot(x + 0.5 - w / 2, y + 0.5 - h / 2)); // dibujo
       }
     assert.ok(max <= 0.4 * w, `${file}: ${max.toFixed(1)} > ${0.4 * w}`);
   }
 });
 
-test("sin halos: los bordes del icono transparente no tienen píxeles claros ni oscuros", async () => {
-  const { data } = await pixels("public/icons/icon-512.png");
-  let light = 0, dark = 0;
-  for (let i = 0; i < data.length; i += 4) {
-    // Solo píxeles visibles del borde (opacidad ≥ 8/255 ≈ 3 %): por debajo, el reescalado deja restos invisibles.
-    if (data[i + 3] < 8 || data[i + 3] === 255) continue;
-    if (Math.min(data[i], data[i + 1], data[i + 2]) > 200) light++;
-    if (data[i] < 100) dark++;
+test("favicon.ico: 16, 32 y 48 px con el isotipo sobre negro", async () => {
+  const ico = readFileSync(root("src/app/favicon.ico"));
+  assert.equal(ico.readUInt16LE(2), 1);
+  const sizes = [];
+  for (let i = 0; i < ico.readUInt16LE(4); i++) {
+    const e = 6 + 16 * i, png = ico.subarray(ico.readUInt32LE(e + 12), ico.readUInt32LE(e + 12) + ico.readUInt32LE(e + 8));
+    const meta = await sharp(png).metadata();
+    assert.equal(meta.format, "png");
+    sizes.push(meta.width);
   }
-  assert.equal(light, 0);
-  assert.equal(dark, 0);
+  assert.deepEqual(sizes, [16, 32, 48]);
 });
 
 test("manifiesto e iOS: iconos «any» y «maskable», apple-touch-icon, nombre «lofyou» y sin pantalla completa", () => {
