@@ -181,3 +181,67 @@ Nota: el remitente de los correos de la app se lee de la configuración en cada 
 - Código: por defecto `EMAIL_FROM` = `lofyou <no-reply@lofyou.com>`, `EMAIL_REPLY_TO` = `info@lofyou.com` y contacto
   público (`supportEmail`) = `info@lofyou.com` (`COMPANY.email`). Las variables, si existen y son válidas, mandan.
 - Supabase Auth sin cambios.
+
+## 9. Validado (2026-12-29)
+
+- Compra de créditos real en Preview (Stripe TEST, dirección de `EMAIL_ALLOWLIST`): correo `01a2c223…` de
+  `lofyou <no-reply@lofyou.com>`, Reply-To `info@lofyou.com`, **delivered**, clave `lofyou-preview-transaccional`
+  (primer uso 14:11 UTC), logotipo de lofyou, sin «Kascai».
+- Las dos operaciones previas sin correo: destinatarios fuera de `EMAIL_ALLOWLIST` (`not_allowlisted`), según el titular.
+
+## 10. Fase 1 — correo de alta de suscripción
+
+`plan_activated` solo se genera cuando una suscripción pasa a activa (nueva o tras una terminada); clave
+`plan_activated:<id de suscripción>`, así que reenviar un evento antiguo de Stripe no produce otro correo. No hay forma de
+generarlo sin una alta nueva. Opciones:
+
+- A (sin envío): vista previa local del correo con la plantilla y la configuración actuales. Valida marca, remitente,
+  Reply-To, logotipo y enlaces, pero no la entrega.
+- B (real, con autorización): una cuenta de pruebas distinta, incluida en `EMAIL_ALLOWLIST` y sin suscripción, contrata
+  Basic en Stripe TEST (tarjeta `4242 4242 4242 4242`). Es una alta de prueba sin dinero real; no toca la cuenta
+  principal, no reenvía nada ni modifica registros anteriores. Después se puede cancelar desde el portal TEST.
+
+El correo de alta usa la misma configuración (remitente, Reply-To, clave, maqueta y logotipo) que el de créditos, ya
+validado; solo cambia el contenido.
+
+## 11. Fase 2 — Supabase Auth (instrucciones; nada aplicado)
+
+Uso real en la app: solo código de 6 dígitos (`signInWithOtp` + `verifyOtp`, tipo `email`). Plantillas que se envían:
+«Magic Link» (cuenta existente) y «Confirm signup» (cuenta nueva). «Invite user» solo si se invita desde el panel.
+No hay contraseñas ni «Reset password».
+
+### 11.1 Antes de cambiar nada (copia para volver atrás)
+1. Authentication → Emails → SMTP Settings: anotar «Sender email», «Sender name», «Host», «Port», «Username» y el
+   intervalo mínimo. La contraseña no se puede leer: Resend no vuelve a mostrar el valor de `Kascai Supabase SMTP`.
+   Si está guardado en un gestor de contraseñas, localizarlo; si no, ver 11.4.
+2. Authentication → Emails → Templates: copiar asunto y cuerpo de «Confirm signup», «Magic Link» e «Invite user».
+3. Resend → API Keys: confirmar que `lofyou-supabase-smtp` tiene «Sending access» y dominio `lofyou.com` (o todos).
+
+### 11.2 Cambio del SMTP (un solo guardado)
+- Sender email: `no-reply@lofyou.com` · Sender name: `lofyou`
+- Password: el valor de `lofyou-supabase-smtp` (pegado directamente desde Resend, nunca en el chat)
+- Host, Port, Username e intervalo: **sin cambios** (con Resend: `smtp.resend.com`, `resend`).
+- Prueba inmediata: pedir un código en `/acceder` con una dirección propia. Debe llegar desde `lofyou <no-reply@lofyou.com>`.
+
+### 11.3 Plantillas (después de 11.2, una a una, probando cada una)
+Asunto de «Magic Link» y «Confirm signup»: `Tu código de acceso a lofyou`. Cuerpo: el de la sección 4 (contiene
+`{{ .Token }}`, el mismo código de 6 dígitos que ya usa la app). Si la plantilla actual contiene además algún enlace
+(`{{ .ConfirmationURL }}`), conservarlo tal cual en la nueva.
+
+«Invite user» (opcional), asunto `Te han invitado a lofyou`; cuerpo igual que la sección 4 cambiando el párrafo central
+por: `<p …>Te han invitado a crear una cuenta en lofyou.</p><p …><a href="{{ .ConfirmationURL }}" …>Aceptar la invitación</a></p>`.
+
+### 11.4 Volver atrás
+- Plantillas: pegar las copias de 11.1.
+- SMTP: volver a `no-reply@kascai.com` / `Kascai` con la clave antigua. Si su valor no está guardado, crear en Resend una
+  clave de envío para `kascai.com` (1 minuto) y pegarla. Las claves antiguas no se desactivan.
+
+## 12. Fase 3 — validación final (cada envío real, con autorización)
+
+| Correo | Cómo | Qué comprobar (Resend + bandeja) |
+| --- | --- | --- |
+| Código de acceso | `/acceder` con cuenta existente | remitente lofyou, asunto, logotipo, código válido, `info@lofyou.com` |
+| Registro | `/acceder` con una dirección nueva propia | plantilla «Confirm signup», código válido; bienvenida (app) si está en la lista |
+| Alta de suscripción | Fase 1, opción B | remitente, Reply-To, logotipo, enlaces a la Preview |
+| Compra de créditos | ya validado | — |
+| Respuesta | responder a un correo de la app | llega a `info@lofyou.com` |
