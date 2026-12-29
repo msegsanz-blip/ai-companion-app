@@ -80,12 +80,13 @@ const detail = (g) => `doc ${g.sw}/${g.vw} · escala ${g.scale}${g.outside.lengt
     const g0 = await layout(page);
     check(`${label} antes de eliminar: la página cabe en la pantalla`, fits(g0), detail(g0));
 
-    // Editar (mismo tipo de campos que la confirmación): ≥ 16 px para que iOS no amplíe la página.
+    // Editar (mismo tipo de campos que la confirmación): ≥ 16 px para que iOS no amplíe la página. Solo el nombre es un
+    // campo de texto (la descripción física se muestra en modo lectura).
     const ana = page.locator("main:visible ul > li", { hasText: "Ana" });
     await ana.getByRole("button", { name: "Editar" }).click();
     await ana.locator("input").first().focus();
     const gEdit = await layout(page);
-    check(`${label} «Editar»: campos de texto ≥ 16 px (sin ampliación al enfocar) y sin desbordamiento`, fits(gEdit) && gEdit.fields.length >= 2 && small(gEdit).length === 0, detail(gEdit));
+    check(`${label} «Editar»: campos de texto ≥ 16 px (sin ampliación al enfocar) y sin desbordamiento`, fits(gEdit) && gEdit.fields.length >= 1 && small(gEdit).length === 0, detail(gEdit));
     await ana.getByRole("button", { name: "Editar" }).click();
 
     // Confirmación de eliminación: escribir el nombre con el campo enfocado.

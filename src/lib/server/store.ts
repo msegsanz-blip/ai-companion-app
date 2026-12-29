@@ -383,6 +383,8 @@ export type PartnersState = {
   canCreate: "allowed" | "account_limit" | "plan_limit";
   /** Situación de la cuenta (0025). */
   state: "plan" | "trial" | "credits_only";
+  /** Nombre del plan vigente (tabla plans, p. ej. «Premium») cuando state es "plan"; si no, null. */
+  planName: string | null;
   held: number;
   activeCount: number;
   /** Hay más parejas que las permitidas y el usuario debe elegir con cuáles seguir. */
@@ -403,8 +405,15 @@ export async function listPartners(session: Session): Promise<PartnersState> {
   if (ent.error) fail("situación de la cuenta", ent.error);
   if (sel.error) fail("parejas elegidas", sel.error);
   const s = (Array.isArray(st.data) ? st.data[0] : st.data) as { plan_limit: number; account_max: number; held: number; active_count: number };
-  const e = (Array.isArray(ent.data) ? ent.data[0] : ent.data) as { state: PartnersState["state"] } | null;
+  const e = (Array.isArray(ent.data) ? ent.data[0] : ent.data) as { state: PartnersState["state"]; plan_id?: string | null } | null;
   const state = e?.state ?? "trial";
+  // Nombre del plan que da acceso ahora (account_entitlement ya aplica las reglas vigentes: cancelado hasta fin de
+  // periodo, impago, etc.). Si no se puede leer, no se inventa: la pantalla muestra solo el contador.
+  let planName: string | null = null;
+  if (state === "plan" && e?.plan_id) {
+    const pl = await session.db.from("plans").select("name").eq("id", e.plan_id).maybeSingle();
+    planName = (pl.data as { name?: string } | null)?.name ?? null;
+  }
   const selected = new Set(Array.isArray(sel.data) ? (sel.data as string[]) : []);
   const { data, error } = await session.supabase
     .from("characters")
@@ -438,6 +447,7 @@ export async function listPartners(session: Session): Promise<PartnersState> {
     accountMax: s.account_max,
     canCreate,
     state,
+    planName,
     held: s.held,
     activeCount: partners.filter((p) => p.active).length,
     selectionRequired: over && selected.size === 0,

@@ -90,6 +90,8 @@ export type PartnersResponse = {
   canCreate: "allowed" | "account_limit" | "plan_limit";
   /** Situación de la cuenta (0025): plan, prueba o solo créditos (sin suscripción). */
   state?: "plan" | "trial" | "credits_only";
+  /** Nombre del plan vigente (p. ej. «Premium») cuando state es "plan". */
+  planName?: string | null;
   held?: number;
   activeCount?: number;
   /** Hay más parejas que las permitidas y el usuario aún no ha elegido con cuáles seguir. */

@@ -19,7 +19,8 @@ type Data = Omit<PartnersResponse, "mode">;
 /**
  * «Mis parejas»: tarjetas con foto y nombre, estado (activa, conservada o pendiente de elegir), chatear, editar, eliminar y crear.
  * Junto al título, un contador informativo «N de M» (parejas activas / parejas que permite el plan vigente, ambos del
- * servidor; las eliminadas no cuentan). Alcanzar el máximo no muestra avisos ni bloquea nada aquí: solo desaparece
+ * servidor; las eliminadas no cuentan) y de dónde sale ese límite: el plan vigente («Premium»), «Prueba gratuita» o
+ * «Sin suscripción». Se vuelve a pedir al volver a la página (p. ej. desde el portal de pago). Alcanzar el máximo no muestra avisos ni bloquea nada aquí: solo desaparece
  * «Crear pareja»; el aviso de límite aparece únicamente al intentar crear otra (/crear).
  * Las parejas que el plan no cubre se conservan con todos sus datos; nunca se eligen solas (0025).
  * Todo lo decide el servidor (límites del plan, máximo por cuenta, propiedad): la pantalla solo lo muestra.
@@ -53,6 +54,7 @@ export default function PartnersPage() {
       accountMax: d.accountMax,
       canCreate: d.canCreate,
       state: d.state,
+      planName: d.planName,
       held: d.held,
       activeCount: d.activeCount,
       selectionRequired: d.selectionRequired,
@@ -85,6 +87,18 @@ export default function PartnersPage() {
     };
   }, [apply, router]);
 
+  // Si la suscripción cambia en otra pestaña (portal de pago, /planes), el plan y el límite se actualizan al volver.
+  useEffect(() => {
+    const refresh = () => {
+      if (document.visibilityState !== "visible") return;
+      api<PartnersResponse | { mode: "local" }>("/api/partners")
+        .then((d) => d.mode !== "local" && d.partners.length && apply(d))
+        .catch(() => {});
+    };
+    document.addEventListener("visibilitychange", refresh);
+    return () => document.removeEventListener("visibilitychange", refresh);
+  }, [apply]);
+
   if (!data) {
     // Error de carga (UX-020): pantalla con cabecera, mensaje humano, «Reintentar» y «Volver al inicio».
     if (loadError) return <ErrorScreen title="No se han podido cargar tus parejas" message={loadError.message} code={loadError.code} />;
@@ -100,6 +114,9 @@ export default function PartnersPage() {
   const creditsOnly = data.state === "credits_only";
   const allowance = Math.max(1, data.planLimit);
   const canChoose = blockedCount > 0 || data.selectionRequired === true;
+  // De dónde sale el límite, con los mismos nombres que /planes: el plan vigente (tabla plans), la prueba gratuita o,
+  // sin suscripción, «Sin suscripción». Si el servidor no da el nombre del plan, solo se muestra el contador.
+  const planLabel = data.state === "plan" ? (data.planName ?? null) : data.state === "trial" ? "Prueba gratuita" : data.state === "credits_only" ? "Sin suscripción" : null;
 
   async function saveActive() {
     if (!choosing?.length) return;
@@ -128,9 +145,20 @@ export default function PartnersPage() {
       <main className="mx-auto max-w-5xl px-5 pb-16 pt-10">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <h1 className="font-display text-3xl font-bold tracking-tight">
-            Mis parejas
-            <span data-testid="partners-count" className="ml-2 align-middle font-sans text-base font-normal tracking-normal text-ink-soft">
-              · {activeCount} de {data.planLimit}
+            Mis parejas{" "}
+            {/* Contador y plan juntos: si no caben junto al título, bajan juntos a la línea siguiente (sin cortarse). */}
+            <span className="inline-block max-w-full align-middle font-sans text-base font-normal tracking-normal text-ink-soft">
+              <span data-testid="partners-count" className="whitespace-nowrap">
+                · {activeCount} de {data.planLimit}
+              </span>
+              {planLabel && (
+                <>
+                  {" "}
+                  <span data-testid="partners-plan" className="whitespace-nowrap">
+                    · {planLabel}
+                  </span>
+                </>
+              )}
             </span>
           </h1>
           {data.canCreate === "allowed" ? (
