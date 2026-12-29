@@ -161,3 +161,15 @@ Nota: el remitente de los correos de la app se lee de la configuración en cada 
    pidiendo un código en `/acceder`; si no llega o Supabase da error, volver a `no-reply@kascai.com` / `Kascai`.
 5. Supabase Auth → Email Templates: copiar las actuales; sustituir «Magic Link» y probar con una cuenta existente;
    después «Confirm signup» (y opcionalmente «Invite user»). Una plantilla cada vez, probada antes de la siguiente.
+
+## 7. Comprobaciones automáticas (2026-12-29, solo lectura)
+
+- Resend: la API no expone el permiso ni el dominio de cada clave. La clave de esta sesión es `Kascai Claude
+  Configuracion` (acceso completo): el correo de prueba no demuestra que las otras puedan enviar desde `lofyou.com`.
+  `kascai-preview-transaccional` (la de la app, último uso hoy 10:33) se creó según la guía con «Sending access» limitada
+  a `kascai.com` → **casi seguro no puede enviar desde `lofyou.com`**. `Kascai Supabase SMTP` (último uso hoy 09:45):
+  permiso desconocido.
+- Vercel y gestión de Supabase: sin credenciales válidas en la sesión (403/401).
+- Producción: ni `main` ni la rama por defecto (`claude/festive-cannon-su0pbp`, homepage del repositorio
+  `ai-companion-app-xi.vercel.app`) contienen acceso con código (`signInWithOtp`/`verifyOtp`) ni envío por Resend: el
+  cambio de remitente de Supabase Auth y de las variables de correo no altera lo que hace Producción.
