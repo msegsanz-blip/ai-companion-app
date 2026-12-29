@@ -63,3 +63,15 @@ de Supabase (en inglés). `site_url` y la lista de redirección apuntan solo a l
    El valor nunca se muestra ni se guarda. `lofyou-supabase-smtp` no puede usarse: Resend no vuelve a mostrar su valor.
 3. Volver atrás: `PATCH` con los 12 campos y el remitente de la copia; para la contraseña, una clave de envío limitada
    a kascai.com creada en ese momento. Ninguna clave existente se borra ni se desactiva.
+
+## Aplicado (2026-12-29, 14:56 UTC, por API, con autorización)
+- 12 campos de plantillas (asunto y cuerpo de Confirm signup, Magic Link, Reauthentication, Invite, Reset password y
+  Change email) = `auth-templates.json`.
+- SMTP: `smtp_admin_email=no-reply@lofyou.com`, `smtp_sender_name=lofyou`, `smtp_pass` = clave nueva de Resend
+  `lofyou-supabase-auth-smtp` (solo envío, dominio lofyou.com). Valor no mostrado ni guardado. Host, puerto y usuario sin cambios.
+- Relectura por API: plantillas y SMTP como se esperaba. Los demás 193 campos comparados con la copia, iguales salvo
+  `mailer_*_custom_contents`, indicadores que Supabase marca solos al personalizar una plantilla (ahora las seis).
+- Sin cambios: usuarios, sesiones, métodos de acceso, Site URL, redirecciones, caducidad del código, otras claves.
+- Reversión preparada: restaurar los 14 campos (12 de plantillas + remitente) de `copia-kascai/` y, como contraseña,
+  una clave nueva de solo envío para kascai.com creada en el momento.
+- Pendiente: prueba real con un código de acceso.
