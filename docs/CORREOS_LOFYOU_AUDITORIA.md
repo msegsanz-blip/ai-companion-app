@@ -74,6 +74,8 @@ Registros que pide Resend (TTL automático), todos en subdominios de `lofyou.com
 
 El MX es del subdominio `send.lofyou.com` (rebotes de Resend), no de la raíz: no afecta a `info@lofyou.com`.
 
+Paso 3 (2026-12-29): verificación pedida en Resend → `lofyou.com` **verified** (DKIM, MX, SPF y CNAME en verde).
+
 ## 2. Riesgos
 
 1. **Clave de API restringida a `kascai.com`.** Según la guía de activación, `kascai-preview-transaccional` se creó con
