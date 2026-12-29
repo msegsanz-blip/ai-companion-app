@@ -57,6 +57,65 @@ const fmtTime = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60
  * Reproductor de notas de voz (grabaciones del usuario y respuestas habladas de la pareja), con
  * reproducción, pausa y barra de progreso pulsable. Nunca se reproduce sola: solo al pulsar Play.
  */
+/**
+ * Vídeo del chat (≈5 s), sin controles nativos para que se vea limpio. Un único Play discreto (32 px, círculo
+ * semitransparente) mientras está en pausa o al terminar; durante la reproducción no hay nada superpuesto (ni por
+ * hover ni por foco). Tocar o hacer clic en el vídeo lo pausa o lo reanuda; al terminar, Play lo repite desde el
+ * principio. Mismas dimensiones y archivo que antes. Como las notas de voz, se detiene si el chat se oculta
+ * (<Activity>), se desmonta o se sale de la página.
+ */
+export function ChatVideoPlayer({ src, label = "vídeo" }: { src: string; label?: string }) {
+  const video = useRef<HTMLVideoElement>(null);
+  const [playing, setPlaying] = useState(false);
+  useLayoutEffect(() => {
+    const el = video.current;
+    if (!el) return;
+    const stop = () => el.pause();
+    window.addEventListener("pagehide", stop);
+    return () => {
+      window.removeEventListener("pagehide", stop);
+      stop();
+    };
+  }, []);
+  const toggle = () => {
+    const el = video.current;
+    if (!el) return;
+    if (el.paused || el.ended) {
+      setPlaying(true); // el icono desaparece en el mismo instante de la pulsación
+      el.play().catch(() => setPlaying(!el.paused));
+    } else el.pause();
+  };
+  return (
+    <div className="relative aspect-[3/4] w-64 max-w-full bg-ink">
+      <video
+        ref={video}
+        src={src}
+        playsInline
+        preload="metadata"
+        disablePictureInPicture
+        controlsList="nodownload nofullscreen noremoteplayback"
+        onPlay={() => setPlaying(true)}
+        onPause={() => setPlaying(false)}
+        onEnded={() => setPlaying(false)}
+        className="block h-full w-full object-cover"
+      />
+      <button
+        type="button"
+        onClick={toggle}
+        aria-label={playing ? `Pausar ${label}` : `Reproducir ${label}`}
+        data-state={playing ? "playing" : "paused"}
+        className="absolute inset-0 flex touch-manipulation items-center justify-center outline-none [-webkit-tap-highlight-color:transparent] focus-visible:data-[state=paused]:ring-2 focus-visible:data-[state=paused]:ring-inset focus-visible:data-[state=paused]:ring-brand"
+      >
+        {!playing && (
+          <span aria-hidden data-video-play className="flex h-8 w-8 items-center justify-center rounded-full bg-ink/45 text-paper backdrop-blur-sm">
+            <Icon name="play" className="ml-0.5 h-3.5 w-3.5" />
+          </span>
+        )}
+      </button>
+    </div>
+  );
+}
+
 /** Nota de voz que está sonando (para que nunca suenen dos a la vez). */
 let activeNote: HTMLAudioElement | null = null;
 
