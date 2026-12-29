@@ -125,7 +125,7 @@ const payRefs = new Set();
     payRefs.add(inv.data.object.id);
     const w2 = await deliver(inv);
     const summary = await (await A.get("/api/billing/summary")).json();
-    check("Stripe TEST: cliente, Checkout abierto y suscripción Basic activa en Kascai",
+    check("Stripe TEST: cliente, Checkout abierto y suscripción Basic activa en lofyou",
       !!csId && !!cus && sub.status === "active" && w1.status === 200 && w2.status === 200 && summary.activePlan?.id === "basic", `${sub.status} ${w2.body.detail}`);
 
     // 4. Seguridad (cuenta B, que NO debe verse afectada)

@@ -99,7 +99,7 @@ export async function LandingPage({ signedIn }: { signedIn: boolean }) {
             <SectionHeading
               eyebrow="Características"
               title="Una relación que se siente de verdad"
-              intro="Habla como hablarías con cualquiera: con mensajes, fotos y audios. Kascai se encarga de que siempre sea la misma persona."
+              intro="Habla como hablarías con cualquiera: con mensajes, fotos y audios. lofyou se encarga de que siempre sea la misma persona."
             />
             <ul className="mt-14 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
               {FEATURES.map((f) => (
@@ -162,7 +162,7 @@ export async function LandingPage({ signedIn }: { signedIn: boolean }) {
             )}
             {offer && offer.packs.length > 0 && (
               <div className="mt-8 rounded-[1.75rem] border border-line bg-paper p-6 sm:p-7" data-testid="credits-box">
-                <h3 className="font-display text-xl font-bold">Kascai Credits</h3>
+                <h3 className="font-display text-xl font-bold">lofyou Credits</h3>
                 <p className="mt-2 max-w-2xl text-[15px] text-ink-soft">
                   Con o sin suscripción, para añadir horas de conversación, fotos, notas de voz y vídeos. No caducan, solo se
                   gastan cuando tú lo eliges, con el coste a la vista, y si una generación falla no se descuentan.
@@ -228,7 +228,7 @@ export async function LandingPage({ signedIn }: { signedIn: boolean }) {
           </nav>
         </div>
         <p className="border-t border-line/70 py-5 text-center text-xs text-ink-soft">
-          © 2026 Kascai
+          © 2026 lofyou
           <SupportLink className="ml-1" prefix=" · Soporte: " />
         </p>
       </footer>

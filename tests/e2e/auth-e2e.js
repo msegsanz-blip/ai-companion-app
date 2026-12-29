@@ -110,7 +110,7 @@ async function passAgeGate(p) {
   check("con sesión: cabecera de usuario («Mis parejas» y perfil), sin «Iniciar sesión», «Registrarse», «Entrar» ni «Crear mi pareja»", (await p2.locator("header >> text=Iniciar sesión").count()) === 0 && (await p2.locator("header >> text=Registrarse").count()) === 0 && (await p2.locator("header a[href='/acceder']").count()) === 0 && (await p2.locator("header >> text=Crear mi pareja").count()) === 0 && (await p2.locator("header a[href='/parejas']").count()) === 1 && (await p2.locator("header button[aria-label='Tu cuenta']").count()) === 1);
   // Navegación interna (sin recarga): del logotipo de /parejas a la portada, también con la cabecera de usuario
   await p2.goto(BASE + "/parejas");
-  await p2.click("header a[aria-label='Kascai, inicio']");
+  await p2.click("header a[aria-label='lofyou, inicio']");
   await p2.waitForURL(BASE + "/");
   await p2.waitForTimeout(800);
   check("navegación interna a la portada con sesión: cabecera de usuario", (await p2.locator("header a:visible", { hasText: "Mis parejas" }).count()) === 1 && (await p2.locator("header a:visible", { hasText: "Registrarse" }).count()) === 0);

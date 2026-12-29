@@ -295,7 +295,7 @@ const wallet = async (uid) => { const b = await sb(`/__billing?user=${uid}`); re
   r = await send(B, "Mándame un audio [[tts_measure]]");
   j = await r.json();
   let speech = (await ven("/__state")).speech;
-  check("nota de más de 20 s: un único reintento más corto, a cargo de Kascai, y se entrega ≤ 20 s",
+  check("nota de más de 20 s: un único reintento más corto, a cargo de lofyou, y se entrega ≤ 20 s",
     r.status() === 200 && j.audio?.status === "ok" && speech.length === 2 && speech[1].length < speech[0].length && speech[1].length / 10 <= 20.5,
     `${r.status()} tts=${speech.length} ${speech.map((s) => (s.length / 10).toFixed(1))}`);
   check("el texto guardado es exactamente el que se oye (el recortado)", j.messages.at(-1).content === speech[1].replace(/^\s+|\s+$/g, "") || speech[1].includes(j.messages.at(-1).content.slice(0, 40)), j.messages.at(-1).content.slice(0, 60));

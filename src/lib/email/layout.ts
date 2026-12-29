@@ -3,7 +3,7 @@
  * claro, colores de marca, logotipo oficial completo centrado y versión de texto plano equivalente.
  * Sin imágenes decorativas: la única imagen es el logotipo (PNG público, HTTPS), con texto alternativo.
  */
-import { companyLine } from "../legal/company.ts";
+import { COMPANY, companyLine } from "../legal/company.ts";
 
 export const BRAND = {
   cream: "#fbf6ee",
@@ -114,8 +114,8 @@ function footerLines(c: EmailContent, ctx: LayoutCtx): { text: string; privacy: 
   const links = FOOTER_LINKS.map(([label, path]) => ({ label, href: `${ctx.baseUrl}${path}` }));
   const text =
     c.footer === "deleted"
-      ? `Te enviamos este último correo para confirmar la eliminación que solicitaste. Si tienes alguna duda, escríbenos a ${ctx.replyTo}.`
-      : `Recibes este correo porque tienes una cuenta en Kascai y es un aviso sobre ella, no publicidad. Si tienes alguna duda, responde a este correo o escríbenos a ${ctx.replyTo}.`;
+      ? `Te enviamos este último correo para confirmar la eliminación que solicitaste. Si tienes alguna duda, escríbenos a ${COMPANY.email}.`
+      : `Recibes este correo porque tienes una cuenta en lofyou y es un aviso sobre ella, no publicidad. Si tienes alguna duda, responde a este correo o escríbenos a ${COMPANY.email}.`;
   return { text, privacy, links, company: companyLine() };
 }
 
@@ -153,12 +153,12 @@ export function renderHtml(c: EmailContent, ctx: LayoutCtx): string {
 <!--[if mso]><table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;">
 <tr><td align="center" style="padding:8px 0 24px 0;">
-<a href="${esc(ctx.baseUrl)}" target="_blank" style="text-decoration:none;"><img src="${esc(logo)}" width="${LOGO_WIDTH}" height="${LOGO_HEIGHT}" alt="Kascai" style="display:block;width:${LOGO_WIDTH}px;max-width:100%;height:auto;margin:0 auto;font-family:${FONT};font-size:28px;font-weight:700;color:${BRAND.brand};"></a>
+<a href="${esc(ctx.baseUrl)}" target="_blank" style="text-decoration:none;"><img src="${esc(logo)}" width="${LOGO_WIDTH}" height="${LOGO_HEIGHT}" alt="lofyou" style="display:block;width:${LOGO_WIDTH}px;max-width:100%;height:auto;margin:0 auto;font-family:${FONT};font-size:28px;font-weight:700;color:${BRAND.brand};"></a>
 </td></tr>
 <tr><td class="k-card" bgcolor="${BRAND.paper}" style="background:${BRAND.paper};border:1px solid ${BRAND.line};border-radius:20px;padding:36px 40px;">
 <h1 class="k-h1" style="margin:0 0 20px 0;font-family:${FONT};font-size:24px;line-height:32px;font-weight:700;color:${BRAND.ink};">${esc(c.heading)}</h1>
 ${body}
-<p style="margin:8px 0 0 0;font-family:${FONT};font-size:16px;line-height:24px;color:${BRAND.ink};">El equipo de Kascai</p>
+<p style="margin:8px 0 0 0;font-family:${FONT};font-size:16px;line-height:24px;color:${BRAND.ink};">El equipo de lofyou</p>
 </td></tr>
 <tr><td align="center" style="padding:24px 16px 8px 16px;font-family:${FONT};font-size:12px;line-height:18px;color:${BRAND.inkSoft};">
 ${esc(f.text)}<br>
@@ -176,12 +176,12 @@ ${esc(f.company)}
 export function renderText(c: EmailContent, ctx: LayoutCtx): string {
   const f = footerLines(c, ctx);
   return [
-    "KASCAI",
+    "lofyou",
     "",
     c.heading,
     "",
     ...c.blocks.flatMap((b) => [blockText(b), ""]),
-    "El equipo de Kascai",
+    "El equipo de lofyou",
     "",
     "--",
     f.text,

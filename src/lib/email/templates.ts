@@ -23,20 +23,20 @@ type Builder<K extends EmailKind> = (d: EmailData[K], url: (path: string) => str
 
 const T: { [K in EmailKind]: Builder<K> } = {
   welcome: (_d, url) => ({
-    subject: "Bienvenido a Kascai",
-    preheader: "Tu cuenta de Kascai se ha creado correctamente.",
-    heading: "Te damos la bienvenida a Kascai",
+    subject: "Bienvenido a lofyou",
+    preheader: "Tu cuenta de lofyou se ha creado correctamente.",
+    heading: "Te damos la bienvenida a lofyou",
     footer: "account",
     blocks: [
-      { t: "p", text: "Tu cuenta de Kascai se ha creado correctamente y ya puedes empezar." },
+      { t: "p", text: "Tu cuenta de lofyou se ha creado correctamente y ya puedes empezar." },
       { t: "p", text: "Crea tu pareja a tu manera: elige cómo es, su forma de ser y su voz, y empezad a hablar cuando te apetezca." },
       { t: "button", label: "Crear mi pareja", href: url("/crear") },
-      { t: "note", text: "Si no has creado tú esta cuenta, escríbenos a help@kascai.com." },
+      { t: "note", text: "Si no has creado tú esta cuenta, escríbenos a info@lofyou.com." },
     ],
   }),
 
   trial_ended: (d, url) => ({
-    subject: "Tu prueba gratuita de Kascai ha finalizado",
+    subject: "Tu prueba gratuita de lofyou ha finalizado",
     preheader: "Tu pareja y vuestra conversación siguen guardadas.",
     heading: "Tu prueba gratuita ha finalizado",
     footer: "account",
@@ -54,7 +54,7 @@ const T: { [K in EmailKind]: Builder<K> } = {
   }),
 
   plan_activated: (d, url) => ({
-    subject: `Tu plan ${d.planName} de Kascai ya está activo`,
+    subject: `Tu plan ${d.planName} de lofyou ya está activo`,
     preheader: "Gracias por suscribirte. Aquí tienes el resumen de tu plan.",
     heading: `Tu plan ${d.planName} ya está activo`,
     footer: "account",
@@ -161,7 +161,7 @@ const T: { [K in EmailKind]: Builder<K> } = {
   }),
 
   subscription_reactivated: (d, url) => ({
-    subject: "Tu suscripción de Kascai continúa activa",
+    subject: "Tu suscripción de lofyou continúa activa",
     preheader: `Tu plan ${d.planName} seguirá renovándose con normalidad.`,
     heading: "Tu suscripción continúa activa",
     footer: "account",
@@ -173,7 +173,7 @@ const T: { [K in EmailKind]: Builder<K> } = {
   }),
 
   subscription_ended: (d, url) => ({
-    subject: "Tu suscripción de Kascai ha finalizado",
+    subject: "Tu suscripción de lofyou ha finalizado",
     preheader: "Tu cuenta sigue activa y conservas tus parejas.",
     heading: "Tu suscripción ha finalizado",
     footer: "account",
@@ -236,16 +236,16 @@ const T: { [K in EmailKind]: Builder<K> } = {
   }),
 
   account_deleted: () => ({
-    subject: "Confirmación de eliminación de tu cuenta de Kascai",
+    subject: "Confirmación de eliminación de tu cuenta de lofyou",
     preheader: "Hemos eliminado tu cuenta como solicitaste.",
     heading: "Hemos eliminado tu cuenta",
     footer: "deleted",
     blocks: [
-      { t: "p", text: "Te confirmamos que hemos eliminado tu cuenta de Kascai y los datos asociados a ella, como solicitaste." },
+      { t: "p", text: "Te confirmamos que hemos eliminado tu cuenta de lofyou y los datos asociados a ella, como solicitaste." },
       { t: "p", text: "Si tenías una suscripción, se ha cancelado y no se te cobrará nada más." },
       {
         t: "note",
-        text: "Solo se conserva, sin datos que te identifiquen en Kascai, el registro contable de los pagos que exige la normativa. Este es el último correo que te enviaremos.",
+        text: "Solo se conserva, sin datos que te identifiquen en lofyou, el registro contable de los pagos que exige la normativa. Este es el último correo que te enviaremos.",
       },
     ],
   }),

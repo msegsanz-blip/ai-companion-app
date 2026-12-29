@@ -4,11 +4,10 @@ import Link from "next/link";
 /**
  * Logotipo mostrado en la app (único punto de uso del logo).
  *
- * PRUEBA VISUAL (solo Preview): se muestra el logotipo de lofyou (`public/brand/lofyou-logo.webp`, 1322 × 433, fondo
- * transparente, obtenido de la imagen de referencia quitando el fondo gris claro) en lugar del de Kascai. No es un
- * cambio de marca: textos, nombre accesible, favicon y metadatos siguen siendo de Kascai, y el archivo original
- * (`public/brand/kascai-logo.webp`, 2000 × 665, dibujo en [389, 128] – [1602, 528]) se conserva para volver a él
- * cambiando solo `LOGO`.
+ * Logotipo de lofyou (marca comercial): `public/brand/lofyou-logo.webp`, 1322 × 433, fondo transparente, obtenido de
+ * la imagen de referencia quitando el fondo gris claro. El logotipo anterior de Kascai
+ * (`public/brand/kascai-logo.webp`, 2000 × 665, dibujo en [389, 128] – [1602, 528]) se conserva como referencia de
+ * medidas.
  *
  * Misma caja (75,7 × 32,4 px), posición y alineación que el logotipo de Kascai: el dibujo se escala sin deformarlo ni
  * recortarlo para que quepa en la zona que ocupaba el de Kascai (74,7 × 24,7 px, a 1 px del borde izquierdo y desde
@@ -34,11 +33,11 @@ const IMG_STYLE = {
 export function KascaiLogo({ className = "", href = "/" }: { className?: string; href?: string | null }) {
   const mark = (
     <span className={`relative inline-block shrink-0 align-middle ${className}`} style={{ width: rem(BOX.w), height: rem(BOX.h) }}>
-      <Image src={LOGO.src} alt={href ? "" : "Kascai"} width={LOGO.w} height={LOGO.h} unoptimized loading="eager" className="pointer-events-none absolute select-none" style={IMG_STYLE} draggable={false} />
+      <Image src={LOGO.src} alt={href ? "" : "lofyou"} width={LOGO.w} height={LOGO.h} unoptimized loading="eager" className="pointer-events-none absolute select-none" style={IMG_STYLE} draggable={false} />
     </span>
   );
   return href ? (
-    <Link href={href} aria-label="Kascai, inicio" className="rounded-md focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand">
+    <Link href={href} aria-label="lofyou, inicio" className="rounded-md focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand">
       {mark}
     </Link>
   ) : (

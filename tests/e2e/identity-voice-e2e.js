@@ -244,7 +244,7 @@ async function account(browser, label, viewport) {
     await q.unroute(`**/voices/${DEEP_SAMPLE}`);
     q.off("request", onReq);
     const apiReqs = listenReqs.filter((u) => u.includes("/api/"));
-    check("muestra: escuchar no hace ninguna petición a la API de Kascai (ni créditos ni TTS)", apiReqs.length === 0 && listenReqs.some((u) => u.includes("/voices/")), `${listenReqs.length} peticiones, ${apiReqs.length} a /api/`);
+    check("muestra: escuchar no hace ninguna petición a la API de lofyou (ni créditos ni TTS)", apiReqs.length === 0 && listenReqs.some((u) => u.includes("/voices/")), `${listenReqs.length} peticiones, ${apiReqs.length} a /api/`);
     const pr = await probe(q);
     check("muestra: nunca suenan dos a la vez (un único elemento de audio)", pr.max <= 1, `max=${pr.max}`);
     check("muestra: solo se piden archivos estáticos /voices/*.mp3", pr.plays.length >= 14 && pr.plays.every((s) => (ELEVEN ? /\/voices\/elevenlabs\/[A-Za-z0-9]{20}\.mp3$/ : XAI ? /\/voices\/xai\/[a-z]+\.mp3$/ : /\/voices\/[a-z]+\.mp3$/).test(s)), `${pr.plays.length} reproducciones`);

@@ -7,8 +7,8 @@ import type { MetadataRoute } from "next";
  */
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Kascai",
-    short_name: "Kascai",
+    name: "lofyou",
+    short_name: "lofyou",
     description: "Tu pareja virtual con IA. Solo para mayores de 18 años.",
     id: "/",
     start_url: "/parejas",

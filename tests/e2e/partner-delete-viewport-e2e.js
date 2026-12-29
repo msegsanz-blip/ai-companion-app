@@ -51,7 +51,7 @@ const layout = (page) =>
       .map((e) => ({ e, r: e.getBoundingClientRect() }))
       // El logotipo es la excepción documentada (src/components/kascai/logo.tsx): su margen transparente asoma 3 px por
       // la izquierda, sin clics y sin crear desplazamiento (a la izquierda del documento no se puede desplazar).
-      .filter(({ e, r }) => r.width > 0 && (r.right > vw + 0.5 || r.left < -0.5) && !clipped(e) && !e.closest("a[aria-label='Kascai, inicio']"))
+      .filter(({ e, r }) => r.width > 0 && (r.right > vw + 0.5 || r.left < -0.5) && !clipped(e) && !e.closest("a[aria-label='lofyou, inicio']"))
       .slice(0, 4)
       .map(({ e, r }) => `${e.tagName.toLowerCase()}${e.dataset.testid ? `[${e.dataset.testid}]` : ""} ${Math.round(r.left)}→${Math.round(r.right)}`);
     const fields = visible

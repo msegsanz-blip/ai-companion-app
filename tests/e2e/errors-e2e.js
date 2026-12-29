@@ -109,7 +109,7 @@ const raw = (path, opts = {}) => fetch(BASE + path, { redirect: "manual", ...opt
   check("/parejas 500: pantalla con título, mensaje humano, Reintentar y Volver al inicio", /No se han podido cargar tus parejas/.test(t) && /por nuestra parte/.test(t) && /Reintentar/.test(t) && /Volver al inicio/.test(t));
   check("/parejas 500: sin «Error 500» ni datos internos", !INTERNAL.test(t), t.slice(0, 200));
   check("/parejas 500: código de soporte discreto", /Código de soporte: [0-9a-f]{8}/.test(t));
-  check("/parejas 500: cabecera con el logotipo (enlace a inicio)", (await p.locator("[data-testid=error-screen] header a[aria-label='Kascai, inicio']").count()) === 1);
+  check("/parejas 500: cabecera con el logotipo (enlace a inicio)", (await p.locator("[data-testid=error-screen] header a[aria-label='lofyou, inicio']").count()) === 1);
   await shot(p, "parejas-error-500-390");
   await p.setViewportSize({ width: 320, height: 568 });
   await shot(p, "parejas-error-500-320");
@@ -291,7 +291,7 @@ const raw = (path, opts = {}) => fetch(BASE + path, { redirect: "manual", ...opt
   await p.waitForSelector("[data-testid=planes-load-error]", { timeout: 20000 });
   t = await text(p);
   check("/planes sin catálogo: bloque de error con Reintentar (no en blanco)", /No hemos podido cargar tus planes y créditos/.test(t) && /Reintentar/.test(t) && /Ir a Mis parejas/.test(t) && !/Volver al chat/.test(t) && !INTERNAL.test(t), t.slice(0, 200));
-  check("/planes con error: cabecera visible", (await p.locator("header a[aria-label='Kascai, inicio']").count()) === 1);
+  check("/planes con error: cabecera visible", (await p.locator("header a[aria-label='lofyou, inicio']").count()) === 1);
   await shot(p, "planes-error-carga-390");
   await sb("/__fail?op=catalog&on=0");
   await p.click("[data-testid=planes-load-error] >> text=Reintentar");

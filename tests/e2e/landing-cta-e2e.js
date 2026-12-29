@@ -32,10 +32,10 @@ const measure = (page) =>
     const ctas = [...main.querySelectorAll("a")].filter((a) => /Crear mi pareja gratis|Ir a Mis parejas|Ver cómo funciona|^Crear mi pareja$/.test(a.textContent.trim()));
     const hero = main.querySelector("section");
     const heroLinks = [...hero.querySelectorAll("a")].map((a) => ({ text: a.textContent.trim(), href: a.getAttribute("href"), ...box(a), radius: getComputedStyle(a).borderRadius, bg: getComputedStyle(a).backgroundColor }));
-    const chat = main.querySelector("[aria-label='Ejemplo de conversación en Kascai']");
+    const chat = main.querySelector("[aria-label='Ejemplo de conversación en lofyou']");
     const chatBox = box(chat);
     // Elemento siguiente a la caja de conversación en el orden del documento.
-    const all = [...main.querySelectorAll("a, section, [aria-label='Ejemplo de conversación en Kascai']")];
+    const all = [...main.querySelectorAll("a, section, [aria-label='Ejemplo de conversación en lofyou']")];
     const afterChat = all.slice(all.indexOf(chat) + 1).find((e) => !chat.contains(e));
     const cards = (sel) => [...document.querySelectorAll(sel)].map((li) => {
       const kids = [...li.children].filter((k) => k.getClientRects().length);
@@ -69,7 +69,7 @@ const measure = (page) =>
       footer: (() => {
         const f = document.querySelector("footer"); if (!f) return null;
         const c = (el) => { const r = el.getBoundingClientRect(); return r.left + r.width / 2 - vw / 2; };
-        const logo = f.querySelector("a[aria-label='Kascai, inicio'] > span") || f.querySelector("a[aria-label='Kascai, inicio']");
+        const logo = f.querySelector("a[aria-label='lofyou, inicio'] > span") || f.querySelector("a[aria-label='lofyou, inicio']");
         const text = [...f.querySelectorAll("p")].find((p) => /mayores de 18/.test(p.textContent));
         const nav = f.querySelector("nav[aria-label='Legal']");
         const links = [...nav.querySelectorAll("a")].map((a) => a.getBoundingClientRect());

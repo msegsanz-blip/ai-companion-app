@@ -8,7 +8,7 @@ export function terminos(): LegalDoc {
   return {
     title: "Términos de uso",
     summary:
-      "Las reglas para usar Kascai: quién puede usarlo, qué es (y qué no es) una pareja virtual, cómo funcionan tu cuenta, tus parejas y tus conversaciones, y qué ocurre si algo falla.",
+      "Las reglas para usar lofyou: quién puede usarlo, qué es (y qué no es) una pareja virtual, cómo funcionan tu cuenta, tus parejas y tus conversaciones, y qué ocurre si algo falla.",
     sections: [
       {
         id: "aceptacion",
@@ -20,9 +20,9 @@ export function terminos(): LegalDoc {
       },
       {
         id: "servicio",
-        title: "2. Qué es Kascai",
+        title: "2. Qué es lofyou",
         blocks: [
-          "Kascai te permite crear una o varias **parejas virtuales**: personajes ficticios a los que das nombre, aspecto, edad aparente, identidad y voz. Puedes conversar con ellas por escrito, enviarles notas de voz y fotos, y recibir respuestas escritas, fotografías, notas de voz y vídeos breves generados por inteligencia artificial.",
+          "lofyou te permite crear una o varias **parejas virtuales**: personajes ficticios a los que das nombre, aspecto, edad aparente, identidad y voz. Puedes conversar con ellas por escrito, enviarles notas de voz y fotos, y recibir respuestas escritas, fotografías, notas de voz y vídeos breves generados por inteligencia artificial.",
           "**Tu pareja es un sistema de inteligencia artificial, no una persona.** No tiene conciencia ni sentimientos reales, y nadie de nuestro equipo escribe sus mensajes. Sus respuestas, imágenes y voces se generan automáticamente.",
           "La inteligencia artificial puede equivocarse, inventar datos, contradecirse u olvidar detalles. No tomes decisiones importantes basándote en lo que diga tu pareja.",
         ],
@@ -31,7 +31,7 @@ export function terminos(): LegalDoc {
         id: "bienestar",
         title: "3. No es un servicio de salud ni de emergencias",
         blocks: [
-          "Kascai es un servicio de ocio y compañía. No ofrece asistencia médica, psicológica, jurídica ni de ningún otro tipo profesional, y no sustituye la relación con otras personas ni la ayuda de un profesional.",
+          "lofyou es un servicio de ocio y compañía. No ofrece asistencia médica, psicológica, jurídica ni de ningún otro tipo profesional, y no sustituye la relación con otras personas ni la ayuda de un profesional.",
           "Si estás en peligro o tienes una emergencia, llama al **112**. Si tienes pensamientos de suicidio, en España puedes llamar al **024**, la línea gratuita y confidencial de atención a la conducta suicida, disponible las 24 horas.",
         ],
       },
@@ -39,7 +39,7 @@ export function terminos(): LegalDoc {
         id: "edad",
         title: "4. Solo para mayores de 18 años",
         blocks: [
-          "Kascai es exclusivamente para personas mayores de 18 años. Antes de acceder te pedimos tu fecha de nacimiento y que declares que eres mayor de edad. Esa comprobación es una declaración tuya: si no tienes 18 años, no puedes usar Kascai.",
+          "lofyou es exclusivamente para personas mayores de 18 años. Antes de acceder te pedimos tu fecha de nacimiento y que declares que eres mayor de edad. Esa comprobación es una declaración tuya: si no tienes 18 años, no puedes usar lofyou.",
           "Si sabemos o tenemos indicios razonables de que una cuenta pertenece a un menor, la cerraremos y eliminaremos sus datos.",
         ],
       },
@@ -48,7 +48,7 @@ export function terminos(): LegalDoc {
         title: "5. Tu cuenta",
         blocks: [
           "Puedes crear tu cuenta con **Google** o con tu **correo electrónico**: en este caso te enviamos un código de verificación de un solo uso cada vez que accedes. No utilizamos contraseñas.",
-          "Tu cuenta es personal. Mantén protegido el acceso a tu correo electrónico o a tu cuenta de Google, porque quien acceda a ellos podrá entrar en Kascai. Si sospechas de un uso no autorizado, escríbenos cuanto antes.",
+          "Tu cuenta es personal. Mantén protegido el acceso a tu correo electrónico o a tu cuenta de Google, porque quien acceda a ellos podrá entrar en lofyou. Si sospechas de un uso no autorizado, escríbenos cuanto antes.",
         ],
       },
       {
@@ -74,7 +74,7 @@ export function terminos(): LegalDoc {
         title: "8. Tu contenido y el contenido generado",
         blocks: [
           "Lo que escribes, las notas de voz que grabas y las fotos que envías siguen siendo tuyos. Solo nos concedes el permiso necesario para guardarlos, procesarlos y mostrártelos mientras prestamos el servicio. **No usamos tu contenido para publicidad ni lo mostramos a otras personas.**",
-          "Las fotografías, notas de voz y vídeos que genera tu pareja son para tu uso personal y privado dentro de Kascai. No puedes presentarlos como si mostraran a una persona real ni usarlos con fines comerciales.",
+          "Las fotografías, notas de voz y vídeos que genera tu pareja son para tu uso personal y privado dentro de lofyou. No puedes presentarlos como si mostraran a una persona real ni usarlos con fines comerciales.",
           "Solo puedes enviar fotos de personas adultas que sean tú o que hayan consentido, y nunca de menores. Las fotos que envías no se convierten en vídeo.",
           "Tu contenido debe respetar las [Normas de contenido](/legal/contenido).",
         ],
@@ -98,7 +98,7 @@ export function terminos(): LegalDoc {
         id: "disponibilidad",
         title: "10. Disponibilidad y cambios en el servicio",
         blocks: [
-          "Trabajamos para que Kascai funcione de forma continua, pero puede haber interrupciones por mantenimiento, fallos técnicos o incidencias de nuestros proveedores. Una generación de foto, voz o vídeo que no se entrega no consume tu cuota ni tus créditos.",
+          "Trabajamos para que lofyou funcione de forma continua, pero puede haber interrupciones por mantenimiento, fallos técnicos o incidencias de nuestros proveedores. Una generación de foto, voz o vídeo que no se entrega no consume tu cuota ni tus créditos.",
           "Podemos mejorar o cambiar funciones. Si un cambio reduce de forma relevante lo que incluye un plan de pago que tienes contratado, te avisaremos con antelación y podrás cancelar antes de que se aplique.",
         ],
       },

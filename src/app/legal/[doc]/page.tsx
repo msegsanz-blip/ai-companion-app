@@ -17,7 +17,7 @@ export function generateStaticParams() {
 
 export async function generateMetadata({ params }: PageProps<"/legal/[doc]">): Promise<Metadata> {
   const { doc } = await params;
-  return isDoc(doc) ? { title: `${LEGAL_TITLES[doc]} · Kascai` } : {};
+  return isDoc(doc) ? { title: `${LEGAL_TITLES[doc]} · lofyou` } : {};
 }
 
 /**

@@ -15,9 +15,10 @@ export const COMPANY = {
   city: "Sant Just Desvern",
   province: "Barcelona",
   country: "España",
-  /** Buzón de soporte y privacidad: el mismo que ya usan los correos de Kascai como dirección de respuesta. */
-  email: "help@kascai.com",
-  brand: "Kascai",
+  /** Correo de contacto comercial, de soporte y de privacidad que se muestra en los textos legales y en los correos. */
+  email: "info@lofyou.com",
+  /** Nombre comercial (siempre en minúsculas). El titular sigue siendo legalName. */
+  brand: "lofyou",
 } as const;
 
 export const companyAddress = () => `${COMPANY.street}, ${COMPANY.postalCode} ${COMPANY.city} (${COMPANY.province}), ${COMPANY.country}`;

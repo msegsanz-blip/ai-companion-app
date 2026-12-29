@@ -103,7 +103,7 @@ test("privacidad: aviso de IA, datos sensibles, proveedores reales y sin promesa
     assert.ok(t.includes(s), `falta: ${s}`);
   }
   assert.ok(t.includes("**no ofrece cifrado de extremo a extremo**"));
-  assert.ok(t.includes("Kascai no puede verificarlas técnicamente"));
+  assert.ok(t.includes("lofyou no puede verificarlas técnicamente"));
   assert.ok(!/nunca se utilizan para entrenar|se eliminan inmediatamente|cifrado de extremo a extremo de/i.test(t));
 });
 

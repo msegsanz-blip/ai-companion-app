@@ -1,8 +1,9 @@
 // Genera los iconos de la app instalada (pantalla de inicio de iOS y Android, instalación PWA) a partir del isotipo
-// original de Kascai, sin redibujarlo ni cambiar sus colores o proporciones. Uso: node scripts/generate-app-icons.mjs
+// de lofyou, sin redibujarlo ni cambiar sus colores o proporciones. Uso: node scripts/generate-app-icons.mjs
 //
-// Original: assets/brand/Kascai_isotipo.webp (1290 × 1219, fondo transparente). Los dos trazos claros del corazón son
-// recortes TRANSPARENTES, no blancos: se ven blancos sobre fondo blanco. Por eso:
+// Original: assets/brand/lofyou_isotipo.webp (275 × 325, fondo transparente): la «o» con degradado del logotipo de
+// lofyou, extraída de la imagen de referencia quitando el fondo y la letra vecina. Su hueco central es TRANSPARENTE.
+// (Antes: assets/brand/Kascai_isotipo.webp, 1290 × 1219, que se conserva.) Por eso:
 // - iOS (apple-icon.png) rellena de negro la transparencia de los iconos: se compone sobre blanco opaco.
 // - Android «maskable»: el lanzador recorta el icono con su forma (círculo, squircle, gota…) y exige fondo opaco a
 //   sangre; el isotipo cabe entero en la zona segura (círculo centrado de radio 40 % del lado).
@@ -12,7 +13,7 @@
 import sharp from "sharp";
 import { mkdirSync } from "node:fs";
 
-const SRC = "assets/brand/Kascai_isotipo.webp";
+const SRC = "assets/brand/lofyou_isotipo.webp";
 const NOISE = 4; // opacidad máxima del ruido que se elimina (de 255)
 const WHITE = { r: 255, g: 255, b: 255, alpha: 1 };
 const CLEAR = { r: 0, g: 0, b: 0, alpha: 0 };

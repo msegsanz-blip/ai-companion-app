@@ -92,7 +92,7 @@ export function contratacion(offer: Offer | null): LegalDoc {
         id: "renovacion",
         title: "5. Pago y renovación automática",
         blocks: [
-          "El pago se hace con tarjeta a través de Stripe. Kascai no ve ni guarda los datos completos de tu tarjeta.",
+          "El pago se hace con tarjeta a través de Stripe. lofyou no ve ni guarda los datos completos de tu tarjeta.",
           "**La suscripción se renueva automáticamente cada mes** y se cobra al comenzar cada periodo, hasta que la canceles. Los precios incluyen el IVA.",
           "Si cambiamos el precio de un plan, te avisaremos con antelación suficiente antes de la renovación en la que se aplique, y podrás cancelar sin coste antes de esa fecha.",
           "Puedes descargar tus facturas y cambiar el método de pago desde «Planes» → «Cambiar de plan o cancelar», que abre el portal de cliente de Stripe.",
@@ -117,7 +117,7 @@ export function contratacion(offer: Offer | null): LegalDoc {
       },
       {
         id: "creditos",
-        title: "8. Kascai Credits",
+        title: "8. lofyou Credits",
         blocks: [
           ...c.packs,
           "Primero se usa lo incluido en tu plan y, después, los créditos. **Nunca se gastan créditos sin que lo pidas:** cuando se acaba lo incluido, el chat te muestra el contenido bloqueado con su coste exacto y solo se cobra si pulsas para desbloquearlo (o para añadir tiempo de conversación).",

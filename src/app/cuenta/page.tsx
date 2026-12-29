@@ -114,7 +114,7 @@ export default function AccountPage() {
               <div>
                 <h3 className="font-semibold text-ink">Se borrará para siempre</h3>
                 <ul className="mt-2 list-disc space-y-1 pl-5 text-ink-soft">
-                  <li>Tu acceso: la cuenta de correo o Google con la que entras en Kascai.</li>
+                  <li>Tu acceso: la cuenta de correo o Google con la que entras en lofyou.</li>
                   <li>Tu pareja IA, su retrato, su voz y su configuración.</li>
                   <li>Todas las conversaciones, mensajes y la memoria de tu pareja.</li>
                   <li>Todas las fotos, vídeos y notas de voz, incluidas las bloqueadas y las desbloqueadas.</li>
@@ -135,10 +135,10 @@ export default function AccountPage() {
                 <ul className="mt-2 list-disc space-y-1 pl-5 text-ink-soft">
                   <li>
                     El registro contable de cada pago (importe, moneda, fecha, plan o paquete, estado y referencia del pago), sin tu correo ni ningún dato que
-                    te identifique en Kascai, durante el plazo que exige la normativa fiscal y mercantil.
+                    te identifique en lofyou, durante el plazo que exige la normativa fiscal y mercantil.
                   </li>
                   <li>
-                    Stripe conserva por su cuenta los registros de los cobros y facturas que la ley le obliga a guardar; Kascai no puede borrarlos. Puedes
+                    Stripe conserva por su cuenta los registros de los cobros y facturas que la ley le obliga a guardar; lofyou no puede borrarlos. Puedes
                     ejercer tus derechos directamente ante Stripe.
                   </li>
                   <li>Estadísticas anónimas de moderación (tipo de aviso y fecha), sin tu usuario ni el texto.</li>

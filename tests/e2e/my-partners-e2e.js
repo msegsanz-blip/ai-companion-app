@@ -42,7 +42,7 @@ async function headerGeometry(page) {
   return page.evaluate(() => {
     const h = [...document.querySelectorAll("header")].find((x) => x.offsetParent !== null);
     const r = (el) => el?.getBoundingClientRect().toJSON();
-    const logo = r(h.querySelector("a[aria-label='Kascai, inicio']"));
+    const logo = r(h.querySelector("a[aria-label='lofyou, inicio']"));
     const mine = r([...h.querySelectorAll("a")].find((a) => a.textContent.trim() === "Mis parejas"));
     const prof = r(h.querySelector("button[aria-label='Tu cuenta']"));
     const vw = document.documentElement.clientWidth;
@@ -241,7 +241,7 @@ async function partnersView(page) {
       if (SHOTS && w === "iPhone") await p.screenshot({ path: `${SHOTS}/mis-parejas-menu-iphone.png` });
       await menu.getByRole("menuitem", { name: "Perfil y configuración" }).click();
       await p.waitForURL(/\/cuenta$/);
-      await p.locator("header:visible a[aria-label='Kascai, inicio']").click();
+      await p.locator("header:visible a[aria-label='lofyou, inicio']").click();
       await p.waitForURL(BASE + "/");
       await p.waitForTimeout(500);
       const g = await headerGeometry(p);

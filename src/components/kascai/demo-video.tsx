@@ -29,7 +29,7 @@ export function DemoVideo() {
   };
 
   return (
-    <div className="relative mx-auto w-full max-w-[360px]" aria-label="Ejemplo de conversación en Kascai" role="group">
+    <div className="relative mx-auto w-full max-w-[360px]" aria-label="Ejemplo de conversación en lofyou" role="group">
       <div aria-hidden className="absolute -inset-6 -z-10 rounded-[3rem] bg-gradient-to-br from-brand-soft via-cream-2 to-transparent blur-2xl" />
       <div className="relative aspect-[9/16] overflow-hidden rounded-[2rem] border border-line bg-cream-2 shadow-soft">
         <video
@@ -44,7 +44,7 @@ export function DemoVideo() {
           preload="metadata"
           onPlay={() => setPlaying(true)}
           onPause={() => setPlaying(false)}
-          aria-label="Vídeo: conversación con Lía en Kascai, con mensajes, una foto y una nota de voz"
+          aria-label="Vídeo: conversación con Lía en lofyou, con mensajes, una foto y una nota de voz"
         />
         <button
           type="button"

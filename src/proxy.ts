@@ -38,7 +38,7 @@ export async function proxy(request: NextRequest) {
   if (deploymentMode() === "misconfigured") {
     console.error(JSON.stringify({ event: "security", op: "deployment_mode", outcome: "misconfigured", path: pathname }));
     if (pathname.startsWith("/api/")) return NextResponse.json({ error: "Servicio no disponible temporalmente.", code: "unavailable" }, { status: 503 });
-    return new NextResponse("Kascai no está disponible temporalmente. Inténtalo más tarde.", { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
+    return new NextResponse("lofyou no está disponible temporalmente. Inténtalo más tarde.", { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
   }
 
   if (request.cookies.get("age_blocked")?.value === "1") {

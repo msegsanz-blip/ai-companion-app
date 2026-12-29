@@ -211,7 +211,7 @@ test("eliminación normal: un correo, aceptado, entregado y asociado a su id; si
   await drain(c, dispatcher(c, store, resend), store);
   assert.equal(resend.delivered.length, 1);
   assert.equal(resend.delivered[0].to, EMAIL);
-  assert.equal(resend.delivered[0].subject, "Confirmación de eliminación de tu cuenta de Kascai");
+  assert.equal(resend.delivered[0].subject, "Confirmación de eliminación de tu cuenta de lofyou");
   const [row] = store.rows;
   assert.equal(row.status, "accepted");
   assert.equal(row.provider_message_id, resend.delivered[0].id);
@@ -370,7 +370,7 @@ test("contenido: HTML completo y texto equivalente no vacío, sin datos de la cu
   const ctx = { baseUrl: "https://kascai.com", assetBaseUrl: "https://kascai.com", replyTo: "help@kascai.com" };
   const r1 = renderEmail("account_deleted", {} as any, ctx);
   const r2 = renderEmail("account_deleted", {} as any, ctx);
-  assert.equal(r1.subject, "Confirmación de eliminación de tu cuenta de Kascai");
+  assert.equal(r1.subject, "Confirmación de eliminación de tu cuenta de lofyou");
   assert.match(r1.html, /^<!DOCTYPE html>/i);
   assert.match(r1.html, /<\/html>\s*$/i);
   assert.match(r1.text, /Hemos eliminado tu cuenta/);

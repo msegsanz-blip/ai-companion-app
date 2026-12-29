@@ -33,19 +33,19 @@ export const SAMPLES: { [K in EmailKind]: EmailData[K] } = {
 };
 
 const SUBJECTS: Record<EmailKind, string> = {
-  welcome: "Bienvenido a Kascai",
-  trial_ended: "Tu prueba gratuita de Kascai ha finalizado",
-  plan_activated: "Tu plan Basic de Kascai ya está activo",
+  welcome: "Bienvenido a lofyou",
+  trial_ended: "Tu prueba gratuita de lofyou ha finalizado",
+  plan_activated: "Tu plan Basic de lofyou ya está activo",
   plan_upgraded: "Tu plan Premium ya está disponible",
   downgrade_scheduled: "Hemos programado tu cambio de plan",
   downgrade_effective: "Tu cambio al plan Basic se ha completado",
   downgrade_canceled: "Hemos cancelado tu cambio de plan",
   subscription_canceled: "Hemos confirmado la cancelación de tu suscripción",
-  subscription_reactivated: "Tu suscripción de Kascai continúa activa",
-  subscription_ended: "Tu suscripción de Kascai ha finalizado",
+  subscription_reactivated: "Tu suscripción de lofyou continúa activa",
+  subscription_ended: "Tu suscripción de lofyou ha finalizado",
   payment_failed: "No hemos podido procesar tu pago",
   credits_purchased: "Tu compra de créditos está confirmada",
-  account_deleted: "Confirmación de eliminación de tu cuenta de Kascai",
+  account_deleted: "Confirmación de eliminación de tu cuenta de lofyou",
 };
 
 /** Intl separa importe y símbolo con espacio duro (U+00A0); se normaliza para comparar textos. */
@@ -60,20 +60,20 @@ const links = (html: string) => [...html.matchAll(/href="([^"]+)"/g)].map((m) =>
 test("plantillas: los 13 tipos con el asunto exacto pedido", () => {
   assert.equal(EMAIL_KINDS.length, 13);
   for (const k of EMAIL_KINDS) assert.equal(render(k).subject, SUBJECTS[k], k);
-  assert.equal(render("plan_activated", { ...SAMPLES.plan_activated, planName: "Premium" }).subject, "Tu plan Premium de Kascai ya está activo");
+  assert.equal(render("plan_activated", { ...SAMPLES.plan_activated, planName: "Premium" }).subject, "Tu plan Premium de lofyou ya está activo");
 });
 
 test("plantillas: HTML completo (logotipo oficial centrado, colores, modo claro, preheader) y texto plano equivalente", () => {
   for (const k of EMAIL_KINDS) {
     const r = render(k);
     assert.match(r.html, /^<!DOCTYPE html>/);
-    assert.ok(r.html.includes(`src="https://kascai.com${LOGO_PATH}" width="${LOGO_WIDTH}" height="${LOGO_HEIGHT}" alt="Kascai"`), `${k}: logotipo`);
+    assert.ok(r.html.includes(`src="https://kascai.com${LOGO_PATH}" width="${LOGO_WIDTH}" height="${LOGO_HEIGHT}" alt="lofyou"`), `${k}: logotipo`);
     assert.ok(r.html.includes('<td align="center" style="padding:8px 0 24px 0;">'), `${k}: logotipo centrado`);
     assert.ok(r.html.includes('name="color-scheme" content="light"'));
     assert.ok(r.html.includes("max-width:600px") && r.html.includes("<!--[if mso]>"), `${k}: ancho máximo y Outlook`);
     assert.ok(r.html.includes("#ad3a55") && r.html.includes("#fbf6ee"), `${k}: colores de marca`);
     assert.equal((r.html.match(/<img /g) ?? []).length, 1, `${k}: sin imágenes decorativas`);
-    assert.ok(r.text.startsWith("KASCAI\n") && r.text.includes("Privacidad: https://kascai.com/legal/privacidad") && r.text.includes("Contratación: https://kascai.com/legal/contratacion") && r.text.includes("Aviso legal: https://kascai.com/legal/aviso-legal") && r.text.includes("GAMINGDO, S.L."), `${k}: texto plano`);
+    assert.ok(r.text.startsWith("lofyou\n") && r.text.includes("Privacidad: https://kascai.com/legal/privacidad") && r.text.includes("Contratación: https://kascai.com/legal/contratacion") && r.text.includes("Aviso legal: https://kascai.com/legal/aviso-legal") && r.text.includes("GAMINGDO, S.L."), `${k}: texto plano`);
     assert.doesNotMatch(r.html + r.text, /undefined|NaN|null|\[object/, `${k}: sin valores vacíos`);
     assert.doesNotMatch(r.text, /<[a-z]/i, `${k}: texto sin HTML`);
   }
@@ -141,9 +141,9 @@ test("privacidad: escapado de HTML y sin datos íntimos; los datos de plantilla 
 });
 
 test("pie: aviso de cuenta (sin publicidad) y variante de cuenta eliminada", () => {
-  assert.ok(render("welcome").text.includes("no publicidad") && render("welcome").text.includes("help@kascai.com"));
+  assert.ok(render("welcome").text.includes("no publicidad") && render("welcome").text.includes("info@lofyou.com"));
   const d = render("account_deleted").text;
-  assert.ok(d.includes("último correo") && !d.includes("tienes una cuenta en Kascai"));
+  assert.ok(d.includes("último correo") && !d.includes("tienes una cuenta en lofyou"));
 });
 
 test("logotipo de correo: PNG 744×247 (3× de 248×82) generado del logotipo oficial, no el isotipo", () => {
@@ -154,7 +154,7 @@ test("logotipo de correo: PNG 744×247 (3× de 248×82) generado del logotipo of
   assert.ok(Math.abs(744 / 247 - LOGO_WIDTH / LOGO_HEIGHT) < 0.02, "proporción respetada");
   assert.ok(png.length < 150_000, "tamaño razonable para correo");
   const script = readFileSync(new URL("../../scripts/generate-email-logo.mjs", import.meta.url), "utf8");
-  assert.ok(script.includes("kascai-logo.webp") && !script.includes("isotipo"));
+  assert.ok(script.includes("lofyou-logo.webp") && !script.includes("isotipo"));
 });
 
 /* ------------------------------------------------------------------------------------------- Configuración */
@@ -199,9 +199,9 @@ test("configuración: fecha de activación de la bienvenida (ISO con zona) e int
 
 test("bienvenida: confirma el alta, botón «Crear mi pareja» y aviso por si no la creó la persona", () => {
   const r = render("welcome");
-  assert.ok(r.text.includes("Tu cuenta de Kascai se ha creado correctamente"));
+  assert.ok(r.text.includes("Tu cuenta de lofyou se ha creado correctamente"));
   assert.ok(r.html.includes(">Crear mi pareja</a>") && r.text.includes("Crear mi pareja: https://kascai.com/crear"));
-  assert.ok(r.text.includes("Si no has creado tú esta cuenta, escríbenos a help@kascai.com."));
+  assert.ok(r.text.includes("Si no has creado tú esta cuenta, escríbenos a info@lofyou.com."));
 });
 
 /* ---------------------------------------------------------------------------------------------- Transiciones */
@@ -282,7 +282,7 @@ test("despacho: envía con Idempotency-Key = clave, remitente info@, respuesta h
   assert.equal(h.sent[0].idempotencyKey, "plan_activated:sub_1");
   assert.equal(h.sent[0].from, "Kascai <info@kascai.com>");
   assert.equal(h.sent[0].replyTo, "help@kascai.com");
-  assert.equal(h.sent[0].subject, "Tu plan Basic de Kascai ya está activo");
+  assert.equal(h.sent[0].subject, "Tu plan Basic de lofyou ya está activo");
   assert.equal(h.done[0].status, "accepted");
   assert.equal(h.done[0].args.messageId, "msg_1");
   assert.deepEqual(h.done[0].args.payload.data, SAMPLES.plan_activated);
@@ -294,7 +294,7 @@ test("despacho: un reintento usa la instantánea guardada, no vuelve a resolver 
   const h = harness({ resolve: async () => (resolved++, { data: SAMPLES.plan_activated }) });
   await processRow(h.deps, outRow({ attempts: 2, payload: { seed: {}, data: { ...SAMPLES.plan_activated, planName: "Premium" } } }));
   assert.equal(resolved, 0);
-  assert.equal(h.sent[0].subject, "Tu plan Premium de Kascai ya está activo");
+  assert.equal(h.sent[0].subject, "Tu plan Premium de lofyou ya está activo");
 });
 
 test("despacho: errores transitorios reintentan con espera creciente; al máximo, failed sin bucle", async () => {
@@ -395,7 +395,7 @@ test("despacho: el destinatario de la eliminación es el guardado (la cuenta ya 
   const h = harness({ recipientOf: async (r) => r.recipient });
   await processRow(h.deps, outRow({ kind: "account_deleted", user_id: null, recipient: "ex@example.com", dedupe_key: "account_deleted:d1" }));
   assert.equal(h.sent[0].to, "ex@example.com");
-  assert.equal(h.sent[0].subject, "Confirmación de eliminación de tu cuenta de Kascai");
+  assert.equal(h.sent[0].subject, "Confirmación de eliminación de tu cuenta de lofyou");
 });
 
 /* ------------------------------------------------------------------------------------------------- Resend */

@@ -17,7 +17,7 @@ export const STEPS = [
   },
   {
     title: "Conoce su cara",
-    body: "Kascai genera su retrato al instante y le asigna una voz según cómo la describas. Podrás cambiarla cuando quieras.",
+    body: "lofyou genera su retrato al instante y le asigna una voz según cómo la describas. Podrás cambiarla cuando quieras.",
   },
   {
     title: "Empieza a conversar",
@@ -64,16 +64,16 @@ export const FEATURES: Feature[] = [
 export function faq(offer: Offer | null) {
   return [
   {
-    q: "¿Qué es Kascai?",
-    a: "Una app para crear tu pareja virtual con inteligencia artificial. Describes cómo es, Kascai le da cara y voz, y a partir de ahí conversáis por texto, fotos, vídeos y notas de voz.",
+    q: "¿Qué es lofyou?",
+    a: "Una app para crear tu pareja virtual con inteligencia artificial. Describes cómo es, lofyou le da cara y voz, y a partir de ahí conversáis por texto, fotos, vídeos y notas de voz.",
   },
   {
     q: "¿Estoy hablando con una persona real?",
-    a: "No. Tu pareja es un personaje ficticio generado por inteligencia artificial. Kascai siempre te lo indicará con claridad.",
+    a: "No. Tu pareja es un personaje ficticio generado por inteligencia artificial. lofyou siempre te lo indicará con claridad.",
   },
   {
     q: "¿Por qué solo para mayores de 18 años?",
-    a: "Kascai puede incluir conversaciones e imágenes para adultos. Por eso, antes de entrar te pedimos tu fecha de nacimiento y que declares que eres mayor de edad, y todos los personajes son adultos.",
+    a: "lofyou puede incluir conversaciones e imágenes para adultos. Por eso, antes de entrar te pedimos tu fecha de nacimiento y que declares que eres mayor de edad, y todos los personajes son adultos.",
   },
   {
     q: "¿Puedo tener más de una pareja?",
@@ -85,7 +85,7 @@ export function faq(offer: Offer | null) {
   },
   {
     q: "¿Puedo cambiar su voz?",
-    a: "Sí. Kascai le asigna una voz según cómo la describas. La oirás cuando te responda con una nota de voz y puedes cambiarla cuando quieras desde «Mis parejas».",
+    a: "Sí. lofyou le asigna una voz según cómo la describas. La oirás cuando te responda con una nota de voz y puedes cambiarla cuando quieras desde «Mis parejas».",
   },
   {
     q: "¿Recuerda lo que le cuento?",

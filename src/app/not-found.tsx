@@ -3,7 +3,7 @@ import Link from "next/link";
 import { KascaiLogo } from "@/components/kascai/brand";
 import { btn } from "@/components/kascai/ui";
 
-export const metadata: Metadata = { title: "Página no encontrada · Kascai" };
+export const metadata: Metadata = { title: "Página no encontrada · lofyou" };
 
 /**
  * 404 en español (UX-021). Estática y sin contenido privado: el proxy la deja ver sin la puerta de edad en las rutas

@@ -6,7 +6,7 @@ export function cookies(): LegalDoc {
   return {
     title: "Política de cookies",
     summary:
-      "Kascai solo usa cookies y almacenamiento local técnicos, imprescindibles para que el servicio funcione. No usamos cookies de analítica, publicidad ni seguimiento, por eso no te pedimos que las aceptes.",
+      "lofyou solo usa cookies y almacenamiento local técnicos, imprescindibles para que el servicio funcione. No usamos cookies de analítica, publicidad ni seguimiento, por eso no te pedimos que las aceptes.",
     sections: [
       {
         id: "que-son",
@@ -17,7 +17,7 @@ export function cookies(): LegalDoc {
       },
       {
         id: "cuales",
-        title: "2. Cookies que usa Kascai",
+        title: "2. Cookies que usa lofyou",
         blocks: [
           `Todas las cookies de esta tabla son propias, de ${COMPANY.brand}, y técnicas: sirven para comprobar la mayoría de edad, mantener tu sesión y recordar ajustes que tú eliges. La normativa (artículo 22.2 de la LSSI-CE) no exige consentimiento para este tipo de cookies.`,
           {
@@ -48,7 +48,7 @@ export function cookies(): LegalDoc {
         id: "terceros",
         title: "3. Servicios de terceros",
         blocks: [
-          "Kascai no carga en sus páginas scripts de analítica, publicidad ni redes sociales.",
+          "lofyou no carga en sus páginas scripts de analítica, publicidad ni redes sociales.",
           "Cuando pagas, lo haces en la página de **Stripe**, y cuando entras con Google, en la de **Google**. Esas páginas pertenecen a esas empresas y usan sus propias cookies, conforme a sus políticas.",
           "Nuestro proveedor de alojamiento puede usar cookies técnicas propias para proteger el servicio y los entornos de prueba.",
         ],
@@ -57,7 +57,7 @@ export function cookies(): LegalDoc {
         id: "gestion",
         title: "4. Cómo gestionarlas",
         blocks: [
-          "Puedes ver y borrar las cookies desde la configuración de tu navegador. Si bloqueas las cookies técnicas, no podrás iniciar sesión ni usar Kascai, y te volveremos a preguntar tu edad.",
+          "Puedes ver y borrar las cookies desde la configuración de tu navegador. Si bloqueas las cookies técnicas, no podrás iniciar sesión ni usar lofyou, y te volveremos a preguntar tu edad.",
           "Si en el futuro usamos cookies que necesiten tu consentimiento, te lo pediremos antes de activarlas y podrás rechazarlas con la misma facilidad con que las aceptes.",
         ],
       },

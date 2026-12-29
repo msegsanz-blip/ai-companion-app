@@ -30,7 +30,7 @@ const VIEWPORTS = [
       return { height: r.height, links, navs: header.querySelectorAll("nav").length, docW: document.documentElement.scrollWidth, vw: window.innerWidth, pos: getComputedStyle(header).position };
     });
     const texts = h.links.map((l) => l.label ?? l.text);
-    check(`${name}: cabecera con solo logotipo, «Iniciar sesión» y «Registrarse»`, JSON.stringify(texts) === JSON.stringify(["Kascai, inicio", "Iniciar sesión", "Registrarse"]), texts.join(" | "));
+    check(`${name}: cabecera con solo logotipo, «Iniciar sesión» y «Registrarse»`, JSON.stringify(texts) === JSON.stringify(["lofyou, inicio", "Iniciar sesión", "Registrarse"]), texts.join(" | "));
     check(`${name}: sin navegación superior (Planes, FAQ, Características, Cómo funciona)`, h.navs === 0 && !h.links.some((l) => (l.href ?? "").startsWith("#")));
     const login = h.links.find((l) => l.text === "Iniciar sesión"), signup = h.links.find((l) => l.text === "Registrarse"), logo = h.links[0];
     check(`${name}: destinos distintos (entrar / registro)`, login?.href === "/acceder?modo=entrar" && signup?.href === "/acceder?modo=registro");

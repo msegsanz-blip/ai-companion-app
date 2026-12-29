@@ -132,7 +132,7 @@ function svixHeaders(body, id = `msg_${crypto.randomUUID().slice(0, 8)}`, ts = M
   check("bienvenida inmediata: Resend la recibe en segundos tras el primer acceso verificado, sin ninguna ejecución del despacho programado",
     !!wm && wm.at - A.at < 3000 && cronCalls === cron0, wm && `${wm.at - A.at} ms tras la verificación; despachos programados: ${cronCalls - cron0}`);
   check("bienvenida OTP: encolada una vez y aceptada por Resend", w?.status === "accepted" && !!w.provider_message_id, JSON.stringify(w));
-  check("bienvenida: asunto, remitente info@, respuesta help@, destinatario de Supabase Auth, clave de idempotencia", wm?.subject === "Bienvenido a Kascai" && wm.from === "Kascai <info@kascai.com>" && wm.reply_to === "help@kascai.com" && wm.to[0] === A.email && wm.key === `welcome:${A.uid}`, JSON.stringify(wm && { s: wm.subject, f: wm.from, r: wm.reply_to, k: wm.key }));
+  check("bienvenida: asunto, remitente info@, respuesta help@, destinatario de Supabase Auth, clave de idempotencia", wm?.subject === "Bienvenido a lofyou" && wm.from === "Kascai <info@kascai.com>" && wm.reply_to === "help@kascai.com" && wm.to[0] === A.email && wm.key === `welcome:${A.uid}`, JSON.stringify(wm && { s: wm.subject, f: wm.from, r: wm.reply_to, k: wm.key }));
   check("bienvenida: botón «Crear mi pareja» a /crear, logotipo del dominio configurado, versión de texto", wm?.html.includes(`href="${BASE}/crear"`) && wm.html.includes(`src="${BASE}/email/kascai-logo.png"`) && wm.text.includes(`Crear mi pareja: ${BASE}/crear`));
   check("la cola no guarda la dirección ni el contenido del correo", !JSON.stringify(await outbox()).includes(A.email) && !JSON.stringify(await outbox()).includes("<html"));
 
@@ -225,7 +225,7 @@ function svixHeaders(body, id = `msg_${crypto.randomUUID().slice(0, 8)}`, ts = M
   await T.api.post("/api/chat/time", { data: { event: "heartbeat" } });
   const te = await one(T.uid, "trial_ended");
   const tm = await immediate("fin de la prueba gratuita", te, mT);
-  check("prueba agotada (30 min): aviso enviado con «Ver planes» y precios del catálogo", te?.status === "accepted" && tm?.subject === "Tu prueba gratuita de Kascai ha finalizado" && tm.html.includes(`href="${BASE}/planes"`) && /9,99\s€ al mes/.test(tm.text) && /30 minutos/.test(tm.text), JSON.stringify(te));
+  check("prueba agotada (30 min): aviso enviado con «Ver planes» y precios del catálogo", te?.status === "accepted" && tm?.subject === "Tu prueba gratuita de lofyou ha finalizado" && tm.html.includes(`href="${BASE}/planes"`) && /9,99\s€ al mes/.test(tm.text) && /30 minutos/.test(tm.text), JSON.stringify(te));
   await T.api.post("/api/chat/time", { data: { event: "heartbeat" } });
   await T.api.post("/api/chat/time", { data: { event: "heartbeat" } });
   await sleep(800);
@@ -250,7 +250,7 @@ function svixHeaders(body, id = `msg_${crypto.randomUUID().slice(0, 8)}`, ts = M
   const ps = await subscribe(P, "basic");
   const pa = await one(P.uid, "plan_activated");
   const pm = await immediate("Basic activado (vuelta de Checkout, confirmado con Stripe)", pa, mP);
-  check("Basic (sincronización tras Stripe): «Tu plan Basic de Kascai ya está activo», 9,99 €/mes, renovación y prestaciones", pa?.status === "accepted" && pm?.subject === "Tu plan Basic de Kascai ya está activo" && /Precio: 9,99\s€ al mes/.test(pm.text) && pm.text.includes("Próxima renovación:") && pm.text.includes("- Hasta 2 parejas activas") && pm.html.includes(`href="${BASE}/cuenta"`), pm?.text);
+  check("Basic (sincronización tras Stripe): «Tu plan Basic de lofyou ya está activo», 9,99 €/mes, renovación y prestaciones", pa?.status === "accepted" && pm?.subject === "Tu plan Basic de lofyou ya está activo" && /Precio: 9,99\s€ al mes/.test(pm.text) && pm.text.includes("Próxima renovación:") && pm.text.includes("- Hasta 2 parejas activas") && pm.html.includes(`href="${BASE}/cuenta"`), pm?.text);
   const n0 = (await sends()).length;
   const w1 = await subUpdated(ps.sub);
   const w2 = await subUpdated(ps.sub);
@@ -262,7 +262,7 @@ function svixHeaders(body, id = `msg_${crypto.randomUUID().slice(0, 8)}`, ts = M
   const Q = await account("premium");
   await subscribe(Q, "premium");
   const qm = await mailOf(await one(Q.uid, "plan_activated"));
-  check("Premium: «Tu plan Premium de Kascai ya está activo», 19,99 €/mes", qm?.subject === "Tu plan Premium de Kascai ya está activo" && /19,99\s€ al mes/.test(qm.text) && qm.text.includes("Hasta 3 parejas activas"));
+  check("Premium: «Tu plan Premium de lofyou ya está activo», 19,99 €/mes", qm?.subject === "Tu plan Premium de lofyou ya está activo" && /19,99\s€ al mes/.test(qm.text) && qm.text.includes("Hasta 3 parejas activas"));
 
   // Alta confirmada SOLO por webhook firmado (sin vuelta del navegador). Mientras Stripe la tiene «incomplete» (pago
   // pendiente) no se anticipa nada; al pasar a «active», el correo sale en segundos.
@@ -278,7 +278,7 @@ function svixHeaders(body, id = `msg_${crypto.randomUUID().slice(0, 8)}`, ts = M
     const mW = mark();
     const wr = await webhook({ id: evt(), type: "customer.subscription.updated", data: { object: { id: wsub, object: "subscription" } } });
     const wm = await immediate(`${plan === "basic" ? "Basic" : "Premium"} activado por webhook de Stripe`, await one(W.uid, "plan_activated"), mW);
-    check(`${plan}: activación por webhook con el asunto correcto`, wr.status === 200 && wm?.subject === `Tu plan ${plan === "basic" ? "Basic" : "Premium"} de Kascai ya está activo`);
+    check(`${plan}: activación por webhook con el asunto correcto`, wr.status === 200 && wm?.subject === `Tu plan ${plan === "basic" ? "Basic" : "Premium"} de lofyou ya está activo`);
   }
 
   /* ---------------------------------------------------------------- Mejora */
@@ -334,13 +334,13 @@ function svixHeaders(body, id = `msg_${crypto.randomUUID().slice(0, 8)}`, ts = M
   const mCr = mark();
   await subUpdated(cs.sub);
   const cr = await immediate("reactivación (webhook)", await one(C.uid, "subscription_reactivated"), mCr);
-  check("reactivación: «Tu suscripción de Kascai continúa activa» con la renovación", cr?.subject === "Tu suscripción de Kascai continúa activa" && cr.text.includes("Próxima renovación:"));
+  check("reactivación: «Tu suscripción de lofyou continúa activa» con la renovación", cr?.subject === "Tu suscripción de lofyou continúa activa" && cr.text.includes("Próxima renovación:"));
   await sb(`/__credits?user=${C.uid}&n=37`);
   await st("/__status", { sub: cs.sub, status: "canceled" });
   const mCe = mark();
   await subUpdated(cs.sub);
   const ce = await immediate("finalización de la suscripción (webhook)", await one(C.uid, "subscription_ended"), mCe);
-  check("fin efectivo: «Tu suscripción de Kascai ha finalizado»; conserva parejas y créditos (37); puede volver", ce?.subject === "Tu suscripción de Kascai ha finalizado" && ce.text.includes("conservas tus parejas") && ce.text.includes("37 créditos") && ce.text.includes("volver a suscribirte") && !/se elimin|borra/i.test(ce.text), ce?.text);
+  check("fin efectivo: «Tu suscripción de lofyou ha finalizado»; conserva parejas y créditos (37); puede volver", ce?.subject === "Tu suscripción de lofyou ha finalizado" && ce.text.includes("conservas tus parejas") && ce.text.includes("37 créditos") && ce.text.includes("volver a suscribirte") && !/se elimin|borra/i.test(ce.text), ce?.text);
   await subUpdated(cs.sub);
   await sleep(800);
   check("fin: webhook repetido sin segundo correo", (await outbox((r) => r.user_id === C.uid && r.kind === "subscription_ended")).length === 1);
@@ -470,22 +470,22 @@ function svixHeaders(body, id = `msg_${crypto.randomUUID().slice(0, 8)}`, ts = M
   // Stripe cancela la suscripción al borrar el cliente: su webhook llega cuando la cuenta ya no existe.
   await subUpdated(xs.sub);
   const xd = (await settled((r) => r.kind === "account_deleted", 6000)).at(-1);
-  const xm = (await sends()).find((s) => s.to[0] === X.email && s.subject === "Confirmación de eliminación de tu cuenta de Kascai");
+  const xm = (await sends()).find((s) => s.to[0] === X.email && s.subject === "Confirmación de eliminación de tu cuenta de lofyou");
   const xms = xm ? xm.at - mX.t : null;
   LAT.push(["eliminación de cuenta", xms, cronCalls - mX.c]);
   check(`inmediato: eliminación de cuenta (${xms} ms, sin despacho programado)`, xm != null && xms < 3000 && cronCalls === mX.c);
   check("eliminación: confirmación enviada a la dirección de la cuenta ya eliminada", del.status() === 200 && !!xm && xd?.status === "accepted", JSON.stringify({ del: del.status(), xd }));
   check("eliminación: la cola no conserva la dirección ni filas del usuario borrado", !JSON.stringify(await outbox()).includes(X.email) && (await outbox((r) => r.user_id === X.uid)).length === 0);
-  check("eliminación: sin aviso de «suscripción finalizada» por la cancelación técnica", !(await sends()).some((s) => s.to[0] === X.email && s.subject === "Tu suscripción de Kascai ha finalizado"));
+  check("eliminación: sin aviso de «suscripción finalizada» por la cancelación técnica", !(await sends()).some((s) => s.to[0] === X.email && s.subject === "Tu suscripción de lofyou ha finalizado"));
   check("eliminación: el correo no lleva botones a la cuenta", xm && !xm.html.includes(`${BASE}/cuenta`) && !xm.html.includes(`${BASE}/planes`));
 
   /* ---------------------------------------------------------------- Enlaces y privacidad de todos los envíos */
   const all = await sends();
   const hrefs = all.flatMap((s) => [...s.html.matchAll(/href="([^"]+)"/g)].map((m) => m[1].replace(/&amp;/g, "&")));
   check(`enlaces: los ${hrefs.length} enlaces de ${all.length} correos apuntan al dominio configurado`, hrefs.length > 0 && hrefs.every((h) => h.startsWith(BASE)));
-  check("todos los correos con versión de texto, logotipo y pie con help@kascai.com", all.every((s) => s.text && s.html.includes("/email/kascai-logo.png") && s.text.includes("help@kascai.com")));
+  check("todos los correos con versión de texto, logotipo y pie con info@lofyou.com", all.every((s) => s.text && s.html.includes("/email/kascai-logo.png") && s.text.includes("info@lofyou.com")));
   const subjects = [...new Set(all.map((s) => s.subject))];
-  check(`cubiertos los 13 tipos (${subjects.length} asuntos distintos; Basic y Premium por separado)`, ["Bienvenido a Kascai", "Tu prueba gratuita de Kascai ha finalizado", "Tu plan Basic de Kascai ya está activo", "Tu plan Premium de Kascai ya está activo", "Tu plan Premium ya está disponible", "Hemos programado tu cambio de plan", "Tu cambio al plan Basic se ha completado", "Hemos cancelado tu cambio de plan", "Hemos confirmado la cancelación de tu suscripción", "Tu suscripción de Kascai continúa activa", "Tu suscripción de Kascai ha finalizado", "No hemos podido procesar tu pago", "Tu compra de créditos está confirmada", "Confirmación de eliminación de tu cuenta de Kascai"].every((x) => subjects.includes(x)), subjects.join(" | "));
+  check(`cubiertos los 13 tipos (${subjects.length} asuntos distintos; Basic y Premium por separado)`, ["Bienvenido a lofyou", "Tu prueba gratuita de lofyou ha finalizado", "Tu plan Basic de lofyou ya está activo", "Tu plan Premium de lofyou ya está activo", "Tu plan Premium ya está disponible", "Hemos programado tu cambio de plan", "Tu cambio al plan Basic se ha completado", "Hemos cancelado tu cambio de plan", "Hemos confirmado la cancelación de tu suscripción", "Tu suscripción de lofyou continúa activa", "Tu suscripción de lofyou ha finalizado", "No hemos podido procesar tu pago", "Tu compra de créditos está confirmada", "Confirmación de eliminación de tu cuenta de lofyou"].every((x) => subjects.includes(x)), subjects.join(" | "));
 
   /* ---------------------------------------------------------------- Vistas previas (capturas) */
   if (OUT) {

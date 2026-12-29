@@ -52,7 +52,7 @@ export async function POST(request: Request) {
         client_reference_id: session.userId,
         line_items: [{ price: price.id, quantity: 1 }],
         metadata,
-        payment_intent_data: { metadata, description: `Kascai: ${pack.credits} créditos` },
+        payment_intent_data: { metadata, description: `lofyou: ${pack.credits} créditos` },
         locale: "es",
         success_url: `${origin}/planes?pago=ok&session_id={CHECKOUT_SESSION_ID}`,
         cancel_url: `${origin}/planes?pago=cancelado`,

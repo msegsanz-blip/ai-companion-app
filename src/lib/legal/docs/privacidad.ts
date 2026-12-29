@@ -8,7 +8,7 @@ export function privacidad(): LegalDoc {
   return {
     title: "Política de privacidad",
     summary:
-      "Qué datos tratamos cuando usas Kascai, para qué, con qué proveedores, durante cuánto tiempo y cómo puedes ejercer tus derechos. Tus conversaciones son privadas: no las usamos para publicidad ni las vendemos.",
+      "Qué datos tratamos cuando usas lofyou, para qué, con qué proveedores, durante cuánto tiempo y cómo puedes ejercer tus derechos. Tus conversaciones son privadas: no las usamos para publicidad ni las vendemos.",
     sections: [
       {
         id: "responsable",
@@ -31,7 +31,7 @@ export function privacidad(): LegalDoc {
         id: "ia",
         title: "2. Antes de empezar: tu pareja es una inteligencia artificial",
         blocks: [
-          "Las parejas de Kascai son personajes ficticios. Sus mensajes, imágenes y voces los genera automáticamente un sistema de inteligencia artificial: **ninguna persona lee tus conversaciones para responderte**.",
+          "Las parejas de lofyou son personajes ficticios. Sus mensajes, imágenes y voces los genera automáticamente un sistema de inteligencia artificial: **ninguna persona lee tus conversaciones para responderte**.",
           "Para que tu pareja pueda responder, lo que le escribes o le dices se envía al proveedor de inteligencia artificial que lo procesa (ver apartado 6).",
         ],
       },
@@ -63,7 +63,7 @@ export function privacidad(): LegalDoc {
         id: "sensibles",
         title: "4. Conversaciones íntimas y datos sensibles",
         blocks: [
-          "Kascai es un servicio para adultos y es probable que en tus conversaciones compartas información íntima, por ejemplo sobre tu vida sexual, tu orientación sexual o tu salud. Son **categorías especiales de datos** que el RGPD protege especialmente.",
+          "lofyou es un servicio para adultos y es probable que en tus conversaciones compartas información íntima, por ejemplo sobre tu vida sexual, tu orientación sexual o tu salud. Son **categorías especiales de datos** que el RGPD protege especialmente.",
           "Solo tratamos esa información si tú decides compartirla, y únicamente para prestarte el servicio que pides: generar las respuestas y el contenido de tu pareja, mantener su memoria y aplicar las Normas de contenido. **Nunca la usamos para publicidad, para crear perfiles comerciales ni la vendemos.** La base para tratarla es tu consentimiento explícito, que puedes retirar en cualquier momento eliminando la conversación, la pareja o tu cuenta.",
           "No compartas datos de otras personas que puedan identificarlas.",
         ],
@@ -88,12 +88,12 @@ export function privacidad(): LegalDoc {
           },
           "**No enviamos comunicaciones comerciales** y no usamos herramientas de analítica ni publicidad.",
           "**Decisiones automatizadas.** Nuestros sistemas bloquean automáticamente las peticiones que infringen las Normas de contenido. Ese bloqueo afecta solo a la petición concreta; si crees que se ha bloqueado algo por error, escríbenos y lo revisará una persona.",
-          "**Entrenamiento.** Kascai no entrena modelos de inteligencia artificial con tus conversaciones ni con tu contenido. Lo que hacen nuestros proveedores se explica en el apartado siguiente.",
+          "**Entrenamiento.** lofyou no entrena modelos de inteligencia artificial con tus conversaciones ni con tu contenido. Lo que hacen nuestros proveedores se explica en el apartado siguiente.",
         ],
       },
       {
         id: "proveedores",
-        title: "6. Proveedores que tratan datos por cuenta de Kascai",
+        title: "6. Proveedores que tratan datos por cuenta de lofyou",
         blocks: [
           "No vendemos tus datos. Solo los comunicamos a los proveedores que necesitamos para prestar el servicio, que los tratan siguiendo nuestras instrucciones, o cuando lo exija la ley.",
           {
@@ -109,7 +109,7 @@ export function privacidad(): LegalDoc {
               ],
             },
           },
-          "**Sobre Venice AI.** Según la documentación pública de Venice (consultada en diciembre de 2026), Venice no almacena el contenido de las peticiones en sus servidores y distingue dos tipos de modelos: los «privados», que procesa sin conservar el contenido, y los «anonimizados», que procesan terceros proveedores que ven el contenido pero no quién lo envía. En Kascai, la transcripción de tu voz y la moderación usan modelos «privados»; la generación de fotos, vídeos y la voz de tu pareja usan modelos «anonimizados». Venice no recibe tu nombre ni tu correo, aunque el contenido que tú escribas puede incluir datos personales. Estas garantías dependen del proveedor: Kascai no puede verificarlas técnicamente.",
+          "**Sobre Venice AI.** Según la documentación pública de Venice (consultada en diciembre de 2026), Venice no almacena el contenido de las peticiones en sus servidores y distingue dos tipos de modelos: los «privados», que procesa sin conservar el contenido, y los «anonimizados», que procesan terceros proveedores que ven el contenido pero no quién lo envía. En lofyou, la transcripción de tu voz y la moderación usan modelos «privados»; la generación de fotos, vídeos y la voz de tu pareja usan modelos «anonimizados». Venice no recibe tu nombre ni tu correo, aunque el contenido que tú escribas puede incluir datos personales. Estas garantías dependen del proveedor: lofyou no puede verificarlas técnicamente.",
           "Stripe y Google pueden tratar algunos datos como responsables independientes, conforme a sus propias políticas de privacidad.",
           "También podemos comunicar datos a autoridades y tribunales cuando exista una obligación legal; por ejemplo, ante indicios de contenido de abuso sexual infantil.",
         ],
@@ -131,7 +131,7 @@ export function privacidad(): LegalDoc {
               "**Cuenta, parejas, conversaciones, memoria y contenido:** mientras mantengas tu cuenta. No los borramos automáticamente con el paso del tiempo, para que puedas retomar tus conversaciones.",
               "**Al eliminar una pareja:** se borran en ese momento su conversación, su memoria y sus archivos.",
               "**Al bajar de plan:** las parejas que decides no conservar dejan de estar disponibles cuando se aplica el cambio y quedan pendientes de borrado definitivo, que se realiza tras un margen técnico de seguridad de al menos 7 días.",
-              "**Al eliminar tu cuenta:** se cancela tu suscripción, se borra tu cliente en Stripe y se eliminan todos tus archivos y datos de Kascai. El proceso comprueba al final que no queda nada vinculado a tu cuenta.",
+              "**Al eliminar tu cuenta:** se cancela tu suscripción, se borra tu cliente en Stripe y se eliminan todos tus archivos y datos de lofyou. El proceso comprueba al final que no queda nada vinculado a tu cuenta.",
               "**Lo que se conserva tras eliminar la cuenta:** el registro de los pagos, sin vínculo con tu cuenta, durante los plazos que exigen las normas fiscales y mercantiles (con carácter general, hasta 6 años); los registros de moderación, sin usuario ni extracto del texto; y un registro seudonimizado de que la eliminación se completó. Stripe conserva sus propios registros de pago según sus obligaciones legales.",
               "**Copias de seguridad:** nuestro proveedor de base de datos mantiene copias de seguridad que se sobrescriben periódicamente; los datos eliminados desaparecen de ellas cuando se renuevan.",
             ],
@@ -144,13 +144,13 @@ export function privacidad(): LegalDoc {
         blocks: [
           {
             list: [
-              "Todas las comunicaciones con Kascai van cifradas en tránsito (HTTPS/TLS).",
+              "Todas las comunicaciones con lofyou van cifradas en tránsito (HTTPS/TLS).",
               "Las fotos, notas de voz y vídeos se guardan en almacenamiento privado. Solo se muestran a través de enlaces temporales que caducan en minutos.",
               "Las reglas de acceso de la base de datos impiden que una cuenta lea los datos de otra.",
               "Nuestros registros técnicos no guardan el contenido de tus conversaciones.",
             ],
           },
-          "Kascai **no ofrece cifrado de extremo a extremo**: los sistemas de Kascai y de sus proveedores necesitan acceder al contenido para generar las respuestas. Ningún sistema es completamente invulnerable; si se produjera una brecha de seguridad que te afectara, te lo comunicaríamos según exige la ley.",
+          "lofyou **no ofrece cifrado de extremo a extremo**: los sistemas de lofyou y de sus proveedores necesitan acceder al contenido para generar las respuestas. Ningún sistema es completamente invulnerable; si se produjera una brecha de seguridad que te afectara, te lo comunicaríamos según exige la ley.",
         ],
       },
       {
@@ -171,7 +171,7 @@ export function privacidad(): LegalDoc {
         id: "menores",
         title: "11. Menores de edad",
         blocks: [
-          "Kascai es solo para mayores de 18 años. Si detectamos que una cuenta pertenece a un menor, la cerraremos y eliminaremos sus datos.",
+          "lofyou es solo para mayores de 18 años. Si detectamos que una cuenta pertenece a un menor, la cerraremos y eliminaremos sus datos.",
         ],
       },
       {

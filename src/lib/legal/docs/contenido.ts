@@ -8,7 +8,7 @@ export function contenido(): LegalDoc {
   return {
     title: "Normas de contenido",
     summary:
-      "Kascai es para adultos y permite conversaciones y contenido íntimo entre adultos y personajes ficticios. Estas son las líneas que nunca se cruzan.",
+      "lofyou es para adultos y permite conversaciones y contenido íntimo entre adultos y personajes ficticios. Estas son las líneas que nunca se cruzan.",
     sections: [
       {
         id: "permitido",

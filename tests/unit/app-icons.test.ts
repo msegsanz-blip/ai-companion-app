@@ -12,7 +12,7 @@ const ICONS = [
   { file: "public/icons/maskable-192.png", size: 192, opaque: true },
   { file: "public/icons/maskable-512.png", size: 512, opaque: true },
 ];
-const ORIGINAL_RATIO = 908 / 961; // dibujo del isotipo original (assets/brand/Kascai_isotipo.webp), sin márgenes
+const ORIGINAL_RATIO = 267 / 317; // dibujo del isotipo original (assets/brand/lofyou_isotipo.webp), sin márgenes
 
 async function pixels(file: string) {
   const { data, info } = await sharp(readFileSync(root(file))).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
@@ -26,12 +26,12 @@ test("iconos PNG cuadrados en los tamaños de iOS y Android, con la proporción 
     assert.equal(meta.width, icon.size, icon.file);
     assert.equal(meta.height, icon.size, icon.file);
     const { data, w, h } = await pixels(icon.file);
-    // Encuadre del dibujo: píxeles del color de marca (rojo, sin verde apreciable).
+    // Encuadre del dibujo: píxeles del color de marca (degradado rosa–burdeos: rojo dominante sobre el verde).
     let x0 = w, y0 = h, x1 = -1, y1 = -1;
     for (let y = 0; y < h; y++)
       for (let x = 0; x < w; x++) {
         const i = (y * w + x) * 4;
-        if (data[i + 3] > 128 && data[i] > 120 && data[i + 1] < 90) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+        if (data[i + 3] > 128 && data[i] > 100 && data[i] - data[i + 1] > 70) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
       }
     const ratio = (x1 - x0 + 1) / (y1 - y0 + 1);
     assert.ok(Math.abs(ratio - ORIGINAL_RATIO) < 0.03, `${icon.file}: proporción ${ratio.toFixed(3)}`);
@@ -73,16 +73,16 @@ test("sin halos: los bordes del icono transparente no tienen píxeles claros ni 
   assert.equal(dark, 0);
 });
 
-test("manifiesto e iOS: iconos «any» y «maskable», apple-touch-icon, nombre «Kascai» y sin pantalla completa", () => {
+test("manifiesto e iOS: iconos «any» y «maskable», apple-touch-icon, nombre «lofyou» y sin pantalla completa", () => {
   const m = src("src/app/manifest.ts");
   for (const s of [192, 512]) {
     assert.match(m, new RegExp(`src: "/icons/icon-${s}\\.png", sizes: "${s}x${s}", type: "image/png", purpose: "any"`));
     assert.match(m, new RegExp(`src: "/icons/maskable-${s}\\.png", sizes: "${s}x${s}", type: "image/png", purpose: "maskable"`));
   }
-  assert.match(m, /name: "Kascai"/);
-  assert.match(m, /short_name: "Kascai"/);
+  assert.match(m, /name: "lofyou"/);
+  assert.match(m, /short_name: "lofyou"/);
   assert.match(m, /start_url: "\/parejas"/);
   const layout = src("src/app/layout.tsx");
-  assert.match(layout, /"apple-mobile-web-app-title": "Kascai"/);
+  assert.match(layout, /"apple-mobile-web-app-title": "lofyou"/);
   assert.doesNotMatch(layout, /appleWebApp\s*:/); // añadiría mobile-web-app-capable (pantalla completa en iOS)
 });

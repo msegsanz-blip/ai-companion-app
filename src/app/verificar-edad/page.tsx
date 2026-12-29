@@ -66,7 +66,7 @@ export default function AgeGatePage() {
         </div>
         <h1 className="font-display text-3xl font-bold leading-tight tracking-tight">Solo para adultos</h1>
         <p className="mt-3 text-[15px] leading-relaxed text-ink-soft">
-          Kascai ofrece conversaciones con personajes ficticios generados por IA y puede incluir temas para adultos.
+          lofyou ofrece conversaciones con personajes ficticios generados por IA y puede incluir temas para adultos.
         </p>
       </div>
 

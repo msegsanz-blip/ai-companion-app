@@ -31,7 +31,7 @@ export function avisoLegal(): LegalDoc {
         title: "2. Objeto",
         blocks: [
           `${COMPANY.brand} es un servicio web de **parejas virtuales con inteligencia artificial** para personas **mayores de 18 años**. Permite crear personajes ficticios, conversar con ellos por escrito y por notas de voz y recibir fotografías, notas de voz y vídeos generados por inteligencia artificial.`,
-          "**Las parejas de Kascai no son personas reales.** Son personajes ficticios cuyas respuestas, imágenes y voces genera un sistema de inteligencia artificial.",
+          "**Las parejas de lofyou no son personas reales.** Son personajes ficticios cuyas respuestas, imágenes y voces genera un sistema de inteligencia artificial.",
         ],
       },
       {
