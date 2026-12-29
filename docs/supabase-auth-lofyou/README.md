@@ -74,4 +74,14 @@ de Supabase (en inglés). `site_url` y la lista de redirección apuntan solo a l
 - Sin cambios: usuarios, sesiones, métodos de acceso, Site URL, redirecciones, caducidad del código, otras claves.
 - Reversión preparada: restaurar los 14 campos (12 de plantillas + remitente) de `copia-kascai/` y, como contraseña,
   una clave nueva de solo envío para kascai.com creada en el momento.
-- Pendiente: prueba real con un código de acceso.
+
+## Prueba real y cierre (2026-12-29)
+- El titular pidió un código en la Preview e inició sesión correctamente.
+- Resend: correo `01a2c251-828e…`, 15:00 UTC, de `"lofyou" <no-reply@lofyou.com>`, asunto «Tu código de acceso a lofyou»,
+  **delivered**, enviado por SMTP (`resend-smtp`) con la clave `lofyou-supabase-auth-smtp` (último uso 15:02 UTC).
+  Plantilla «Confirm signup» (cuenta nueva): logotipo de lofyou, código, `info@lofyou.com`, sin enlaces ni «Kascai».
+- Registros de Auth (14:50–16:30 UTC, 66 eventos): ningún error; `/otp` 200, `/verify` 200, `/token` 200. Solo avisos de
+  la plataforma (DEPRECATION NOTICE de GoTrue) al recargar la configuración tras los dos cambios; no los causa el correo.
+- Estado final: correos de la app y de acceso salen como lofyou. Sin más cambios de configuración. El token de gestión
+  de Supabase usado para esta migración puede revocarse; las claves `lofyou-supabase-smtp` (sin usar) y las de Kascai
+  siguen activas hasta que el titular decida.
