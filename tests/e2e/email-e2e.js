@@ -132,7 +132,7 @@ function svixHeaders(body, id = `msg_${crypto.randomUUID().slice(0, 8)}`, ts = M
   check("bienvenida inmediata: Resend la recibe en segundos tras el primer acceso verificado, sin ninguna ejecución del despacho programado",
     !!wm && wm.at - A.at < 3000 && cronCalls === cron0, wm && `${wm.at - A.at} ms tras la verificación; despachos programados: ${cronCalls - cron0}`);
   check("bienvenida OTP: encolada una vez y aceptada por Resend", w?.status === "accepted" && !!w.provider_message_id, JSON.stringify(w));
-  check("bienvenida: asunto, remitente info@, respuesta help@, destinatario de Supabase Auth, clave de idempotencia", wm?.subject === "Bienvenido a lofyou" && wm.from === "Kascai <info@kascai.com>" && wm.reply_to === "help@kascai.com" && wm.to[0] === A.email && wm.key === `welcome:${A.uid}`, JSON.stringify(wm && { s: wm.subject, f: wm.from, r: wm.reply_to, k: wm.key }));
+  check("bienvenida: asunto, remitente no-reply@, respuesta info@, destinatario de Supabase Auth, clave de idempotencia", wm?.subject === "Bienvenido a lofyou" && wm.from === "lofyou <no-reply@lofyou.com>" && wm.reply_to === "info@lofyou.com" && wm.to[0] === A.email && wm.key === `welcome:${A.uid}`, JSON.stringify(wm && { s: wm.subject, f: wm.from, r: wm.reply_to, k: wm.key }));
   check("bienvenida: botón «Crear mi pareja» a /crear, logotipo del dominio configurado, versión de texto", wm?.html.includes(`href="${BASE}/crear"`) && wm.html.includes(`src="${BASE}/email/kascai-logo.png"`) && wm.text.includes(`Crear mi pareja: ${BASE}/crear`));
   check("la cola no guarda la dirección ni el contenido del correo", !JSON.stringify(await outbox()).includes(A.email) && !JSON.stringify(await outbox()).includes("<html"));
 

@@ -367,7 +367,7 @@ test("eventos de webhook duplicados o desordenados: idempotentes y asociados al 
 });
 
 test("contenido: HTML completo y texto equivalente no vacío, sin datos de la cuenta; idéntico entre envíos", () => {
-  const ctx = { baseUrl: "https://kascai.com", assetBaseUrl: "https://kascai.com", replyTo: "help@kascai.com" };
+  const ctx = { baseUrl: "https://kascai.com", assetBaseUrl: "https://kascai.com", replyTo: "info@lofyou.com" };
   const r1 = renderEmail("account_deleted", {} as any, ctx);
   const r2 = renderEmail("account_deleted", {} as any, ctx);
   assert.equal(r1.subject, "Confirmación de eliminación de tu cuenta de lofyou");

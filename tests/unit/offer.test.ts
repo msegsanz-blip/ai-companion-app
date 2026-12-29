@@ -101,9 +101,9 @@ test("etiqueta del plan destacado", () => {
   assert.equal(POPULAR_LABEL, "Popular");
 });
 
-test("correo de soporte: solo si está configurado y es válido", () => {
-  assert.equal(supportEmail(undefined), null);
-  assert.equal(supportEmail(""), null);
+test("correo de soporte: info@lofyou.com por defecto; la variable, solo si es válida", () => {
+  assert.equal(supportEmail(undefined), "info@lofyou.com");
+  assert.equal(supportEmail(""), "info@lofyou.com");
   assert.equal(supportEmail("no-es-un-correo"), null);
   assert.equal(supportEmail("  ayuda@ejemplo.test "), "ayuda@ejemplo.test");
 });

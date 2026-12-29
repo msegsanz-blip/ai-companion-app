@@ -1,9 +1,11 @@
+import { COMPANY } from "../legal/company.ts";
+
 /**
- * Correo de soporte (decisión (k)): configurable con NEXT_PUBLIC_SUPPORT_EMAIL. No hay dirección por defecto: si no
- * está definida o no parece un correo, no se muestra nada. Antes del lanzamiento debe existir una dirección real y
- * operativa (ver docs/PLAN_CORRECCION_UX_KASCAI.md, bloque E).
+ * Correo público de contacto y soporte. Por defecto el de los textos legales (info@lofyou.com, buzón real y operativo);
+ * NEXT_PUBLIC_SUPPORT_EMAIL, si está definida y no vacía, lo sustituye. Si su valor no parece un correo, no se muestra
+ * nada (nunca una dirección inventada o rota).
  */
 export function supportEmail(value: string | undefined = process.env.NEXT_PUBLIC_SUPPORT_EMAIL): string | null {
-  const v = value?.trim();
-  return v && /^[^\s@<>"]+@[^\s@<>"]+\.[a-z]{2,}$/i.test(v) ? v : null;
+  const v = value?.trim() || COMPANY.email;
+  return /^[^\s@<>"]+@[^\s@<>"]+\.[a-z]{2,}$/i.test(v) ? v : null;
 }

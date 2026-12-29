@@ -173,3 +173,11 @@ Nota: el remitente de los correos de la app se lee de la configuración en cada 
 - Producción: ni `main` ni la rama por defecto (`claude/festive-cannon-su0pbp`, homepage del repositorio
   `ai-companion-app-xi.vercel.app`) contienen acceso con código (`signInWithOtp`/`verifyOtp`) ni envío por Resend: el
   cambio de remitente de Supabase Auth y de las variables de correo no altera lo que hace Producción.
+
+## 8. Remitente de la app (2026-12-29)
+
+- El titular sustituyó `RESEND_API_KEY` de Preview por una clave nueva de lofyou (`lofyou-preview-transaccional`; existe
+  también `lofyou-supabase-smtp`, aún sin uso). `EMAIL_FROM` no existe en Vercel.
+- Código: por defecto `EMAIL_FROM` = `lofyou <no-reply@lofyou.com>`, `EMAIL_REPLY_TO` = `info@lofyou.com` y contacto
+  público (`supportEmail`) = `info@lofyou.com` (`COMPANY.email`). Las variables, si existen y son válidas, mandan.
+- Supabase Auth sin cambios.

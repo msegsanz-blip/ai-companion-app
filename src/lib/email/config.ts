@@ -5,8 +5,9 @@
  *   EMAIL_NOTIFICATIONS   "on" para activar el sistema. Sin ella no se encola ni se envía nada (la cola de 0026 puede
  *                         no existir todavía): ninguna operación de Kascai depende de los correos.
  *   RESEND_API_KEY        clave de Resend (secreta). Sin ella los correos se encolan y quedan «skipped: no_api_key».
- *   EMAIL_FROM            remitente. Por defecto «Kascai <info@kascai.com>» (dominio verificado en Resend).
- *   EMAIL_REPLY_TO        respuesta. Por defecto help@kascai.com (buzón real).
+ *   EMAIL_FROM            remitente. Por defecto «lofyou <no-reply@lofyou.com>» (dominio lofyou.com verificado en Resend;
+ *                         la clave RESEND_API_KEY debe poder enviar desde él).
+ *   EMAIL_REPLY_TO        respuesta. Por defecto info@lofyou.com (buzón real).
  *   APP_BASE_URL          origen público de los enlaces (p. ej. https://kascai.com). Obligatorio para enviar.
  *   EMAIL_ASSET_BASE_URL  base HTTPS pública del logotipo (por defecto APP_BASE_URL); puede llevar ruta, p. ej. un
  *                         bucket público: <base>/email/kascai-logo.png. Sin parámetros ni fragmento. Debe ser accesible
@@ -24,7 +25,7 @@
  *                         Resend (por defecto 20000 ms: un reintento a los 15 s, solo si hubo error). Los siguientes los
  *                         hace el planificador de Supabase (0027, cada minuto). 0 lo desactiva.
  *   RESEND_API_BASE       solo pruebas locales (simulador). Nunca en Vercel.
- * El sistema OTP (Supabase Auth con no-reply@kascai.com) no usa nada de esto.
+ * El código de acceso (SMTP de Supabase Auth, configurado en su panel) no usa nada de esto.
  */
 export type EmailConfig = {
   enabled: boolean;
@@ -42,8 +43,8 @@ export type EmailConfig = {
   followUpMs: number;
 };
 
-const DEFAULT_FROM = "Kascai <info@kascai.com>";
-const DEFAULT_REPLY_TO = "help@kascai.com";
+const DEFAULT_FROM = "lofyou <no-reply@lofyou.com>";
+const DEFAULT_REPLY_TO = "info@lofyou.com";
 
 const origin = (v: string | undefined) => {
   if (!v) return null;

@@ -87,7 +87,7 @@ async function signup(email) {
   const s2 = await sends();
   const outside = s2.filter((s) => ![s.to].flat().every(allowed));
   check("ningún correo enviado a direcciones fuera de EMAIL_ALLOWLIST", outside.length === 0 && s2.length === (NOLIST ? 0 : 3), `envíos=${s2.length} fuera=${JSON.stringify(outside.map((s) => s.to))}`);
-  check("remitente y respuesta en todos los envíos", s2.every((s) => s.from === "Kascai <info@kascai.com>" && [s.reply_to].flat()[0] === "help@kascai.com"), JSON.stringify(s2.map((s) => [s.from, s.reply_to])));
+  check("remitente y respuesta en todos los envíos", s2.every((s) => s.from === "lofyou <no-reply@lofyou.com>" && [s.reply_to].flat()[0] === "info@lofyou.com"), JSON.stringify(s2.map((s) => [s.from, s.reply_to])));
   console.log(`\n${pass} PASS, ${fail} FAIL`);
   process.exit(fail ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

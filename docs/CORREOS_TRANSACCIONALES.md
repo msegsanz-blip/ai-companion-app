@@ -4,7 +4,7 @@ Estado: **implementado y probado en local con simuladores (F2–F3). No activado
 no hay variables configuradas en Vercel, no se ha enviado ningún correo real y Resend no se ha tocado.
 
 El sistema OTP (Supabase Auth, `no-reply@kascai.com`) **no se ha modificado**: estos correos van aparte, por Resend, con
-remitente `Kascai <info@kascai.com>` y respuesta a `help@kascai.com`.
+remitente `lofyou <no-reply@lofyou.com>` y respuesta a `info@lofyou.com` (desde 2026-12-29; antes `Kascai <info@kascai.com>` / `help@kascai.com`).
 
 ## Arquitectura
 
@@ -127,7 +127,7 @@ Modificados (solo para avisar; **sin cambiar la lógica de cobro, cuotas, crédi
 | `EMAIL_SWEEP_MS` | opcional, por defecto `60000` | Intervalo mínimo entre barridos de la cola con la actividad del chat (reintentos sin la tarea programada). |
 | `EMAIL_ALLOWLIST` | p. ej. `tu@correo.com,@kascai.com` | **Obligatoria en Preview** (`VERCEL_ENV=preview`): sin ella, o vacía, no se envía a nadie. Solo se envía a esas direcciones exactas o dominios exactos (`@dominio`, sin subdominios); el resto queda `skipped: not_allowlisted` y no se reintenta. **No afecta al OTP** (lo envía Supabase Auth). Probado en `tests/e2e/email-allowlist-e2e.js`. |
 | `RESEND_WEBHOOK_SECRET` | `whsec_…` (secreta) | Opcional: firma del webhook de Resend para registrar entregas y rebotes. |
-| `EMAIL_FROM` / `EMAIL_REPLY_TO` | — | Opcionales; por defecto `Kascai <info@kascai.com>` y `help@kascai.com`. |
+| `EMAIL_FROM` / `EMAIL_REPLY_TO` | — | Opcionales; por defecto `lofyou <no-reply@lofyou.com>` e `info@lofyou.com`. |
 | `CRON_SECRET` | ya existe | Lo usa `GET /api/email/dispatch`. |
 | `RESEND_API_BASE` | — | Solo pruebas locales (simulador). **Nunca** en Vercel. |
 

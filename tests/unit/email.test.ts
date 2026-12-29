@@ -11,7 +11,7 @@ import { sendWithResend, type SendInput } from "../../src/lib/email/resend.ts";
 import { svixSign, verifySvix } from "../../src/lib/email/svix.ts";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-const CTX = { baseUrl: "https://kascai.com", assetBaseUrl: "https://kascai.com", replyTo: "help@kascai.com" };
+const CTX = { baseUrl: "https://kascai.com", assetBaseUrl: "https://kascai.com", replyTo: "info@lofyou.com" };
 const EUR = (cents: number) => ({ cents, currency: "eur" });
 const FEATURES = ["Hasta 2 parejas activas", "20 horas de conversación al mes"];
 
@@ -162,8 +162,8 @@ test("logotipo de correo: PNG 744×247 (3× de 248×82) generado del logotipo of
 test("configuración: desactivado por defecto, remitente y respuesta, URLs HTTPS y lista de pruebas", () => {
   const off = emailConfig({});
   assert.equal(off.enabled, false);
-  assert.equal(off.from, "Kascai <info@kascai.com>");
-  assert.equal(off.replyTo, "help@kascai.com");
+  assert.equal(off.from, "lofyou <no-reply@lofyou.com>");
+  assert.equal(off.replyTo, "info@lofyou.com");
   assert.equal(off.apiKey, null);
   const on = emailConfig({ EMAIL_NOTIFICATIONS: "on", APP_BASE_URL: "https://kascai.com/x", EMAIL_ALLOWLIST: "a@x.com, @test.dev" });
   assert.equal(on.enabled, true);
@@ -276,12 +276,12 @@ function harness(over: Partial<DispatchDeps> = {}, rows: OutboxRow[] = []) {
 }
 const outRow = (o: Partial<OutboxRow> = {}): OutboxRow => ({ id: "e1", kind: "plan_activated", user_id: "u1", dedupe_key: "plan_activated:sub_1", payload: { seed: { plan: "basic" } }, recipient: null, attempts: 1, ...o });
 
-test("despacho: envía con Idempotency-Key = clave, remitente info@, respuesta help@ y guarda la instantánea", async () => {
+test("despacho: envía con Idempotency-Key = clave, remitente no-reply@, respuesta info@ y guarda la instantánea", async () => {
   const h = harness();
   assert.equal(await processRow(h.deps, outRow()), "accepted");
   assert.equal(h.sent[0].idempotencyKey, "plan_activated:sub_1");
-  assert.equal(h.sent[0].from, "Kascai <info@kascai.com>");
-  assert.equal(h.sent[0].replyTo, "help@kascai.com");
+  assert.equal(h.sent[0].from, "lofyou <no-reply@lofyou.com>");
+  assert.equal(h.sent[0].replyTo, "info@lofyou.com");
   assert.equal(h.sent[0].subject, "Tu plan Basic de lofyou ya está activo");
   assert.equal(h.done[0].status, "accepted");
   assert.equal(h.done[0].args.messageId, "msg_1");
@@ -408,7 +408,7 @@ const fakeFetch = (status: number, body: unknown, headers: Record<string, string
   }) as unknown as typeof fetch;
   return { f, calls };
 };
-const INPUT: SendInput = { from: "Kascai <info@kascai.com>", to: "p@example.com", replyTo: "help@kascai.com", subject: "s", html: "<p>h</p>", text: "t", idempotencyKey: "k1" };
+const INPUT: SendInput = { from: "lofyou <no-reply@lofyou.com>", to: "p@example.com", replyTo: "info@lofyou.com", subject: "s", html: "<p>h</p>", text: "t", idempotencyKey: "k1" };
 
 test("Resend: petición correcta (clave, idempotencia, reply_to, html y texto) y clasificación de respuestas", async () => {
   const ok = fakeFetch(200, { id: "re_msg_1" });
@@ -419,7 +419,7 @@ test("Resend: petición correcta (clave, idempotencia, reply_to, html y texto) y
   assert.equal(init.headers["Idempotency-Key"], "k1");
   const body = JSON.parse(init.body);
   assert.deepEqual(body.to, ["p@example.com"]);
-  assert.equal(body.reply_to, "help@kascai.com");
+  assert.equal(body.reply_to, "info@lofyou.com");
   assert.ok(body.html && body.text);
   const k = { apiKey: "x", apiBase: "http://fake" };
   assert.equal((await sendWithResend(k, INPUT, fakeFetch(429, { name: "rate_limit_exceeded" }, { "retry-after": "30" }).f)).outcome, "transient");
