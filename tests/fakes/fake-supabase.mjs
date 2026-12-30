@@ -854,6 +854,8 @@ async function extended(req, res, url, p, raw, body, u, admin) {
   return false;
 }
 
+const LATENCY_MS = Number(process.env.FAKE_LATENCY_MS ?? 0) || 0;
+
 http.createServer(async (req, res) => {
   const chunks = [];
   for await (const c of req) chunks.push(c);
@@ -865,6 +867,9 @@ http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://127.0.0.1:${PORT}`);
   const p = url.pathname;
   S.calls.push(`${req.method} ${p}${url.search.includes("grant_type") ? url.search : ""}`);
+  // Latencia de red simulada (FAKE_LATENCY_MS, p. ej. 90 ≈ una función en Washington contra Supabase en Fráncfort).
+  // No afecta a los controles de las pruebas (/__…).
+  if (LATENCY_MS > 0 && !p.startsWith("/__")) await new Promise((r) => setTimeout(r, LATENCY_MS));
 
   // ---- controles de la prueba
   if (p === "/__acceptances") return json(res, 200, (S.acceptances ?? []).filter((a) => !url.searchParams.get("user") || a.user_id === url.searchParams.get("user")));

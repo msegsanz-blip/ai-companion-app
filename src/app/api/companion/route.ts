@@ -27,15 +27,21 @@ export async function GET(request: Request) {
   if (!isSupabaseConfigured()) return NextResponse.json({ mode: "local", state: null, features: appFeatures() });
   try {
     const session = await getSession();
-    const [partners, time] = await Promise.all([listPartners(session), chatTimeStatus(session).catch(() => null)]);
     const params = new URL(request.url).searchParams;
     const wanted = params.get("partner");
+    // La conversación pedida se lee A LA VEZ que la lista de parejas (lecturas con la sesión del usuario: RLS, solo lo
+    // suyo). Solo se devuelve si la lista confirma que esa pareja es suya y está activa; si no, se descarta.
+    const [partners, time, early] = await Promise.all([
+      listPartners(session),
+      chatTimeStatus(session).catch(() => null),
+      wanted && isUuid(wanted) ? loadCompanion(session, wanted).catch(() => undefined) : Promise.resolve(undefined),
+    ]);
     // Una pareja pedida (?partner=) que no es un identificador válido no se sustituye por la más reciente: 404.
     const chosen = wanted
       ? isUuid(wanted) ? partners.partners.find((p) => p.id === wanted) : undefined
       : partners.partners.find((p) => p.active);
     if (wanted && !chosen) return badRequest("Pareja no encontrada.", 404, { code: "partner_not_found", partners });
-    const loaded = chosen?.active ? await loadCompanion(session, chosen.id) : null;
+    const loaded = chosen?.active ? (early !== undefined && wanted === chosen.id ? early : await loadCompanion(session, chosen.id)) : null;
     const state = loaded?.state ?? null;
     // Recuperación (D1): si quedó una actualización de memoria pendiente (función cortada, fallo ya fuera de espera),
     // se completa después de responder. La reserva de 0023 evita duplicarla con el chat.

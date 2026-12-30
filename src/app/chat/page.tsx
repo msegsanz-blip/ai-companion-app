@@ -1,9 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Icon } from "@/components/kascai/icons";
 import { AccountMenu } from "@/components/kascai/account-menu";
 import { btn } from "@/components/kascai/ui";
@@ -45,7 +45,78 @@ type Sent = { messages: ChatMessage[]; memory?: string[]; memoryCursor?: string;
 const ACCOUNTS = Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL);
 
 
+/** Pareja que pide la dirección si estamos en el chat; undefined si la dirección aún no es la del chat. */
+function partnerInUrl(): string | null | undefined {
+  return window.location.pathname === "/chat" ? new URLSearchParams(window.location.search).get("p") : undefined;
+}
+
+/**
+ * Next 16 (Cache Components) no desmonta las páginas al navegar: las oculta con <Activity> y, al volver, muestra el
+ * mismo estado. Para que nunca se vea ni un fotograma con el nombre, los mensajes o las fotos de otra pareja:
+ * - al ocultarse, el chat se deja invisible (visibility) en el propio DOM;
+ * - al volver a mostrarse sigue invisible hasta que la dirección confirma qué pareja se pide (puede llegar un instante
+ *   después que la página): si es la misma, vuelve a verse tal cual (al instante) y se actualiza del servidor; si es
+ *   otra, la vista anterior se retira sin dibujarse y se monta una nueva de cero.
+ */
 export default function ChatPage() {
+  return (
+    <Suspense fallback={<ChatSkeleton />}>
+      <ChatRoute />
+    </Suspense>
+  );
+}
+
+function ChatRoute() {
+  const urlPartner = useSearchParams().get("p");
+  const [generation, setGeneration] = useState(0);
+  const wrap = useRef<HTMLDivElement>(null);
+  const viewFor = useRef<string | null>(null);
+  const retiredUpTo = useRef(-1);
+  const retired = useCallback(() => retiredUpTo.current >= generation, [generation]);
+  const restart = useCallback(() => {
+    if (retiredUpTo.current >= generation) return;
+    retiredUpTo.current = generation; // sus efectos ya no cargan nada
+    viewFor.current = null;
+    setGeneration(generation + 1); // sigue invisible hasta que la nueva vista esté montada
+  }, [generation]);
+  useLayoutEffect(() => {
+    const el = wrap.current;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const settle = () => {
+      const actual = partnerInUrl();
+      if (actual === undefined) return false; // la dirección todavía no es la del chat: se espera, invisible
+      if (viewFor.current && actual && actual !== viewFor.current) restart();
+      else if (el) el.style.visibility = "";
+      return true;
+    };
+    const wait = () => {
+      if (!settle()) timer = setTimeout(wait, 16);
+    };
+    wait();
+    return () => {
+      clearTimeout(timer);
+      if (el) el.style.visibility = "hidden";
+    };
+  }, [generation, urlPartner, restart]);
+  return (
+    <div ref={wrap} className="contents" style={{ visibility: "hidden" }}>
+      <ChatView key={generation} urlPartner={urlPartner} viewFor={viewFor} retired={retired} onStale={restart} />
+    </div>
+  );
+}
+
+type ChatViewProps = {
+  /** Pareja de la dirección en este render. */
+  urlPartner: string | null;
+  /** Pareja que esta vista muestra o está cargando (también la conservada que se muestra bloqueada). */
+  viewFor: React.RefObject<string | null>;
+  /** Esta vista ya se ha retirado (se monta otra): sus efectos no cargan nada. */
+  retired: () => boolean;
+  /** La dirección pide otra pareja: retirar esta vista y montar una nueva. */
+  onStale: () => void;
+};
+
+function ChatView({ urlPartner, viewFor, retired, onStale }: ChatViewProps) {
   const router = useRouter();
   const [mode, setMode] = useState<StorageMode | null>(null);
   const [features, setFeatures] = useState<AppFeatures>({ voiceNotes: false, userPhotos: true });
@@ -110,6 +181,7 @@ export default function ChatPage() {
   const load = useCallback(
     async (wanted: string | null) => {
       const seq = ++loadSeq.current;
+      if (wanted) viewFor.current = wanted;
       try {
         let res: CompanionResponse;
         try {
@@ -122,6 +194,7 @@ export default function ChatPage() {
           else throw e;
         }
         if (seq !== loadSeq.current) return;
+        viewFor.current = res.state?.character.id ?? res.partnerId ?? viewFor.current;
         setLoadError(null);
         if (res.features) setFeatures(res.features);
         setTime(timeStatusFromJson(res.time));
@@ -164,12 +237,15 @@ export default function ChatPage() {
         if (seq === loadSeq.current) setSwitching(false);
       }
     },
-    [router],
+    [router, viewFor],
   );
 
   // Cargar pareja, historial y memoria persistentes (Supabase o IndexedDB).
   useEffect(() => {
     const fromUrl = new URLSearchParams(window.location.search).get("p");
+    if (retired()) return; // esta vista se sustituye por una nueva (ChatRoute): ella carga
+    // Vuelve a mostrarse con otra pareja en la dirección: nunca se carga encima, se monta una vista nueva.
+    if (viewFor.current && fromUrl && fromUrl !== viewFor.current) return onStale();
     // Con cuenta: «/chat» sin pareja (acceso, sesión recuperada, app reabierta o un enlace antiguo) lleva a «Mis
     // parejas»; no se recupera la última conversación. Recargar un chat abierto conserva ?p= y sigue en ese chat.
     if (ACCOUNTS && !fromUrl) {
@@ -178,7 +254,7 @@ export default function ChatPage() {
     }
     // load solo actualiza el estado después de la respuesta del servidor (asíncrono), no durante el efecto.
     void load(fromUrl ?? (ACCOUNTS ? null : lastPartner()));
-  }, [load, router]);
+  }, [load, router, retired, onStale, viewFor]);
 
   /** Precios, saldo y cuota del plan (solo con cuenta). Se consulta al abrir, al volver a la pestaña y tras cada gasto. */
   const refreshBilling = useCallback(async () => {
@@ -190,8 +266,10 @@ export default function ChatPage() {
       return null; // sin estado: la interfaz no muestra precios y el servidor sigue pidiendo confirmación
     }
   }, []);
+  // Con cuentas (sabido al compilar) se pide a la vez que la conversación, sin esperar a que llegue.
+  const withAccount = ACCOUNTS || mode === "supabase";
   useEffect(() => {
-    if (mode !== "supabase") return;
+    if (!withAccount || retired()) return;
     // refreshBilling solo actualiza el estado tras la respuesta del servidor (asíncrono).
     void refreshBilling();
     const onVisible = () => document.visibilityState === "visible" && void refreshBilling();
@@ -203,7 +281,7 @@ export default function ChatPage() {
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("pageshow", onShow);
     };
-  }, [mode, refreshBilling]);
+  }, [withAccount, refreshBilling, retired]);
 
   // Petición conservada al ir a comprar créditos o ver planes: vuelve al cuadro de texto de la misma pareja.
   const partnerId = character?.id ?? null;
@@ -338,6 +416,9 @@ export default function ChatPage() {
    */
   function switchTo(id: string) {
     partnerRef.current = id;
+    viewFor.current = id;
+    // La dirección pasa a la elegida al instante (recargar abre esa pareja; la vista no se toma por obsoleta).
+    if (ACCOUNTS) window.history.replaceState(null, "", `/chat?p=${encodeURIComponent(id)}`);
     setSwitching(true);
     setBlocked(null);
     setCharacter(null);
@@ -355,6 +436,9 @@ export default function ChatPage() {
     setLoadError(null);
     return load(id);
   }
+
+  // La dirección ya pide otra pareja: no se dibuja nada de la que había mientras se sustituye la vista (ChatRoute).
+  if (urlPartner && viewFor.current && urlPartner !== viewFor.current) return <ChatSkeleton />;
 
   if (blocked && mode === "supabase") {
     return (
@@ -389,11 +473,7 @@ export default function ChatPage() {
   if (!character || !mode) {
     // Error de carga (UX-020): pantalla con cabecera, mensaje humano, «Reintentar» y «Volver al inicio».
     if (loadError) return <ErrorScreen title="No se ha podido abrir la conversación" message={loadError.message} code={loadError.code} />;
-    return (
-      <main className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-cream px-8 text-center text-ink">
-        <span role="status" aria-label="Cargando" className="h-7 w-7 animate-spin rounded-full border-2 border-brand border-t-transparent" />
-      </main>
-    );
+    return <ChatSkeleton />;
   }
 
   const busy = pending !== null;
@@ -1562,5 +1642,31 @@ function PartnerSwitcher({
       </div>
     </>,
     document.body,
+  );
+}
+
+/**
+ * Mientras llega la conversación: la misma estructura del chat (cabecera, zona de mensajes y pie) sin ningún dato de
+ * ninguna pareja, para que la pantalla no salte al aparecer el contenido.
+ */
+function ChatSkeleton() {
+  return (
+    <div data-chat-root aria-busy="true" className="fixed inset-x-0 top-0 flex h-dvh flex-col bg-cream text-ink">
+      <header className="z-20 shrink-0 border-b border-line/80 bg-paper/90 pt-[env(safe-area-inset-top)]">
+        <div className="mx-auto flex h-16 max-w-3xl items-center gap-2.5 px-1.5 sm:px-4 [@media(max-height:500px)]:h-14">
+          <Link href="/parejas" aria-label="Mis parejas" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-ink-soft hover:bg-cream-2">
+            <Icon name="back" />
+          </Link>
+          <span className="h-10 w-10 shrink-0 animate-pulse rounded-full bg-cream-2" />
+          <span className="h-4 w-28 animate-pulse rounded-full bg-cream-2" />
+        </div>
+      </header>
+      <div className="flex min-h-0 flex-1 items-center justify-center">
+        <span role="status" aria-label="Cargando la conversación" className="h-6 w-6 animate-spin rounded-full border-2 border-brand/70 border-t-transparent" />
+      </div>
+      <div className="shrink-0 border-t border-line/80 bg-paper/90 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3">
+        <div className="mx-auto h-12 max-w-3xl rounded-3xl border border-line bg-paper" />
+      </div>
+    </div>
   );
 }

@@ -134,7 +134,9 @@ export const forBrowser = (messages: ChatMessage[]): ChatMessage[] => messages.m
 
 /** Marca qué mensajes tienen contenido bloqueado (lectura con la sesión del usuario: RLS). */
 async function withLockState(session: Session, messages: ChatMessage[]): Promise<ChatMessage[]> {
-  return withOffers(session, await withLegacyLocks(session, messages));
+  // Las dos consultas son independientes: en paralelo (una espera de red en lugar de dos).
+  const [legacy, offers] = await Promise.all([withLegacyLocks(session, messages), pendingOffers(session, messages)]);
+  return offers.size ? legacy.map((m) => (offers.has(m.id) ? { ...m, offer: offers.get(m.id) } : m)) : legacy;
 }
 
 /** Fotos de prueba difuminadas anteriores a 0030 (media_items.locked): siguen desbloqueándose con billing_unlock. */
@@ -150,19 +152,17 @@ async function withLegacyLocks(session: Session, messages: ChatMessage[]): Promi
  * Tarjetas pendientes (0030) de los mensajes de la pareja: se leen con la sesión del usuario (RLS: solo las suyas). Una
  * tarjeta entregada no se adjunta (el mensaje ya muestra el contenido real).
  */
-async function withOffers(session: Session, messages: ChatMessage[]): Promise<ChatMessage[]> {
+async function pendingOffers(session: Session, messages: ChatMessage[]): Promise<Map<string, ContentOffer>> {
   const ids = messages.filter((m) => m.role === "assistant" && (m.status === "locked" || m.kind === "text")).map((m) => m.id);
-  if (!ids.length) return messages;
   const offers = new Map<string, ContentOffer>();
   for (let i = 0; i < ids.length; i += 200) {
     const { data, error } = await session.supabase.from("content_offers").select("id, message_id, kind, status").in("message_id", ids.slice(i, i + 200)).neq("status", "delivered");
-    if (error) return messages; // sin la tabla (base de datos anterior a 0030) no hay tarjetas que mostrar
+    if (error) return new Map(); // sin la tabla (base de datos anterior a 0030) no hay tarjetas que mostrar
     for (const r of (data ?? []) as { id: string; message_id: string; kind: OfferKind; status: ContentOffer["status"] }[]) {
       offers.set(r.message_id, { id: r.id, kind: r.kind, status: r.status });
     }
   }
-  if (!offers.size) return messages;
-  return messages.map((m) => (offers.has(m.id) ? { ...m, offer: offers.get(m.id) } : m));
+  return offers;
 }
 
 const MESSAGE_COLUMNS = "id, role, kind, content, media_path, status, job, scene, notice, media_item_id, created_at";
@@ -212,9 +212,10 @@ export async function getCompanion(session: Session, characterId: string): Promi
 
 /** Estado de la pareja y su conversación (con el estado de la memoria, para recuperar actualizaciones pendientes). */
 export async function loadCompanion(session: Session, characterId: string): Promise<{ state: CompanionState; conversation: Conversation } | null> {
-  const conv = await getConversation(session, characterId);
+  // El audio ya generado se lista a la vez que se busca la conversación (solo depende de la pareja y del usuario).
+  const [conv, audio] = await Promise.all([getConversation(session, characterId), isUuid(characterId) ? listMessageAudio(session, characterId) : new Map<string, "mp3" | "wav">()]);
   if (!conv) return null;
-  const [messages, audio] = await Promise.all([getMessages(session, conv.id), listMessageAudio(session, conv.character.id)]);
+  const messages = await getMessages(session, conv.id);
   for (const m of messages) {
     const ext = audio.get(m.id);
     if (ext) m.audioUrl = mediaUrl(messageAudioPath(session, conv.character.id, m.id, ext));
@@ -396,10 +397,13 @@ export type PartnersState = {
  * si tiene más de las permitidas, conserva todas y elige él mismo (partner_selection).
  */
 export async function listPartners(session: Session): Promise<PartnersState> {
-  const [st, ent, sel] = await Promise.all([
+  // Todas las lecturas a la vez (una sola espera de red): estado, situación, elección, nombres de planes y parejas.
+  const [st, ent, sel, plans, chars] = await Promise.all([
     session.db.rpc("partners_state", { p_user: session.userId }),
     session.db.rpc("account_entitlement", { p_user: session.userId }),
     session.db.rpc("partners_selected", { p_user: session.userId }),
+    session.db.from("plans").select("id, name"),
+    session.supabase.from("characters").select(CHARACTER_COLUMNS).eq("user_id", session.userId).order("last_used_at", { ascending: false }),
   ]);
   if (st.error) fail("estado de parejas", st.error);
   if (ent.error) fail("situación de la cuenta", ent.error);
@@ -409,17 +413,10 @@ export async function listPartners(session: Session): Promise<PartnersState> {
   const state = e?.state ?? "trial";
   // Nombre del plan que da acceso ahora (account_entitlement ya aplica las reglas vigentes: cancelado hasta fin de
   // periodo, impago, etc.). Si no se puede leer, no se inventa: la pantalla muestra solo el contador.
-  let planName: string | null = null;
-  if (state === "plan" && e?.plan_id) {
-    const pl = await session.db.from("plans").select("name").eq("id", e.plan_id).maybeSingle();
-    planName = (pl.data as { name?: string } | null)?.name ?? null;
-  }
+  const planName =
+    state === "plan" && e?.plan_id ? (((plans.data ?? []) as { id: string; name?: string }[]).find((p) => p.id === e.plan_id)?.name ?? null) : null;
   const selected = new Set(Array.isArray(sel.data) ? (sel.data as string[]) : []);
-  const { data, error } = await session.supabase
-    .from("characters")
-    .select(CHARACTER_COLUMNS)
-    .eq("user_id", session.userId)
-    .order("last_used_at", { ascending: false });
+  const { data, error } = chars;
   if (error) fail("parejas", error);
   const over = s.held > s.plan_limit;
   const statusOf = (id: string): PartnerSummary["status"] => (!over ? "active" : selected.size === 0 ? "selection_required" : selected.has(id) ? "active" : "not_selected");
