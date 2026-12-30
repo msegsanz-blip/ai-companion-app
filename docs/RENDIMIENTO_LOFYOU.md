@@ -56,6 +56,44 @@ PORTRAIT=<retrato.webp> node tests/e2e/perf-navigation-e2e.js
 Con la función en Fráncfort, cada espera de red baja de ~90 ms a unos pocos ms: la mejora real en Preview debería ser
 mayor que la simulada, pero hay que medirla allí.
 
+## Validación real en Preview (967c1d6, 30-12-2026)
+
+**Prueba funcional del titular**, en Preview y en condiciones reales: carga más rápida, ya no aparece la conversación de
+la pareja anterior y el indicador de carga dura mucho menos. Optimización validada funcionalmente.
+
+**Región de las funciones: Fráncfort (fra1), confirmada.** La API de Vercel no es accesible desde aquí (token
+rechazado, 403); la región se ha confirmado desde los registros de entrada de Supabase (solo datos agregados: centro de
+datos de origen y organización de red, sin IPs ni contenido):
+
+| Periodo | Peticiones del servidor (Vercel → Supabase) |
+| --- | --- |
+| 24 h antes del despliegue | 4.212 desde IAD (Washington, EE. UU.); ninguna desde Europa |
+| Desde el despliegue (09:07-09:45 UTC) | 337 desde FRA (Fráncfort, DE); 4 desde IAD, todas a las 09:07:48: lecturas del catálogo (planes, precios, packs, ajustes) durante la compilación, que se hace en las máquinas de compilación de Vercel |
+
+**Registros de Preview desde el despliegue** (09:07-09:55 UTC):
+- Supabase API (edge): ninguna respuesta ≥ 400; todas 200/201/204/206.
+- Postgres: solo mensajes informativos (tarea programada de correos y puntos de control); ningún ERROR, FATAL ni WARNING.
+- Auth y Storage: ningún error ni aviso.
+- Los registros de ejecución de las funciones de Vercel no se han podido leer (misma falta de acceso a la API de
+  Vercel); conviene revisarlos en el panel (Deployments → este despliegue → Logs, filtro Error).
+
+**Seguridad y aislamiento** (revisión del código cambiado + pruebas con Supabase simulado):
+- Servidor: la conversación anticipada se lee con la sesión del usuario (RLS) y con filtro `user_id`; solo se devuelve si
+  `listPartners` confirma que la pareja es suya y está activa; si no, se descarta. Las tablas que lee
+  (`conversations`, `messages`, `characters`, `content_offers`, `media_items`) y el Storage (`media`) tienen RLS por
+  `auth.uid()` en las migraciones. La única lectura con la clave de servicio es el catálogo público de planes
+  (`id, name`). No se ha añadido ninguna caché; `/chat` se prerenderiza solo con el esqueleto, sin datos.
+- Pruebas de aislamiento (7/7): otro usuario que pide la pareja de A recibe 404 sin nombre, mensajes ni ids de A; un
+  id no válido no devuelve nada; una pareja propia no activa (conservada) no devuelve su conversación; dos parejas de la
+  misma cuenta no mezclan mensajes.
+- **Defecto encontrado (regresión de 967c1d6, sin corregir, pendiente de autorización):** si se sale del chat antes de
+  que termine de cargar, la carga que sigue en curso reescribe la dirección (`history.replaceState`, en `load()` de
+  `src/app/chat/page.tsx`) aunque ya se esté en «Mis parejas»: la pantalla sigue en «Mis parejas» pero la dirección
+  pasa a `/chat?p=<esa pareja>`, y al recargar se abre ese chat. En 1 de 3 intentos, salir y abrir enseguida otra
+  pareja terminó en el chat de la primera. Siempre son parejas de la misma cuenta: no hay fuga entre usuarios. En la
+  versión anterior (369c766) no ocurre. Corrección propuesta: en `load()`, no tocar la dirección ni
+  `rememberPartner` si la vista está retirada (`retired()`) o la dirección ya no es la del chat que se cargó.
+
 ## Pendiente (no se ha cambiado)
 
 - Cada petición a la API valida la sesión dos veces con Supabase Auth (en `proxy.ts` y en la ruta). Reducirlo es un
