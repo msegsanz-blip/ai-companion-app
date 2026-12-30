@@ -50,12 +50,17 @@ export async function LandingPage({ signedIn }: { signedIn: boolean }) {
               <Pill>
                 <span className="h-1.5 w-1.5 rounded-full bg-brand" /> Solo +18 · Personajes ficticios con IA
               </Pill>
-              <h1 className="mt-6 font-display text-[2.6rem] font-extrabold leading-[1.03] tracking-[-0.03em] text-balance md:text-[4rem]">
-                Tu pareja virtual, <span className="text-brand">a tu manera</span>.
+              {/* Tamaño ajustado al ancho de la columna para que «Tu pareja virtual.» quepa en una sola línea (≈ 7,8 em). */}
+              <h1 className="mt-6 font-display text-[min(2.6rem,calc((100vw-2.5rem)/8))] font-extrabold leading-[1.03] tracking-[-0.03em] text-balance md:text-[min(4rem,calc((min(100vw,72rem)-6rem)*0.0655))]">
+                <span className="block">Tu pareja virtual.</span>
+                {/* Segunda línea más pequeña para que no sea más ancha que la primera. */}
+                <span data-testid="hero-subline" className="mt-1 block text-[0.78em] text-brand">
+                  Fantasías sin filtros.
+                </span>
               </h1>
               <p className="mx-auto mt-5 max-w-[46ch] text-[18px] leading-relaxed text-ink-soft text-pretty">
-                Descríbela en una frase, conoce su cara y empieza a hablar. Texto, fotos, vídeos y notas de voz con alguien
-                que se acuerda de ti.
+                Crea tu pareja ideal y disfruta de conversaciones sin filtros, fotos, vídeos y notas de voz. Te conoce, te
+                recuerda y evoluciona contigo. <span className="whitespace-nowrap font-semibold text-brand">Empieza en un minuto.</span>
               </p>
               <div className="mt-8 flex flex-col items-center gap-3">
                 {/* Con sesión, la llamada principal lleva a sus parejas (o a crear la primera), nunca a un aviso de límite. */}

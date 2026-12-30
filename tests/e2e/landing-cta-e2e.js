@@ -60,9 +60,12 @@ const measure = (page) =>
         const r = col.getBoundingClientRect(); const axis = r.left + r.width / 2;
         const c = (el) => { const q = el.getBoundingClientRect(); return Math.round((q.left + q.width / 2 - axis) * 10) / 10; };
         const pill = [...col.children].find((k) => /Solo \+18/.test(k.textContent));
-        const h1 = col.querySelector("h1"); const desc = [...col.querySelectorAll("p")].find((x) => /Descríbela en una frase/.test(x.textContent));
+        const h1 = col.querySelector("h1"); const desc = [...col.querySelectorAll("p")].find((x) => /Crea tu pareja ideal/.test(x.textContent));
         const btn = col.querySelector("a");
-        return { pill: c(pill), h1: c(h1), desc: c(desc), btn: c(btn), h1Align: getComputedStyle(h1).textAlign, descAlign: getComputedStyle(desc).textAlign, pink: getComputedStyle(h1.querySelector(".text-brand")).color !== getComputedStyle(h1).color };
+        return { pill: c(pill), h1: c(h1), desc: c(desc), btn: c(btn), h1Align: getComputedStyle(h1).textAlign, descAlign: getComputedStyle(desc).textAlign, pink: getComputedStyle(h1.querySelector(".text-brand")).color !== getComputedStyle(h1).color,
+          // Dos líneas: «Tu pareja virtual.» y «Fantasías sin filtros.», cada una en una sola línea y la segunda no más ancha.
+          lines: [...h1.querySelectorAll("span.block")].map((el) => { const rg = document.createRange(); rg.selectNodeContents(el); const rs = [...rg.getClientRects()]; return { w: Math.max(...rs.map((x) => x.width)), n: new Set(rs.map((x) => Math.round(x.top))).size }; }),
+          start: (() => { const e = desc.querySelector(".text-brand"); return e ? { text: e.textContent, pink: getComputedStyle(e).color !== getComputedStyle(desc).color } : null; })() };
       })(),
       commonFeatures: /Todos incluyen su memoria/.test(main.innerText),
       // Pie: logotipo, texto y enlaces legales centrados respecto a la página.
@@ -121,7 +124,10 @@ const measure = (page) =>
     // Planes: sin cambios (alineación y estructura; el tamaño se compara con la referencia de esta anchura).
     planBaseline[label] = g.plans;
     check(`${label} tarjetas de planes: alineación a la izquierda sin cambios`, g.plans.length >= 1 && g.plans.every((p) => p.align === "left" || p.align === "start"), JSON.stringify(g.plans.map((p) => p.align)));
-    check(`${label} hero: etiqueta, título y descripción centrados en el eje de los botones (text-align: center, «a tu manera» en rosa)`, g.heroText && [g.heroText.pill, g.heroText.h1, g.heroText.desc, g.heroText.btn].every((d) => Math.abs(d) <= 1) && g.heroText.h1Align === "center" && g.heroText.descAlign === "center" && g.heroText.pink, JSON.stringify(g.heroText));
+    check(`${label} hero: etiqueta, título y descripción centrados en el eje de los botones (text-align: center, «Fantasías sin filtros» en rosa)`, g.heroText && [g.heroText.pill, g.heroText.h1, g.heroText.desc, g.heroText.btn].every((d) => Math.abs(d) <= 1) && g.heroText.h1Align === "center" && g.heroText.descAlign === "center" && g.heroText.pink, JSON.stringify(g.heroText));
+    const [l1, l2] = g.heroText?.lines ?? [];
+    check(`${label} hero: «Tu pareja virtual.» y «Fantasías sin filtros.» en una línea cada una, la segunda no más ancha`, l1 && l2 && l1.n === 1 && l2.n === 1 && l2.w <= l1.w, JSON.stringify(g.heroText?.lines));
+    check(`${label} hero: «Empieza en un minuto.» resaltado en el color de lofyou`, g.heroText?.start?.text === "Empieza en un minuto." && g.heroText.start.pink, JSON.stringify(g.heroText?.start));
     check(`${label} planes: sin el párrafo «Todos incluyen su memoria…»`, !g.commonFeatures);
     check(`${label} pie: logotipo, texto y enlaces legales centrados`, g.footer && Math.abs(g.footer.logo) <= 1.5 && Math.abs(g.footer.text) <= 1.5 && g.footer.textAlign === "center" && Math.abs(g.footer.nav) <= 1.5, JSON.stringify(g.footer));
     check(`${label} sin desplazamiento horizontal ni zoom`, g.sw <= g.vw && g.scale === 1, `${g.sw}/${g.vw} · ${g.scale}`);
