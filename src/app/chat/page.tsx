@@ -182,24 +182,35 @@ function ChatView({ urlPartner, viewFor, retired, onStale }: ChatViewProps) {
     async (wanted: string | null) => {
       const seq = ++loadSeq.current;
       if (wanted) viewFor.current = wanted;
+      // Solo la navegación vigente puede tocar la dirección, navegar o cambiar el estado: esta carga sigue siendo la
+      // última de esta vista, la vista no se ha retirado y la persona sigue en el chat de la pareja pedida. Si ha
+      // salido (a «Mis parejas», a crear…) o ha elegido otra, la respuesta se descarta entera; al volver a esta
+      // pareja la vista se carga de nuevo.
+      const current = () => {
+        if (seq !== loadSeq.current || retired()) return false;
+        const here = partnerInUrl();
+        return here !== undefined && (!wanted || !here || here === wanted);
+      };
       try {
         let res: CompanionResponse;
         try {
           res = await api<CompanionResponse>(`/api/companion?${wanted ? `partner=${encodeURIComponent(wanted)}&` : ""}tz=${encodeURIComponent(browserTimeZone())}`);
         } catch (e) {
+          if (!current()) return;
           // Con cuenta: enlace a una pareja que no existe o no es suya → «Mis parejas» (nunca otra conversación).
           if (ACCOUNTS && wanted && e instanceof ApiError && e.code === "partner_not_found") return router.replace("/parejas");
           // Modo local: pareja recordada que ya no existe (eliminada): se carga la que proponga el servidor.
           if (wanted && e instanceof ApiError && e.code === "partner_not_found") res = await api<CompanionResponse>("/api/companion");
           else throw e;
         }
-        if (seq !== loadSeq.current) return;
+        if (!current()) return;
         viewFor.current = res.state?.character.id ?? res.partnerId ?? viewFor.current;
         setLoadError(null);
         if (res.features) setFeatures(res.features);
         setTime(timeStatusFromJson(res.time));
         if (res.mode === "local") {
           const state = await localStore.load();
+          if (!current()) return;
           if (!state) return router.replace("/crear");
           setMode("local");
           partnerRef.current = state.character.id;
@@ -232,12 +243,12 @@ function ChatView({ urlPartner, viewFor, retired, onStale }: ChatViewProps) {
         const url = `/chat?p=${res.state.character.id}`;
         if (window.location.pathname + window.location.search !== url) window.history.replaceState(null, "", url);
       } catch (e) {
-        if (seq === loadSeq.current) setLoadError(uiError(e, "No se pudo cargar la conversación."));
+        if (current()) setLoadError(uiError(e, "No se pudo cargar la conversación."));
       } finally {
         if (seq === loadSeq.current) setSwitching(false);
       }
     },
-    [router, viewFor],
+    [router, viewFor, retired],
   );
 
   // Cargar pareja, historial y memoria persistentes (Supabase o IndexedDB).

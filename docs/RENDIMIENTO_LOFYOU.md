@@ -86,13 +86,32 @@ datos de origen y organización de red, sin IPs ni contenido):
 - Pruebas de aislamiento (7/7): otro usuario que pide la pareja de A recibe 404 sin nombre, mensajes ni ids de A; un
   id no válido no devuelve nada; una pareja propia no activa (conservada) no devuelve su conversación; dos parejas de la
   misma cuenta no mezclan mensajes.
-- **Defecto encontrado (regresión de 967c1d6, sin corregir, pendiente de autorización):** si se sale del chat antes de
+- **Defecto encontrado (regresión de 967c1d6) — CORREGIDO después (ver «Corrección de la carrera de navegación»):** si se sale del chat antes de
   que termine de cargar, la carga que sigue en curso reescribe la dirección (`history.replaceState`, en `load()` de
   `src/app/chat/page.tsx`) aunque ya se esté en «Mis parejas»: la pantalla sigue en «Mis parejas» pero la dirección
   pasa a `/chat?p=<esa pareja>`, y al recargar se abre ese chat. En 1 de 3 intentos, salir y abrir enseguida otra
   pareja terminó en el chat de la primera. Siempre son parejas de la misma cuenta: no hay fuga entre usuarios. En la
   versión anterior (369c766) no ocurre. Corrección propuesta: en `load()`, no tocar la dirección ni
   `rememberPartner` si la vista está retirada (`retired()`) o la dirección ya no es la del chat que se cargó.
+
+## Corrección de la carrera de navegación (autorizada)
+
+- **Causa:** `load()` en `src/app/chat/page.tsx` aplicaba la respuesta de `/api/companion` aunque la persona ya hubiera
+  salido de ese chat o elegido otra pareja: reescribía la dirección (`history.replaceState`), recordaba la pareja y,
+  en algunos casos, la vista nueva acababa cargando la pareja abandonada.
+- **Corrección:** cada carga comprueba tras cada espera que sigue siendo la vigente: la última de su vista, la vista
+  no se ha retirado y la dirección sigue siendo la del chat de la pareja pedida. Si no, descarta la respuesta entera
+  (no toca la dirección, no navega, no cambia el estado ni muestra errores). Al volver a esa pareja se carga de nuevo.
+  Las optimizaciones anteriores se mantienen tal cual.
+- **Pruebas de regresión nuevas:**
+  - `tests/e2e/chat-navigation-race-e2e.js` (35 comprobaciones): retrasa `/api/companion` en el navegador para provocar
+    siempre la carrera. Salir durante la carga (30, 200 y 560 ms; enlace y «Atrás» del navegador) y recargar; salir y
+    abrir otra pareja (3 veces); cambiar rápido entre tres parejas; elegir otra desde el propio chat y salir; volver a
+    la abandonada; salir y crear una pareja nueva. En todos, ningún fotograma con datos de otra pareja. Con la versión
+    967c1d6 falla (8 fallos); con la corrección, 35/35 en 5 ejecuciones seguidas, con retrasos de 300, 700 y 1.500 ms y
+    con 90 ms de latencia por consulta en el simulador.
+  - `tests/e2e/partner-isolation-e2e.js` (7 comprobaciones): aislamiento entre usuarios y parejas en `/api/companion`.
+- **Sin cambios de rendimiento:** `perf-navigation-e2e.js` 7/7 (3 ejecuciones), conversación visible ≈ 540 ms.
 
 ## Pendiente (no se ha cambiado)
 
