@@ -1,5 +1,23 @@
 # Resultados de pruebas
 
+## 2026-12-30 · /crear: la tarjeta «Creando su retrato…» se centra en pantalla al generar — simulado, sin coste
+
+Al pulsar «Generar retrato» se cierra el teclado y, cuando la posición es estable, la tarjeta se centra una sola vez en
+la zona visible real (`visualViewport`: barras de Safari y teclado; cabeceras fijas; áreas seguras con
+`scroll-margin`). Suave, o instantáneo con «reducir movimiento». Al llegar el retrato se deja a la vista su parte
+superior y, si cabe, «Confirmar» (si falla, el aviso de error). Si la persona se desplaza durante la generación (rueda,
+arrastre o teclas), no se fuerza nada más. Si la tarjeta ya se ve entera (escritorio), no se mueve. Sin cambios en la
+generación, los prompts ni los proveedores (`src/app/crear/page.tsx`, `src/lib/client/reveal.ts`).
+
+| Suite | Resultado |
+| --- | --- |
+| `tests/e2e/create-portrait-scroll-e2e.js` (nueva; iPhone 13, iPhone SE, 430x932, movimiento reducido, desplazamiento manual, error, escritorio 1280x800) | 51/51 |
+| `age-gate-e2e.js` (recorre /crear) | 36/36 |
+| `npm test`, `tsc`, `eslint src`, `npm run build` | correctos |
+
+Límite: motor Chromium con emulación de móvil; Safari iOS real y la PWA instalada, pendientes de comprobar en el
+dispositivo.
+
 ## 2026-12-30 · Tarjetas bloqueadas (vídeo, foto y audio): distribución en una columna para móvil — simulado, sin coste
 
 Orden: vista previa (la duración del vídeo, «Vídeo · 5 segundos», pasa a una etiqueta sobre ella) · título centrado ·

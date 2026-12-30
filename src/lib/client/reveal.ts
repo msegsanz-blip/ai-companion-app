@@ -93,3 +93,69 @@ export function revealWhenStable(top: HTMLElement, until: HTMLElement = top, ali
   frame = requestAnimationFrame(tick);
   return () => cancelAnimationFrame(frame);
 }
+
+/**
+ * Centra `el` en la zona útil: la ventana visual (`visualViewport`: descuenta las barras de Safari y el teclado) menos
+ * las cabeceras fijas y los márgenes `scroll-margin-top/bottom` del elemento (ahí van las áreas seguras). Si ya se ve
+ * entero no se mueve; si es más alto que la zona útil, alinea su borde superior. Respeta «reducir movimiento».
+ * Devuelve los píxeles que se pidió desplazar (0 = ya estaba visible).
+ */
+export function centerInView(el: HTMLElement): number {
+  const container = scrollContainer(el);
+  const view = viewportOf(container);
+  const cs = getComputedStyle(el);
+  const top = topObstruction(view.top, el) + (parseFloat(cs.scrollMarginTop) || 0);
+  const bottom = view.bottom - (parseFloat(cs.scrollMarginBottom) || 0);
+  const r = el.getBoundingClientRect();
+  if (r.top >= top - 1 && r.bottom <= bottom + 1) return 0;
+  const room = bottom - top;
+  const delta = r.height >= room ? r.top - top : r.top + r.height / 2 - (top + room / 2);
+  if (Math.abs(delta) < 1) return 0;
+  const behavior: ScrollBehavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+  if (isRoot(container)) window.scrollBy({ top: delta, behavior });
+  else container.scrollBy({ top: delta, behavior });
+  return delta;
+}
+
+/**
+ * Ejecuta `run` cuando la posición de `el` y el alto de la ventana visual llevan tres fotogramas sin cambiar (p. ej.
+ * tras cerrarse el teclado virtual), con un máximo de `maxFrames`. Devuelve una función para cancelarlo.
+ */
+export function whenSettled(el: HTMLElement, run: () => void, maxFrames = 40): () => void {
+  let frame = 0;
+  let last = "";
+  let still = 0;
+  let n = 0;
+  const tick = () => {
+    if (!el.isConnected) return;
+    const now = `${Math.round(el.getBoundingClientRect().top)}:${Math.round(window.visualViewport?.height ?? window.innerHeight)}`;
+    still = now === last ? still + 1 : 0;
+    last = now;
+    if (still >= 3 || ++n >= maxFrames) return run();
+    frame = requestAnimationFrame(tick);
+  };
+  frame = requestAnimationFrame(tick);
+  return () => cancelAnimationFrame(frame);
+}
+
+/**
+ * Avisa (una vez) si la persona desplaza la página por su cuenta: rueda, arrastre táctil o teclas de desplazamiento.
+ * No escucha `scroll`, que también lanzan los desplazamientos programáticos. Devuelve la función para dejar de escuchar.
+ */
+export function onManualScroll(cb: () => void): () => void {
+  const keys = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
+  const fire = () => cb();
+  const onKey = (e: KeyboardEvent) => {
+    const t = e.target as HTMLElement | null;
+    if (keys.has(e.key) && !(t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))) cb();
+  };
+  const opts = { passive: true, capture: true } as const;
+  window.addEventListener("wheel", fire, opts);
+  window.addEventListener("touchmove", fire, opts);
+  window.addEventListener("keydown", onKey, true);
+  return () => {
+    window.removeEventListener("wheel", fire, opts);
+    window.removeEventListener("touchmove", fire, opts);
+    window.removeEventListener("keydown", onKey, true);
+  };
+}

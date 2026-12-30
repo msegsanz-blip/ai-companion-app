@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { centerInView, onManualScroll, revealWhenStable, whenSettled } from "@/lib/client/reveal";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { KascaiLogo } from "@/components/kascai/brand";
@@ -51,11 +52,37 @@ export default function CreatePartnerPage() {
   const [replacing, setReplacing] = useState(false);
   const [noSlot, setNoSlot] = useState<NoSlot | null>(null);
   const portraitRef = useRef<HTMLElement>(null);
+  const portraitBoxRef = useRef<HTMLDivElement>(null);
+  const confirmRef = useRef<HTMLButtonElement>(null);
+  const errorRef = useRef<HTMLParagraphElement>(null);
+  /** Generación pedida desde el botón (para acompañarla con el desplazamiento) y cómo terminó. */
+  const follow = useRef<"pending" | "ok" | "error" | null>(null);
+  /** La persona se ha desplazado por su cuenta durante la generación: no se fuerza ningún desplazamiento más. */
+  const userMoved = useRef(false);
 
-  // En móvil el retrato queda bajo el formulario: se muestra al terminar de generarse.
+  // En móvil el retrato queda bajo el formulario. Al empezar a generarse, la tarjeta «Creando su retrato…» se centra
+  // una sola vez (cuando el teclado ya se ha cerrado y la posición es estable); al terminar, se deja a la vista el
+  // retrato y, si cabe, «Confirmar» (o el error, si falló). Si la persona se mueve por su cuenta, se respeta.
   useEffect(() => {
-    if (portrait) portraitRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }, [portrait]);
+    const box = portraitBoxRef.current;
+    if (loading) {
+      if (!box || follow.current !== "pending") return;
+      const stopListening = onManualScroll(() => (userMoved.current = true));
+      const cancel = whenSettled(box, () => {
+        if (!userMoved.current) centerInView(box);
+      });
+      return () => {
+        cancel();
+        stopListening();
+      };
+    }
+    const outcome = follow.current;
+    if (outcome !== "ok" && outcome !== "error") return;
+    follow.current = null;
+    if (userMoved.current) return;
+    if (outcome === "ok" && portraitRef.current) return revealWhenStable(portraitRef.current, confirmRef.current ?? portraitRef.current, "nearest");
+    if (outcome === "error" && errorRef.current) return revealWhenStable(errorRef.current, errorRef.current, "nearest");
+  }, [loading]);
 
   useEffect(() => {
     let cancelled = false;
@@ -95,11 +122,18 @@ export default function CreatePartnerPage() {
     setError(null);
     const mod = moderateText(`${name} ${appearance}`, { media: true });
     if (!mod.allowed) return setError(mod.reason);
+    // Cierra el teclado virtual (si un campo tenía el foco) para que la tarjeta se centre en la pantalla real.
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName)) active.blur();
+    follow.current = "pending";
+    userMoved.current = false;
     setLoading(true);
     try {
       const res = await api<Omit<Portrait, "for">>("/api/companion/portrait", { body: { name, appearance, age: ageNumber, identity } });
       setPortrait({ ...res, for: key });
+      follow.current = "ok";
     } catch (e) {
+      follow.current = "error";
       if (e instanceof ApiError && (e.code === "plan_limit" || e.code === "account_limit")) await refreshSlots();
       setError(errorText(e, "No se pudo generar el retrato."), supportCode(e));
     } finally {
@@ -332,7 +366,7 @@ export default function CreatePartnerPage() {
                 </p>
 
                 {error && (
-                  <p role="alert" className="rounded-2xl border border-brand/30 bg-brand-soft px-4 py-3 text-sm text-brand-deep">
+                  <p ref={errorRef} role="alert" className="scroll-mt-[calc(1rem+env(safe-area-inset-top))] scroll-mb-[calc(1rem+env(safe-area-inset-bottom))] rounded-2xl border border-brand/30 bg-brand-soft px-4 py-3 text-sm text-brand-deep">
                     {error}
                     {errorCode && (
                       <span className="mt-1 block text-[11px] text-ink-soft/80" data-testid="support-code">
@@ -353,8 +387,11 @@ export default function CreatePartnerPage() {
               </div>
             </section>
 
-            <aside ref={portraitRef} className="scroll-mt-4 space-y-4 md:sticky md:top-8">
-              <div className="relative aspect-[4/5] overflow-hidden rounded-[1.75rem] border border-line bg-paper shadow-soft">
+            <aside ref={portraitRef} className="scroll-mt-[calc(1rem+env(safe-area-inset-top))] scroll-mb-[calc(1rem+env(safe-area-inset-bottom))] space-y-4 md:sticky md:top-8">
+              <div
+                ref={portraitBoxRef}
+                data-testid="portrait-box"
+                className="relative aspect-[4/5] scroll-mt-[calc(1rem+env(safe-area-inset-top))] scroll-mb-[calc(1rem+env(safe-area-inset-bottom))] overflow-hidden rounded-[1.75rem] border border-line bg-paper shadow-soft">
                 {portrait ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img src={portrait.image} alt={`Retrato de ${portrait.for.split("\n")[0]}`} className="h-full w-full object-cover" />
@@ -407,7 +444,9 @@ export default function CreatePartnerPage() {
                   )}
 
                   <button
+                    ref={confirmRef}
                     type="button"
+                    data-testid="portrait-confirm"
                     onClick={confirm}
                     disabled={saving || stale}
                     className={`${btn.base} ${btn.brand} ${btn.size.lg} w-full`}
