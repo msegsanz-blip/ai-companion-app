@@ -68,7 +68,7 @@ test("audio: la tarjeta sigue las reglas de foto y vídeo («Desbloquea este aud
     null,
   ]);
   const none = offerCardView("audio", "Lucía", basic({ audio: 10 }, 0));
-  assert.deepEqual([none.title, none.primary.action, none.secondary?.action, none.balanceLine], ["Desbloquea este audio de Lucía", "plans", "buy", "1 crédito · tienes 0 créditos"]);
+  assert.deepEqual([none.title, none.primary.action, none.secondary?.action, none.balanceLine], ["Desbloquea este audio de Lucía", "plans", "buy", "1 crédito · Tienes 0"]);
   assert.deepEqual([offerCardView("audio", "Lucía", premium({ audio: 30 }, 0)).primary.action, offerCardView("audio", "Lucía", premium({ audio: 30 }, 0)).secondary], ["buy", null]);
   // Tras cambiar de plan (notas incluidas): un toque, sin créditos.
   const inc = offerCardView("audio", "Lucía", premium({ audio: 2 }));

@@ -35,10 +35,15 @@ export function LockedCard({
       <div className="relative aspect-[3/4] w-full overflow-hidden bg-ink">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={portraitUrl} alt="" aria-hidden className="absolute inset-0 h-full w-full scale-125 object-cover opacity-90 blur-2xl saturate-125" />
-        <div className="absolute inset-0 bg-gradient-to-b from-ink/10 via-ink/25 to-ink/80" />
+        <div className="absolute inset-0 bg-gradient-to-b from-ink/10 via-ink/30 to-ink/90" />
         <span className="absolute left-3 top-3 flex h-8 w-8 items-center justify-center rounded-full bg-paper/20 text-paper backdrop-blur-sm" aria-hidden>
           <Icon name="lock" className="h-4 w-4" />
         </span>
+        {view.caption && (
+          <span data-testid="offer-caption" className="absolute right-3 top-3 rounded-full bg-paper/20 px-2.5 py-1 text-[11px] font-medium leading-none text-paper backdrop-blur-sm">
+            {view.caption}
+          </span>
+        )}
         {video && !busy && (
           <span className="absolute left-1/2 top-1/4 flex h-14 w-14 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-paper/25 text-paper backdrop-blur-sm" aria-hidden>
             <Icon name="play" className="ml-0.5 h-6 w-6" />
@@ -50,38 +55,68 @@ export function LockedCard({
             {video ? "Preparando tu vídeo… suele tardar unos minutos. Puedes seguir conversando." : "Preparando tu foto…"}
           </div>
         )}
-        <div className="absolute inset-x-0 bottom-0 flex min-h-[50%] flex-col items-center justify-center gap-3 px-3 py-4 text-center text-paper">
-          {view.caption && <span className="text-[11px] font-medium uppercase tracking-wide text-paper/80">{view.caption}</span>}
-          <p className="text-[15px] font-semibold leading-snug">{view.title}</p>
-          {error && !busy && (
-            <p data-testid="locked-error" className="text-xs leading-snug text-paper/90">
-              {error}
-            </p>
-          )}
-          <button
-            type="button"
-            data-testid="offer-primary"
-            data-action={view.primary.action}
-            disabled={busy}
-            onClick={() => onAction(view.primary.action, view.price)}
-            className="min-h-11 w-full rounded-full bg-paper px-4 text-sm font-semibold text-ink transition active:scale-[0.98] disabled:opacity-60"
-          >
-            {view.primary.label}
-          </button>
-          {(view.secondary || view.balanceLine) && (
-            <div className={`flex min-h-8 w-full items-center gap-2 text-xs [&>span:empty]:hidden ${view.secondary && view.balanceLine ? "justify-between" : "justify-center"}`}>
-              {view.secondary ? (
-                <button type="button" data-testid="offer-secondary" data-action={view.secondary.action} disabled={busy} onClick={() => onAction(view.secondary!.action, view.price)} className="min-h-8 shrink-0 whitespace-nowrap font-semibold underline underline-offset-2 disabled:opacity-60">
-                  {view.secondary.label}
-                </button>
-              ) : (
-                <span />
-              )}
-              {view.balanceLine && <span data-testid="offer-balance" className={`text-paper/75 ${view.secondary ? "text-right" : ""}`}>{view.balanceLine}</span>}
-            </div>
-          )}
+        <div className="absolute inset-x-0 bottom-0 flex min-h-[55%] flex-col justify-end px-4 pb-3 pt-6 text-paper">
+          <OfferBody view={view} busy={busy} error={error} onAction={onAction} />
         </div>
       </div>
+    </div>
+  );
+}
+
+/**
+ * Contenido común de las tarjetas bloqueadas (foto, vídeo y audio), en una sola columna centrada:
+ * título · precio y saldo (una línea si cabe) · botón principal a todo el ancho · enlace secundario separado.
+ * Qué botones, qué precio y qué saldo se muestran lo decide offerCardView (lib/kascai/locked-offer.ts).
+ */
+function OfferBody({ view, busy, error, onAction }: { view: OfferCardView; busy: boolean; error?: string | null; onAction: (action: CardAction, price: number) => void }) {
+  const parts = view.balanceLine ? view.balanceLine.split(" · ") : [];
+  return (
+    <div className="flex w-full flex-col items-center text-center">
+      <p data-testid="offer-title" className="max-w-full text-[15px] font-semibold leading-snug [text-wrap:balance]">
+        {view.title}
+      </p>
+      {parts.length > 0 && (
+        // Cada parte no se corta por dentro: si no caben juntas, el saldo pasa entero a la línea siguiente.
+        <p data-testid="offer-balance" className="mt-1.5 flex flex-wrap items-center justify-center gap-x-1.5 text-[13px] leading-snug text-paper/75">
+          {parts.map((part, i) => (
+            <span key={i} className={`whitespace-nowrap ${i === 0 && parts.length > 1 ? "font-semibold text-paper" : ""}`}>
+              {i > 0 && (
+                <span aria-hidden className="mr-1.5 text-paper/50">
+                  ·
+                </span>
+              )}
+              {part}
+            </span>
+          ))}
+        </p>
+      )}
+      {error && !busy && (
+        <p data-testid="locked-error" className="mt-2 text-xs leading-snug text-paper/90">
+          {error}
+        </p>
+      )}
+      <button
+        type="button"
+        data-testid="offer-primary"
+        data-action={view.primary.action}
+        disabled={busy}
+        onClick={() => onAction(view.primary.action, view.price)}
+        className="mt-3 min-h-11 w-full rounded-full bg-paper px-4 text-sm font-semibold text-ink transition active:scale-[0.98] disabled:opacity-60"
+      >
+        {view.primary.label}
+      </button>
+      {view.secondary && (
+        <button
+          type="button"
+          data-testid="offer-secondary"
+          data-action={view.secondary.action}
+          disabled={busy}
+          onClick={() => onAction(view.secondary!.action, view.price)}
+          className="mt-1 min-h-11 px-3 text-[13px] font-semibold text-paper underline decoration-paper/50 underline-offset-4 transition active:opacity-70 disabled:opacity-60"
+        >
+          {view.secondary.label}
+        </button>
+      )}
     </div>
   );
 }
@@ -89,7 +124,7 @@ export function LockedCard({
 function LockedAudio({ view, busy, error, onAction }: { view: OfferCardView; busy: boolean; error?: string | null; onAction: (action: CardAction, price: number) => void }) {
   return (
     <div data-testid="locked-card" data-kind="audio" data-included={view.included ? "1" : "0"} className="relative w-64 max-w-full overflow-hidden">
-      <div className="relative flex w-full flex-col gap-3 bg-ink p-3 text-paper">
+      <div className="relative flex w-full flex-col gap-3 bg-ink px-4 pb-3 pt-3 text-paper">
         <div className="flex items-center gap-3">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-paper/15" aria-hidden>
             <Icon name="lock" className="h-4 w-4" />
@@ -106,34 +141,7 @@ function LockedAudio({ view, busy, error, onAction }: { view: OfferCardView; bus
             Preparando tu audio…
           </div>
         ) : null}
-        <p className="text-[15px] font-semibold leading-snug">{view.title}</p>
-        {error && !busy && (
-          <p data-testid="locked-error" className="text-xs leading-snug text-paper/90">
-            {error}
-          </p>
-        )}
-        <button
-          type="button"
-          data-testid="offer-primary"
-          data-action={view.primary.action}
-          disabled={busy}
-          onClick={() => onAction(view.primary.action, view.price)}
-          className="min-h-11 w-full rounded-full bg-paper px-4 text-sm font-semibold text-ink transition active:scale-[0.98] disabled:opacity-60"
-        >
-          {view.primary.label}
-        </button>
-        {(view.secondary || view.balanceLine) && (
-          <div className="flex min-h-8 items-center justify-between gap-2 text-xs">
-            {view.secondary ? (
-              <button type="button" data-testid="offer-secondary" data-action={view.secondary.action} disabled={busy} onClick={() => onAction(view.secondary!.action, view.price)} className="min-h-8 font-semibold underline underline-offset-2 disabled:opacity-60">
-                {view.secondary.label}
-              </button>
-            ) : (
-              <span />
-            )}
-            {view.balanceLine && <span data-testid="offer-balance" className="text-paper/75">{view.balanceLine}</span>}
-          </div>
-        )}
+        <OfferBody view={view} busy={busy} error={error} onAction={onAction} />
       </div>
     </div>
   );

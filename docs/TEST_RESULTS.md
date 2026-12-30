@@ -1,5 +1,21 @@
 # Resultados de pruebas
 
+## 2026-12-30 · Tarjetas bloqueadas (vídeo, foto y audio): distribución en una columna para móvil — simulado, sin coste
+
+Orden: vista previa (la duración del vídeo, «Vídeo · 5 segundos», pasa a una etiqueta sobre ella) · título centrado ·
+«5 créditos · Tienes 0» en una línea (si no cabe, el saldo baja entero; nunca se corta dentro) · botón principal a todo
+el ancho · enlace secundario centrado y separado (zona táctil de 44 px). Antes, enlace y saldo iban enfrentados en dos
+columnas bajo el botón. Mismos botones, precios y saldos (offerCardView); solo cambia el texto del saldo sin créditos
+(«5 créditos · tienes 0 créditos» → «5 créditos · Tienes 0»). Componente común `OfferBody` para foto, vídeo y audio.
+
+| Suite | Resultado |
+| --- | --- |
+| `tests/e2e/locked-card-layout-e2e.js` (nueva; 320, 375, 390 y 430 px; sin y con créditos; capturas) | 198/198 |
+| `locked-offers-e2e.js` (cobro, desbloqueo, doble toque, errores) | 65/65 |
+| `offer-conversion-e2e.js`, `voice-billing-e2e.js` (simulador recién arrancado) | 55/55, 16/16 |
+| `quick-media`, `chat-mobile`, `quotas`, `f3-interface`, `chat-navigation-race` | 36/36, 98/98, 81/81, 19/19, 35/35 |
+| `npm test`, `tsc`, `eslint src`, `npm run build` | correctos |
+
 ## 2026-12-24 · Expresión de las notas de voz con xAI (etiquetas) — simulado, más la prueba real de naturalidad
 
 - **Prueba real autorizada:**

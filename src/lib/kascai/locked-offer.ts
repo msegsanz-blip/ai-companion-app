@@ -21,7 +21,7 @@ export type OfferCardView = {
   caption: string | null;
   primary: CardButton;
   secondary: CardButton | null;
-  /** «Tienes 5 créditos» (discreto). */
+  /** «Tienes 5 créditos» o, sin créditos suficientes, «5 créditos · Tienes 0» (discreto). */
   balanceLine: string | null;
   /** Coste exacto que se envía al servidor al pulsar (0 si es la prestación incluida). */
   price: number;
@@ -83,7 +83,8 @@ export function offerCardView(kind: OfferKind, name: string, snap: BillingSnapsh
     caption,
     primary: helps ? { label: "Ver planes", action: "plans" } : { label: "Comprar créditos", action: "buy" },
     secondary: helps ? { label: "Comprar créditos", action: "buy" } : null,
-    balanceLine: balance === null ? null : `${creditsText(price)} · tienes ${creditsText(balance)}`,
+    // «5 créditos · Tienes 0»: precio y saldo en una línea (la tarjeta la parte por « · » si no cabe).
+    balanceLine: balance === null ? null : `${creditsText(price)} · Tienes ${balance}`,
     price,
     included: false,
   };
