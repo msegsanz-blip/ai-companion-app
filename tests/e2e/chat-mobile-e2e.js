@@ -272,8 +272,9 @@ const shot = async (p, name) => { if (SHOTS) await p.screenshot({ path: `${SHOTS
     await pB.unroute("**/api/chat");
     check("terminada la respuesta, se puede volver a cambiar de pareja", (await switchBtn.getAttribute("aria-disabled")) === null && (await switchBtn.isEnabled()));
 
-    // Pie estable mientras se escribe (Safari en iPhone, diagnóstico rondas 3b–7): con el cuadro enfocado, ningún cambio
-    // visible en la fila de escritura al enviar ni al recibir. El cuadro es siempre el mismo elemento y conserva el foco;
+    // Pie estable mientras se escribe (Safari en iPhone, diagnóstico rondas 3b–7): con el cuadro enfocado, el botón
+    // redondo y el resto de la fila no cambian al enviar ni al recibir. Lo único que cambia al enviar es el propio cuadro:
+    // se vacía y vuelve en el acto a su alto de una línea (con el borde inferior en su sitio), sin perder el foco. El cuadro es siempre el mismo elemento y conserva el foco;
     // Enviar y Micrófono son dos botones independientes; lo que hacen sigue el estado real.
     const slot = () => pB.evaluate(() => {
       const ta = document.querySelector("textarea");
@@ -310,10 +311,10 @@ const shot = async (p, name) => { if (SHOTS) await p.screenshot({ path: `${SHOTS
     await pB.waitForTimeout(300);
     const sentSlot = await slot();
     const sendChanges = await pB.evaluate(() => window.__rowChanges.splice(0));
-    check("al enviar: el cuadro es el mismo elemento, conserva el foco, se vacía y no cambia de alto ni de posición",
-      sentSlot.same && sentSlot.focus && sentSlot.value === "" && sentSlot.h === tall.h && sentSlot.y === tall.y && tall.h > 50, JSON.stringify({ tall, sentSlot }));
-    check("al enviar: el botón junto al cuadro no cambia (sigue Enviar, mismo aspecto) y el resto de la fila tampoco",
-      sentSlot.send?.shown && !sentSlot.voice?.shown && sentSlot.send.look === tall.send.look && sendChanges.every((c) => c.startsWith("attributes:style:Mensaje") === false), JSON.stringify({ sendChanges, before: tall.send, after: sentSlot.send }));
+    check("al enviar: el cuadro es el mismo elemento, conserva el foco, se vacía y vuelve al alto de una línea (borde inferior en su sitio)",
+      sentSlot.same && sentSlot.focus && sentSlot.value === "" && sentSlot.h === idleSlot.h && sentSlot.y + sentSlot.h === tall.y + tall.h && tall.h > idleSlot.h + 10, JSON.stringify({ idle: idleSlot.h, tall, sentSlot }));
+    check("al enviar: el botón junto al cuadro no cambia (sigue Enviar, mismo aspecto) y en la fila solo cambia el propio cuadro",
+      sentSlot.send?.shown && !sentSlot.voice?.shown && sentSlot.send.look === tall.send.look && sendChanges.every((c) => c.endsWith(":Mensaje para Martina")), JSON.stringify({ sendChanges, before: tall.send, after: sentSlot.send }));
     // Mientras responde: todo bloqueado y sin efecto (también el Enviar que sigue a la vista y el micrófono oculto).
     const lockedNow = await pB.evaluate(() => ["Adjuntar una foto", "Pedir foto", "Pedir vídeo", "Enviar", "Grabar nota de voz"].map((l) => [...document.querySelectorAll(`footer button[aria-label="${l}"]`)].map((b) => b.getAttribute("aria-disabled"))).flat());
     const opacity = await pB.evaluate(() => getComputedStyle(document.querySelector('footer button[aria-label="Adjuntar una foto"]')).opacity);
@@ -333,7 +334,7 @@ const shot = async (p, name) => { if (SHOTS) await p.screenshot({ path: `${SHOTS
     const replySlot = await slot();
     const replyChanges = await pB.evaluate(() => window.__rowChanges.splice(0));
     check("al recibir la respuesta: mismo cuadro, con foco, sin cambio de alto ni posición, y la fila de escritura no cambia nada visible",
-      replySlot.same && replySlot.focus && replySlot.h === tall.h && replySlot.y === tall.y && replySlot.send?.shown && replySlot.send.look === tall.send.look && replyChanges.length === 0,
+      replySlot.same && replySlot.focus && replySlot.h === sentSlot.h && replySlot.y === sentSlot.y && replySlot.send?.shown && replySlot.send.look === tall.send.look && replyChanges.length === 0,
       JSON.stringify({ replyChanges, replySlot }));
     const after = await pB.evaluate(() => ({ changes: window.__disabledChanges, locked: [...document.querySelectorAll('footer [aria-disabled="true"], header [aria-disabled="true"]')].map((b) => b.getAttribute("aria-label")) }));
     check("ningún botón cambia `disabled`; tras la respuesta solo queda bloqueado Enviar (cuadro vacío)", after.changes === 0 && after.locked.length === 1 && after.locked[0] === "Enviar", JSON.stringify(after));

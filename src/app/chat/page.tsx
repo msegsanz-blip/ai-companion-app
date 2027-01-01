@@ -327,6 +327,8 @@ function ChatView({ urlPartner, viewFor, retired, onStale }: ChatViewProps) {
   const [composerShown, setComposerShown] = useState({ input: "", busy: false });
   // El alto del cuadro solo se recalcula con el cuadro enfocado si el cambio lo hizo la persona al escribir.
   const userEdited = useRef(false);
+  /** El cuadro se acaba de vaciar por código al enviar: recupera su alto de una línea aunque tenga el foco. */
+  const composerEmptied = useRef(false);
   // Accesos rápidos (foto, audio, vídeo): cerrojo síncrono. El estado «ocupado» de React se aplica un instante después
   // del toque; con esto, dos toques casi simultáneos nunca lanzan dos peticiones.
   const quickBusy = useRef(false);
@@ -337,12 +339,16 @@ function ChatView({ urlPartner, viewFor, retired, onStale }: ChatViewProps) {
   const closeInfo = useCallback(() => setShowInfo(false), []);
 
   // Campo de texto que crece con el contenido (≈ 4 líneas en pantallas bajas, 5–6 en el resto) y luego se desplaza.
-  // Enfocado, no cambia de alto salvo al escribir (vaciarlo al enviar no lo encoge hasta escribir o salir del cuadro).
-  useEffect(() => {
+  // Enfocado, solo cambia de alto cuando cambia su contenido: al escribir, al devolverle un texto que no se pudo enviar
+  // y al vaciarlo tras enviar (vuelve en el acto a una línea, sin soltar el foco ni cerrar el teclado). El resto de la
+  // fila (Enviar/Micrófono) sigue congelada mientras tiene el foco. Antes de pintar, para que no se vea un fotograma
+  // con el cuadro vacío y todavía alto.
+  useLayoutEffect(() => {
     const el = textRef.current;
     if (!el) return;
-    const edited = userEdited.current;
+    const edited = userEdited.current || composerEmptied.current;
     userEdited.current = false;
+    composerEmptied.current = false;
     if (composerFocused && !edited) return;
     const cap = composerMaxHeight(window.innerHeight);
     const cs = getComputedStyle(el);
@@ -580,6 +586,7 @@ function ChatView({ urlPartner, viewFor, retired, onStale }: ChatViewProps) {
     const base = messages;
     const pid = character.id;
     setMessages([...base, optimistic]);
+    if (input) composerEmptied.current = true;
     setInput("");
     setAttachment(null);
     // Solo para el indicador: quien decide si la respuesta se habla es el servidor.
@@ -654,6 +661,7 @@ function ChatView({ urlPartner, viewFor, retired, onStale }: ChatViewProps) {
     quickBusy.current = true;
     try {
       clearNotice();
+      if (input) composerEmptied.current = true;
       setInput("");
       // Con la prestación incluida se genera directamente; sin ella, el servidor guarda una tarjeta bloqueada (sin coste).
       const ok = await generateMedia(kind, detail, { fromChat: false, list: messages });

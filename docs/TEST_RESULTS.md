@@ -1,5 +1,24 @@
 # Resultados de pruebas
 
+## 2027-01-01 · Chat: el cuadro de escritura vuelve a una línea al enviar — simulado, sin coste
+
+Antes, con el cuadro enfocado (móvil), vaciarlo al enviar no lo encogía hasta volver a escribir o salir del cuadro (se
+congelaba todo lo visible de la fila por el cursor de Safari, commit 4867278). Ahora el propio cuadro se recalcula también
+cuando se vacía por código al enviar (y al pedir foto, audio o vídeo con el texto escrito), antes de pintar
+(`useLayoutEffect`): vuelve a una línea en el mismo fotograma en que se vacía, sin perder el foco ni cerrar el teclado, con
+el borde inferior en su sitio y la conversación abajo. Enviar/Micrófono y el resto de la fila siguen congelados mientras
+el cuadro tiene el foco, como antes. Si el envío falla, el texto vuelve con su alto (sin cambios: `restoreInput`).
+
+| Suite | Resultado |
+| --- | --- |
+| `tests/e2e/composer-reset-e2e.js` (nueva; iPhone 13, iPhone SE, 430x932, escritorio con Intro; 1 y 3 líneas, 3 envíos seguidos, mensaje largo, error y reenvío; muestreo por fotograma) | 44/44 |
+| `chat-mobile-e2e.js` (3 comprobaciones del pie actualizadas: al enviar, una línea; en la fila solo cambia el cuadro) | 98/98 |
+| `quick-media`, `voice-billing`, `voice-playback`, `chat-navigation-race`, `locked-offers`, `locked-card-layout` | 36/36, 39/39, 13/13, 35/35, 65/65, 198/198 |
+| `npm test`, `tsc`, `eslint src`, `npm run build` | correctos |
+
+Límite: Chromium con emulación de móvil. En el iPhone real hay que confirmar que el cursor sigue dentro del cuadro tras
+enviar varios mensajes seguidos (es el caso que obligó a congelar la fila).
+
 ## 2026-12-30 · /crear: la tarjeta «Creando su retrato…» se centra en pantalla al generar — simulado, sin coste
 
 Al pulsar «Generar retrato» se cierra el teclado y, cuando la posición es estable, la tarjeta se centra una sola vez en
