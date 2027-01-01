@@ -59,8 +59,7 @@ export async function LandingPage({ signedIn }: { signedIn: boolean }) {
                 </span>
               </h1>
               <p className="mx-auto mt-5 max-w-[46ch] text-[18px] leading-relaxed text-ink-soft text-pretty">
-                Crea tu pareja ideal y disfruta de conversaciones sin filtros, fotos, vídeos y notas de voz. Te conoce, te
-                recuerda y evoluciona contigo. <span className="whitespace-nowrap font-semibold text-brand">Empieza en un minuto.</span>
+                Crea tu pareja ideal. Conversaciones con fotos, vídeos y notas de voz. <span className="whitespace-nowrap font-semibold text-brand">Empieza en un minuto.</span>
               </p>
               <div className="mt-8 flex flex-col items-center gap-3">
                 {/* Con sesión, la llamada principal lleva a sus parejas (o a crear la primera), nunca a un aviso de límite. */}
