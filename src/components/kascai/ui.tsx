@@ -17,22 +17,36 @@ export function ButtonLink({ variant = "primary", size = "md", className = "", .
 }
 
 /**
- * Jerarquía tipográfica de la landing pública (solo la landing): titular (h1) > título de sección (h2, SectionHeading)
- * > título de tarjeta o apartado > texto explicativo. Móvil: 22 px bold / 17 px regular con 12 px entre ambos;
- * escritorio (lg, desde 1024 px): 24 px / 18 px; en tablet, con tarjetas en columnas estrechas, se mantiene 22/17. Las preguntas del FAQ van un escalón por debajo del título de tarjeta (19/20 px).
+ * Jerarquía tipográfica de la landing pública (solo la landing; el titular de la portada va aparte):
+ * título de sección («CÓMO FUNCIONA») > subtítulo de sección > título de tarjeta > texto.
+ *
+ * | Nivel                 | Móvil      | Tablet (md) | Escritorio (lg) |
+ * | Título de sección     | 30 px 700  | 34 px       | 40 px           |
+ * | Subtítulo de sección  | 23 px 600  | 26 px       | 30 px           |
+ * | Texto de sección      | 17 px 400  | 17 px       | 18 px           |
+ * | Título de tarjeta     | 21 px 700  | 21 px       | 24 px           |
+ * | Pregunta del FAQ      | 19 px 700  | 19 px       | 20 px           |
+ * | Texto de tarjeta      | 16 px 400  | 16 px       | 17 px           |
+ *
+ * En tablet las tarjetas van en columnas estrechas: sus tamaños suben solo desde 1024 px.
+ * Por debajo de 375 px el título de sección se reduce con el ancho (≈ 25 px a 320) para que «CARACTERÍSTICAS»
+ * quepa en una línea sin salirse.
  */
 export const landingType = {
-  cardTitle: "font-display text-[22px] font-bold leading-tight tracking-tight text-balance lg:text-2xl",
-  cardBody: "mt-3 text-[17px] font-normal leading-relaxed text-ink-soft text-pretty lg:text-lg",
+  sectionTitle: "font-display text-[min(30px,calc((100vw-2.5rem)*0.0896))] font-bold uppercase leading-[1.1] tracking-[0.04em] text-balance text-brand md:text-[34px] lg:text-[40px]",
+  sectionSubtitle: "font-display text-[23px] font-semibold leading-snug tracking-tight text-balance md:text-[26px] lg:text-[30px]",
+  sectionText: "text-[17px] font-normal leading-relaxed text-ink-soft text-pretty lg:text-lg",
+  cardTitle: "font-display text-[21px] font-bold leading-tight tracking-tight text-balance lg:text-2xl",
+  cardBody: "mt-3 text-base font-normal leading-relaxed text-ink-soft text-pretty lg:text-[17px]",
   faqQuestion: "text-[19px] font-bold leading-snug lg:text-xl",
 };
 
 export function SectionHeading({ eyebrow, title, intro, center = true }: { eyebrow: string; title: ReactNode; intro?: ReactNode; center?: boolean }) {
   return (
     <div className={center ? "mx-auto max-w-2xl text-center" : "max-w-2xl"}>
-      <p className="text-[13px] font-semibold uppercase tracking-[0.14em] text-brand">{eyebrow}</p>
-      <h2 className="mt-3 font-display text-3xl font-bold tracking-tight text-balance md:text-[2.6rem] md:leading-[1.1]">{title}</h2>
-      {intro && <p className="mt-4 text-[17px] leading-relaxed text-ink-soft text-pretty md:text-lg">{intro}</p>}
+      <p className={landingType.sectionTitle}>{eyebrow}</p>
+      <h2 className={`mt-3 ${landingType.sectionSubtitle}`}>{title}</h2>
+      {intro && <p className={`mt-4 ${landingType.sectionText}`}>{intro}</p>}
     </div>
   );
 }

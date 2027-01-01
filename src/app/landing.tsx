@@ -207,8 +207,8 @@ export async function LandingPage({ signedIn }: { signedIn: boolean }) {
         {/* Llamada final */}
         <section className="px-5 pb-20 md:pb-28">
           <div className="mx-auto max-w-6xl rounded-[2rem] bg-ink px-8 py-14 text-center text-paper md:py-20">
-            <h2 className="font-display text-3xl font-bold tracking-tight text-balance md:text-5xl">¿Cómo sería tu pareja ideal?</h2>
-            <p className="mx-auto mt-4 max-w-xl text-[17px] leading-relaxed text-paper/75 md:text-lg">Descríbela y conócela en menos de un minuto.</p>
+            <h2 className="font-display text-[30px] font-bold leading-[1.1] tracking-tight text-balance md:text-[34px] lg:text-[40px]">¿Cómo sería tu pareja ideal?</h2>
+            <p className="mx-auto mt-4 max-w-xl text-[17px] leading-relaxed text-paper/75 lg:text-lg">Descríbela y conócela en menos de un minuto.</p>
             <ButtonLink href={signedIn ? "/parejas" : "/crear"} variant="brand" size="lg" className="mt-8">
               {signedIn ? "Ir a Mis parejas" : "Crear mi pareja gratis"}
             </ButtonLink>
