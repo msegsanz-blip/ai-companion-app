@@ -3,7 +3,7 @@ import { KascaiLogo } from "@/components/kascai/brand";
 import { LandingHeaderActions } from "@/components/kascai/landing-header-actions";
 import { DemoVideo } from "@/components/kascai/demo-video";
 import { Icon } from "@/components/kascai/icons";
-import { ButtonLink, Pill, SectionHeading } from "@/components/kascai/ui";
+import { ButtonLink, Pill, SectionHeading, landingType } from "@/components/kascai/ui";
 import { PLAN_TAGLINE, PlanCard } from "@/components/kascai/plan-card";
 import { SupportLink } from "@/components/kascai/support";
 import { FEATURES, STEPS, faq } from "@/lib/kascai/content";
@@ -89,8 +89,8 @@ export async function LandingPage({ signedIn }: { signedIn: boolean }) {
               {STEPS.map((s, i) => (
                 <li key={s.title} className="rounded-[1.75rem] border border-line bg-cream p-7 text-center">
                   <span className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-ink font-display text-sm font-bold text-paper">{i + 1}</span>
-                  <h3 className="mt-5 font-display text-xl font-bold tracking-tight">{s.title}</h3>
-                  <p className="mt-2 leading-relaxed text-ink-soft">{s.body}</p>
+                  <h3 className={`mt-5 ${landingType.cardTitle}`}>{s.title}</h3>
+                  <p className={landingType.cardBody}>{s.body}</p>
                 </li>
               ))}
             </ol>
@@ -111,8 +111,8 @@ export async function LandingPage({ signedIn }: { signedIn: boolean }) {
                   <span className="mx-auto flex h-11 w-11 items-center justify-center rounded-2xl bg-brand-soft text-brand-deep">
                     <Icon name={f.icon} />
                   </span>
-                  <h3 className="mt-5 font-display text-lg font-bold tracking-tight">{f.title}</h3>
-                  <p className="mt-2 leading-relaxed text-ink-soft">{f.body}</p>
+                  <h3 className={`mt-5 ${landingType.cardTitle}`}>{f.title}</h3>
+                  <p className={landingType.cardBody}>{f.body}</p>
                 </li>
               ))}
             </ul>
@@ -130,6 +130,7 @@ export async function LandingPage({ signedIn }: { signedIn: boolean }) {
             <div className="mt-12 grid items-stretch gap-6 lg:grid-cols-3">
               <PlanCard
                 testId="plan-trial"
+                landing
                 name="Prueba gratuita"
                 price={offer ? euros(0) : "Gratis"}
                 period="para empezar"
@@ -145,6 +146,7 @@ export async function LandingPage({ signedIn }: { signedIn: boolean }) {
                 <PlanCard
                   key={p.id}
                   testId={`plan-${p.id}`}
+                  landing
                   name={p.name}
                   price={euros(p.price_cents, p.currency)}
                   period="al mes"
@@ -166,8 +168,8 @@ export async function LandingPage({ signedIn }: { signedIn: boolean }) {
             )}
             {offer && offer.packs.length > 0 && (
               <div className="mt-8 rounded-[1.75rem] border border-line bg-paper p-6 sm:p-7" data-testid="credits-box">
-                <h3 className="font-display text-xl font-bold">lofyou Credits</h3>
-                <p className="mt-2 max-w-2xl text-[15px] text-ink-soft">
+                <h3 className={landingType.cardTitle}>lofyou Credits</h3>
+                <p className={`max-w-2xl ${landingType.cardBody}`}>
                   Con o sin suscripción, para añadir horas de conversación, fotos, notas de voz y vídeos. No caducan, solo se
                   gastan cuando tú lo eliges, con el coste a la vista, y si una generación falla no se descuentan.
                 </p>
@@ -191,11 +193,11 @@ export async function LandingPage({ signedIn }: { signedIn: boolean }) {
             <div className="mt-12 divide-y divide-line rounded-[1.75rem] border border-line bg-paper">
               {faq(offer).map((f) => (
                 <details key={f.q} className="group px-6 py-5 [&_summary::-webkit-details-marker]:hidden">
-                  <summary className="flex cursor-pointer list-none items-center justify-between gap-4 font-semibold">
+                  <summary className={`flex cursor-pointer list-none items-center justify-between gap-4 ${landingType.faqQuestion}`}>
                     {f.q}
                     <Icon name="plus" className="h-5 w-5 shrink-0 text-ink-soft transition group-open:rotate-45" />
                   </summary>
-                  <p className="mt-3 leading-relaxed text-ink-soft">{f.a}</p>
+                  <p className={landingType.cardBody}>{f.a}</p>
                 </details>
               ))}
             </div>
@@ -206,7 +208,7 @@ export async function LandingPage({ signedIn }: { signedIn: boolean }) {
         <section className="px-5 pb-20 md:pb-28">
           <div className="mx-auto max-w-6xl rounded-[2rem] bg-ink px-8 py-14 text-center text-paper md:py-20">
             <h2 className="font-display text-3xl font-bold tracking-tight text-balance md:text-5xl">¿Cómo sería tu pareja ideal?</h2>
-            <p className="mx-auto mt-4 max-w-xl text-paper/75">Descríbela y conócela en menos de un minuto.</p>
+            <p className="mx-auto mt-4 max-w-xl text-[17px] leading-relaxed text-paper/75 md:text-lg">Descríbela y conócela en menos de un minuto.</p>
             <ButtonLink href={signedIn ? "/parejas" : "/crear"} variant="brand" size="lg" className="mt-8">
               {signedIn ? "Ir a Mis parejas" : "Crear mi pareja gratis"}
             </ButtonLink>

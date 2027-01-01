@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Icon } from "@/components/kascai/icons";
+import { landingType } from "@/components/kascai/ui";
 import { POPULAR_LABEL } from "@/lib/kascai/offer";
 
 /**
@@ -16,6 +17,7 @@ export function PlanCard({
   current = false,
   action,
   testId,
+  landing = false,
 }: {
   name: string;
   price: string;
@@ -26,6 +28,8 @@ export function PlanCard({
   current?: boolean;
   action: ReactNode;
   testId?: string;
+  /** En la landing pública, el nombre del plan sigue su jerarquía (landingType.cardTitle). En la app, como siempre. */
+  landing?: boolean;
 }) {
   return (
     <article
@@ -37,7 +41,7 @@ export function PlanCard({
           {current ? "Tu plan" : POPULAR_LABEL}
         </span>
       )}
-      <h3 className="font-display text-xl font-bold">{name}</h3>
+      <h3 className={landing ? landingType.cardTitle : "font-display text-xl font-bold"}>{name}</h3>
       {tagline && <p className="mt-1 text-sm text-ink-soft">{tagline}</p>}
       <p className="mt-5 flex items-baseline gap-2">
         <span className="font-display text-4xl font-extrabold tracking-tight">{price}</span>
