@@ -1002,3 +1002,16 @@ Supabase, Google real, vinculación de identidades real, RLS en Supabase.
 
 ## No verificado todavía
 - Nada contra un Supabase real (B-1). Google/Apple (B-2, B-3). Pagos (B-5). Vídeo real desde foto del chat (pendiente del usuario).
+
+## 2027-01-02 · Fotos del chat: variedad entre peticiones repetidas
+
+Causa verificada en la prueba real (`docs/pruebas/fotos-2027-01-02`): el compositor devolvía el mismo texto de escena
+para la misma petición y el generador, con el mismo prompt, la misma composición. Corrección:
+- El compositor recibe las escenas de las últimas fotos enviadas y una regla VARIETY: conserva todo lo pedido (lugar,
+  ropa, actividad, personas) y cambia pose, ángulo, encuadre, expresión y detalles del fondo.
+- El servidor compara la escena nueva con las anteriores (parecido de palabras ≥ 0,8, `src/lib/media/scene-variety.ts`);
+  si la repite, recompone UNA vez (solo texto, < 0,001 USD, sin generar imagen). Si la repite de nuevo, se usa igual
+  (el freno a duplicados de imagen sigue actuando). Modelos, proveedores, control de edad y cobros sin cambios.
+
+Simulado: `photo-audit` 20/20 (nuevas 5.1-5.4), unitarias 562/562, tsc, eslint, build y 11 suites de regresión sin
+fallos. **Pendiente de validar con generaciones reales.**

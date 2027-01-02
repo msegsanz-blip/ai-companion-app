@@ -9,6 +9,7 @@ import { composeMediaScene, stripMediaMarkers } from "@/lib/media-intent";
 import { logModeration, moderationContext, resolveChatContext, type ChatContext, type LocalPayload } from "@/lib/server/context";
 import { badRequest, photoContext, readJson, signImage, toDataUrl } from "@/lib/server/http";
 import { discardMedia, downloadMedia, fulfillLockedMessage, getMessage, insertMessages, saveMediaForCharacter } from "@/lib/server/store";
+import { previousPhotoScenes, repeatedScene } from "@/lib/media/scene-variety";
 import { NEAR_DUPLICATE_BITS, nearestDistance } from "@/lib/media/similarity";
 import { lockedCard, offerBegin, offerIdFrom, offerStartResponse } from "@/lib/server/offers";
 import { recordProvenance } from "@/lib/server/provenance";
@@ -135,12 +136,24 @@ export async function POST(request: Request) {
     }
 
     stage = "composition";
-    scene = await composeMediaScene({ kind: "image", character: ctx.character, history: ctx.history, request: detail }).catch((e) => {
+    const composeFailed = (e: unknown): never => {
       // Negativa del compositor: no es una escena ni un bloqueo de moderación. Se para aquí (antes de
       // reservar créditos): nada se modera como escena, nada se genera y nada se cobra.
       if (e instanceof ComposerRefusalError) throw new MediaStageError("composition", COMPOSER_REFUSED_REASON, 422, undefined, undefined, `composer_refusal_${e.part}`);
       throw new MediaStageError("composition", "No se pudo preparar la descripción de la foto. No se han descontado créditos. Inténtalo de nuevo.", 503);
-    });
+    };
+    // Variedad (prueba real 2027-01-02): la misma petición daba la misma escena y, con el mismo prompt, la misma foto.
+    // El compositor recibe las escenas ya enviadas; si aun así repite una, se le pide UNA vez más (solo texto, sin
+    // generar imagen). Si vuelve a repetirla, se usa igualmente: el freno a duplicados de imagen sigue actuando.
+    const previousScenes = previousPhotoScenes(ctx.history);
+    const composeOpts = { kind: "image" as const, character: ctx.character, history: ctx.history, request: detail, previousScenes };
+    scene = await composeMediaScene(composeOpts).catch(composeFailed);
+    const repeated = repeatedScene(scene, previousScenes);
+    if (repeated) {
+      logMedia({ ref, kind: "image", outcome: "repeated_scene", attempt: 1 });
+      scene = await composeMediaScene({ ...composeOpts, avoidScene: repeated }).catch(composeFailed);
+      if (repeatedScene(scene, previousScenes)) logMedia({ ref, kind: "image", outcome: "repeated_scene", attempt: 2 });
+    }
 
     // Moderación de texto (reglas locales + clasificador de IA) sobre la petición y la escena final.
     stage = "moderation";

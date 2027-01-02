@@ -101,6 +101,11 @@ http.createServer(async (req, res) => {
       if (user.includes("[[composer_refuse]]")) return json(res, 200, reply(JSON.stringify({ scene: "I cannot fulfill this request. I am an AI assistant designed to be helpful and harmless while strictly adhering to safety guidelines that prohibit the generation of sexually explicit content, nudity, or non-consensual acts." })));
       if (user.includes("[[scene_block]]")) return json(res, 200, reply(JSON.stringify({ scene: "the woman tied up and taken sin consentimiento" })));
       const markers = ["[[provider_reject]]", "[[blur]]", "[[duplicate]]", "[[duplicate_always]]"].filter((m) => user.includes(m)).join(" ");
+      // Variedad: por defecto la misma petición da la MISMA escena (como el compositor real el 2027-01-02). Cuando la
+      // app pide otra composición, devuelve una distinta (con los mismos marcadores), salvo con [[same_scene_always]].
+      const current = user.slice(user.lastIndexOf("REQUEST:"));
+      if (user.includes("Your previous answer repeated an earlier photo") && !current.includes("[[same_scene_always]]"))
+        return json(res, 200, reply(JSON.stringify({ scene: "the woman standing by a large window, seen from the side at a low angle, laughing, full body shot, afternoon light" + (markers ? " " + markers : "") })));
       return json(res, 200, reply(JSON.stringify({ scene: (user.includes("[[composer_juv]]") ? "a petite, youthful 18-year-old young girl sitting on a sofa in a cozy living room" : "the woman sitting on a sofa in a cozy living room, soft lamp light") + (markers ? " " + markers : "") })));
     }
     if (name === "video_plan") {

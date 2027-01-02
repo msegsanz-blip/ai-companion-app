@@ -61,3 +61,36 @@ test("huella perceptiva: la misma imagen reflejada o desplazada ya no cuenta com
   const mirrored = await sharp(a).flop().toBuffer();
   assert.ok(hammingDistance(await dHash(a), await dHash(mirrored)) > NEAR_DUPLICATE_BITS);
 });
+
+/* Variedad de escenas (prueba real 2027-01-02: la misma petición dio 3 veces el mismo texto de escena). */
+import { REPEATED_SCENE_SIMILARITY, previousPhotoScenes, repeatedScene, sceneSimilarity } from "../../src/lib/media/scene-variety.ts";
+import type { ChatMessage } from "../../src/lib/types.ts";
+
+const REAL_BEACH = "The woman stands on a sandy beach at sunset, wearing a flowing red dress that catches the warm golden light. The sky is painted in hues of orange and pink. She faces the camera with a relaxed posture, the ocean waves gently rolling in the background. The framing is a medium shot, capturing her from the waist up, with soft, natural lighting highlighting the serene coastal atmosphere.";
+const REAL_BEACH_OLD = "The woman stands on a sandy beach at sunset, wearing a flowing red dress that catches the warm golden light. She faces the camera with a relaxed posture, the ocean waves gently rolling in the background. The framing is a medium shot, capturing her from the waist up, with soft, natural lighting highlighting the serene coastal atmosphere.";
+const VARIED_BEACH = "The woman walks barefoot along the shoreline at sunset in a flowing red dress, seen from the side at a low angle, laughing as the wind lifts the skirt, full body shot, golden backlight.";
+const REAL_KITCHEN = "The woman stands in a cozy kitchen, stirring a pot of pasta on the stove. She wears a floral apron over casual home clothes. Steam rises gently from the pot. The framing is a medium shot, capturing her from the waist up as she focuses on cooking. Warm indoor lighting illuminates the scene, highlighting the domestic atmosphere.";
+
+test("variedad: detecta la escena repetida (textos reales) y no confunde una variación ni otra escena", () => {
+  assert.equal(sceneSimilarity(REAL_BEACH, REAL_BEACH), 1);
+  assert.ok(sceneSimilarity(REAL_BEACH, REAL_BEACH_OLD) >= REPEATED_SCENE_SIMILARITY, "la misma escena con una frase más cuenta como repetida");
+  assert.ok(sceneSimilarity(REAL_BEACH, VARIED_BEACH) < REPEATED_SCENE_SIMILARITY, "misma playa y vestido, otra composición: no repetida");
+  assert.ok(sceneSimilarity(REAL_BEACH, REAL_KITCHEN) < REPEATED_SCENE_SIMILARITY);
+  assert.equal(repeatedScene(REAL_BEACH, [REAL_KITCHEN, REAL_BEACH_OLD]), REAL_BEACH_OLD);
+  assert.equal(repeatedScene(VARIED_BEACH, [REAL_KITCHEN, REAL_BEACH]), null);
+  assert.equal(repeatedScene(REAL_BEACH, []), null);
+});
+
+test("variedad: solo cuentan las fotos enviadas por la pareja (no las fallidas, ni las del usuario, ni los vídeos)", () => {
+  const m = (x: Partial<ChatMessage>) => ({ id: crypto.randomUUID(), role: "assistant", content: "", createdAt: "", ...x }) as ChatMessage;
+  const h = [
+    m({ kind: "image", scene: "uno" }),
+    m({ kind: "image", scene: "fallida", status: "failed" }),
+    m({ role: "user", kind: "image", scene: "del usuario" }),
+    m({ kind: "video", scene: "vídeo" }),
+    m({ content: "hola" }),
+    ...["dos", "tres", "cuatro", "cinco", "seis"].map((s) => m({ kind: "image", scene: s })),
+  ];
+  assert.deepEqual(previousPhotoScenes(h), ["dos", "tres", "cuatro", "cinco", "seis"]);
+  assert.deepEqual(previousPhotoScenes(h, 10), ["uno", "dos", "tres", "cuatro", "cinco", "seis"]);
+});

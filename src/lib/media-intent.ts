@@ -130,10 +130,18 @@ export async function composeMediaScene(opts: {
   character: { name: string; appearance: string; age?: number };
   history: ChatMessage[];
   request: string;
+  /** Escenas de las últimas fotos enviadas: la nueva no debe repetir ninguna palabra por palabra. */
+  previousScenes?: string[];
+  /** Segundo intento tras una escena repetida: esta es la escena que NO se debe volver a escribir. */
+  avoidScene?: string;
 }): Promise<string> {
+  const previous = opts.previousScenes?.length
+    ? `\n\nSCENES OF PHOTOS ALREADY SENT (never write any of them again word for word):\n${opts.previousScenes.map((s, i) => `${i + 1}. ${s}`).join("\n")}`
+    : "";
+  const avoid = opts.avoidScene ? `\n\nYour previous answer repeated an earlier photo. Write a clearly DIFFERENT composition than this one, keeping everything the user asked for: ${opts.avoidScene}` : "";
   const raw = await chatCompletion({
     model: veniceModels.moderation,
-    temperature: 0.3,
+    temperature: opts.avoidScene ? 0.7 : 0.3,
     maxTokens: 220,
     responseFormat: SCENE_SCHEMA,
     messages: [
@@ -146,6 +154,7 @@ ${PROFILE_CLOTHING_RULE}
 - FAITHFULNESS: include every element the user explicitly asks for (clothing, place, pose, framing, angle, activity) exactly as asked. Never replace, soften or omit any of them, and never swap them for something else.
 - NEW REQUESTS: if the request names its own place, outfit, activity or situation ("en la playa", "en la cocina con un delantal", "en el gimnasio"), it is a NEW scene: write it from the request and the conversation, and do NOT carry over the place, background, clothing or pose of earlier photos.
 - FOLLOW-UPS: only if the request refers to a previous photo ("another dress", "full body", "from the side", "one more", "the same but…"), copy the most recent sent scene and change ONLY what the user asks. Keep the SAME place, background, props, framing and lighting unless the user explicitly asks to change them. Example: previous "sitting at an outdoor café table with a latte, beige linen shirt" + "ahora con otro vestido" → "sitting at the same outdoor café table with a latte, now wearing a different dress (e.g. a green midi dress)". "One more"/"otra" means a new photo in the same scene with a slightly different pose or expression.
+- VARIETY: every photo is a new photo. If the request is the same as, or very similar to, one already sent (and it is not a follow-up asking to keep that photo), keep EVERY element the user asked for (place, clothing, activity, people) but change the composition: a different pose or action moment, camera angle, distance/framing, expression and background details. Never write a scene that was already sent.
 - If the user accepts an alternative offered in an APP NOTICE ("vale", "sí"), use that alternative.
 - Fill in details the user did not specify from the conversation (place, time of day, mood).
 - Describe setting, clothing, pose/action, expression, framing/camera angle and lighting in plain English, max 70 words.
@@ -155,7 +164,7 @@ ${ADULT_WORDING_RULES}
 ${opts.kind === "video" ? "- Describe a simple, natural motion that fits in 5 seconds." : "- It should look like a candid, natural photo. Never describe the image as a phone screen, phone photo or device frame (a mirror selfie holding a phone is fine if the user asks for a selfie)."}
 Respond only with JSON.`,
       },
-      { role: "user", content: `Conversation:\n${transcript(opts.history, 12)}\n\nREQUEST: ${opts.request || "(no details: something natural that fits the conversation)"}` },
+      { role: "user", content: `Conversation:\n${transcript(opts.history, 12)}\n\nREQUEST: ${opts.request || "(no details: something natural that fits the conversation)"}${previous}${avoid}` },
     ],
   });
   const scene = parseComposerJson<{ scene: string }>(raw).scene?.trim();

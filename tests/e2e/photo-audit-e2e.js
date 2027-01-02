@@ -38,20 +38,22 @@ async function account(label) {
 
 (async () => {
   const A = await account(1);
-  const chat = (message) => A.api.post("/api/chat", { data: { partnerId: A.pid, message: { id: crypto.randomUUID(), ...message } }, timeout: 60000 });
-  const photo = (request, fromChat) => A.api.post("/api/chat/photo", { timeout: 60000, data: { partnerId: A.pid, request, fromChat, idempotencyKey: crypto.randomUUID() } });
+  // La nota de voz va en otra conversación idéntica (sin fotos anteriores): así los dos canales parten del mismo estado.
+  const V = await account(2);
+  const chat = (message, X = A) => X.api.post("/api/chat", { data: { partnerId: X.pid, message: { id: crypto.randomUUID(), ...message } }, timeout: 60000 });
+  const photo = (request, fromChat, X = A) => X.api.post("/api/chat/photo", { timeout: 60000, data: { partnerId: X.pid, request, fromChat, idempotencyKey: crypto.randomUUID() } });
   const audio = (tag) => `data:audio/mpeg;base64,${Buffer.concat([fs.readFileSync(MP3), Buffer.from(tag)]).toString("base64")}`;
   const fresh = async () => { await fetch(`${VEN}/__reset`); await fetch(`${VEN}/__intent?mode=auto`); };
   const captured = (b) => b.holds.filter((h) => h.kind === "photo" && h.status === "captured").length;
   const stored = async () => (await sb("/__messages")).messages;
 
   // Recorrido completo (mensaje del chat → intención → foto) por un canal; devuelve lo que recibió Venice.
-  async function viaChat(message) {
+  async function viaChat(message, X = A) {
     await fresh();
-    const r = await chat(message);
+    const r = await chat(message, X);
     const j = await r.json();
     const routed = j.media?.kind === "image";
-    const p = routed ? await photo(j.media.request, true) : null;
+    const p = routed ? await photo(j.media.request, true, X) : null;
     const pj = p ? await p.json() : null;
     const s = await ven("/__state");
     return { status: r.status(), routed, request: j.media?.request, photoStatus: p?.status(), photo: pj?.messages?.find((m) => m.kind === "image"), composer: s.composer.at(-1)?.user, edit: s.edits.at(-1), edits: s.edits.length, transcriptions: s.transcriptions, intents: s.intents ?? [] };
@@ -59,7 +61,7 @@ async function account(label) {
 
   // 2. Texto y nota de voz con la MISMA frase: misma intención, misma escena pedida, mismo prompt y una foto cada uno.
   const text = await viaChat({ content: REQUEST });
-  const voice = await viaChat({ audio: audio("ASRPHOTO") });
+  const voice = await viaChat({ audio: audio("ASRPHOTO") }, V);
   check("2.1 por escrito: se detecta la petición y se genera la foto (200)", text.status === 200 && text.routed && text.photoStatus === 200 && !!text.photo && text.edits === 1, `${text.status} routed=${text.routed} foto=${text.photoStatus} edits=${text.edits}`);
   check("2.2 por nota de voz: se transcribe, se detecta la petición y se genera la foto (200)", voice.status === 200 && voice.transcriptions === 1 && voice.routed && voice.photoStatus === 200 && !!voice.photo && voice.edits === 1, `${voice.status} asr=${voice.transcriptions} routed=${voice.routed} foto=${voice.photoStatus} edits=${voice.edits}`);
   check("2.3 la petición que llega a la foto es idéntica por los dos canales", text.request === REQUEST && voice.request === REQUEST, `«${text.request}» / «${voice.request}»`);
@@ -121,6 +123,33 @@ async function account(label) {
     `${d2.status()} «${d2j.error}» edits=${s4.edits.length} cobros ${captured(b0)}→${captured(b1)} fotos ${m0}→${m1}`);
   check("4.3 la petición con duplicado no deja la reserva a medias (liberada)", b1.holds.filter((h) => h.kind === "photo" && h.status === "reserved").length === 0);
   void d1j;
+
+  // 5. Variedad: la misma petición repetida no reutiliza la escena anterior (el compositor la repetía: prueba real).
+  const C = await account(3);
+  await fresh();
+  const v1 = await photo("en la playa con un vestido rojo", false, C);
+  const v1j = await v1.json();
+  let s5 = await ven("/__state");
+  const firstScene = v1j.messages?.find((m) => m.kind === "image")?.scene;
+  check("5.1 primera foto: una sola escena compuesta, sin lista de escenas anteriores; el compositor tiene la regla de variedad",
+    v1.status() === 200 && s5.composer.length === 1 && !s5.composer[0].user.includes("SCENES OF PHOTOS ALREADY SENT") && /VARIETY: every photo is a new photo/.test(s5.composer[0].system),
+    `${v1.status()} composer=${s5.composer.length}`);
+  await fresh();
+  const bv0 = await sb(`/__billing?user=${C.uid}`);
+  const v2 = await photo("en la playa con un vestido rojo", false, C);
+  const v2j = await v2.json();
+  s5 = await ven("/__state");
+  const bv1 = await sb(`/__billing?user=${C.uid}`);
+  const secondScene = v2j.messages?.find((m) => m.kind === "image")?.scene;
+  check("5.2 misma petición otra vez: el compositor recibe la escena ya enviada", s5.composer[0]?.user.includes("SCENES OF PHOTOS ALREADY SENT") && s5.composer[0].user.includes(firstScene ?? "@@"));
+  check("5.3 repite la escena → UNA recomposición (solo texto) → escena distinta, 1 sola generación de imagen, cobrada una vez",
+    v2.status() === 200 && s5.composer.length === 2 && s5.composer[1].user.includes("Your previous answer repeated") && !!secondScene && secondScene !== firstScene && s5.edits.length === 1 && s5.edits[0].includes(secondScene) && captured(bv1) === captured(bv0) + 1,
+    `${v2.status()} composer=${s5.composer.length} edits=${s5.edits.length} «${secondScene}» cobros ${captured(bv0)}→${captured(bv1)}`);
+  await fresh();
+  const v3 = await photo("en la playa con un vestido rojo [[same_scene_always]]", false, C);
+  s5 = await ven("/__state");
+  check("5.4 si el compositor insiste en repetir: nunca más de 2 composiciones y la foto se entrega igualmente (1 generación)",
+    v3.status() === 200 && s5.composer.length === 2 && s5.edits.length === 1, `${v3.status()} composer=${s5.composer.length} edits=${s5.edits.length}`);
 
   console.log(`\n${pass} PASS, ${fail} FAIL`);
   process.exit(fail ? 1 : 0);
