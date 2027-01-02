@@ -68,7 +68,8 @@ test("fotos del chat: identidad física de la descripción íntegra; la ropa dep
   assert.ok(p.includes(appearance));
   assert.ok(p.includes(SCENE_CLOTHING));
   assert.match(SCENE_CLOTHING, /only from the new photo's scene, not from the reference image or the description/);
-  assert.ok(p.indexOf(SCENE_CLOTHING) < p.indexOf("New photo:"));
+  // La escena pedida va primero (auditoría de fotos 2027-01-02); la regla de ropa sigue en el prompt.
+  assert.ok(p.startsWith("New photo: una foto en la cocina preparando café."));
   // Con límite de longitud (modelos de 1.500 caracteres) la regla de ropa no se recorta.
   assert.ok(photoPrompt("x ".repeat(900), "y ".repeat(900), 1500, 30).includes(SCENE_CLOTHING));
 });

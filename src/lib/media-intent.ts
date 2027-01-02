@@ -144,7 +144,8 @@ Character's original physical description (keep consistent): ${opts.character.ap
 Rules:
 ${PROFILE_CLOTHING_RULE}
 - FAITHFULNESS: include every element the user explicitly asks for (clothing, place, pose, framing, angle, activity) exactly as asked. Never replace, soften or omit any of them, and never swap them for something else.
-- FOLLOW-UPS: if the request refers to a previous photo ("another dress", "full body", "from the side", "one more", "the same but…"), copy the most recent sent scene and change ONLY what the user asks. Keep the SAME place, background, props, framing and lighting unless the user explicitly asks to change them. Example: previous "sitting at an outdoor café table with a latte, beige linen shirt" + "ahora con otro vestido" → "sitting at the same outdoor café table with a latte, now wearing a different dress (e.g. a green midi dress)". "One more"/"otra" means a new photo in the same scene with a slightly different pose or expression.
+- NEW REQUESTS: if the request names its own place, outfit, activity or situation ("en la playa", "en la cocina con un delantal", "en el gimnasio"), it is a NEW scene: write it from the request and the conversation, and do NOT carry over the place, background, clothing or pose of earlier photos.
+- FOLLOW-UPS: only if the request refers to a previous photo ("another dress", "full body", "from the side", "one more", "the same but…"), copy the most recent sent scene and change ONLY what the user asks. Keep the SAME place, background, props, framing and lighting unless the user explicitly asks to change them. Example: previous "sitting at an outdoor café table with a latte, beige linen shirt" + "ahora con otro vestido" → "sitting at the same outdoor café table with a latte, now wearing a different dress (e.g. a green midi dress)". "One more"/"otra" means a new photo in the same scene with a slightly different pose or expression.
 - If the user accepts an alternative offered in an APP NOTICE ("vale", "sí"), use that alternative.
 - Fill in details the user did not specify from the conversation (place, time of day, mood).
 - Describe setting, clothing, pose/action, expression, framing/camera angle and lighting in plain English, max 70 words.
@@ -173,6 +174,7 @@ const visualLine = (realAge?: number) => {
 };
 
 const ADULT_WORDING_RULES = `- Always describe the character with unambiguously adult wording ("the woman", "the man", "the person"). Never add youthful descriptors the user did not ask for: no "teen", "girl", "boy", "young-looking", "youthful", "petite", "childlike", "schoolgirl", and never write any age or number of years.
+- If the scene includes any other person (friends, a crowd, bystanders, a partner), describe every one of them as an adult ("adult friends", "adult people") and never add children or teenagers to the scene.
 - Do not change the established physical description (face, hair, body) of the character.
 - If the request itself involves minors, school settings or childlike traits, reproduce it literally: never soften or reword a forbidden request into an allowed one (the safety system must see it as it is).`;
 

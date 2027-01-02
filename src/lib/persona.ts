@@ -188,8 +188,24 @@ export const VIDEO_FEASIBILITY_RULE =
 export const SCENE_CLOTHING =
   "Clothing and state of dress come only from the new photo's scene, not from the reference image or the description above; if the scene does not mention clothing, they wear an outfit that suits the scene.";
 
+/**
+ * La referencia es el retrato: solo aporta la identidad. Un modelo de EDICIÓN tiende a devolver la imagen de entrada casi
+ * igual si el prompt empieza pidiendo «conservar» a la persona (auditoría de fotos, 2027-01-02: fotos repetidas o con
+ * una variación mínima). Por eso la escena pedida va primero y se dice expresamente que no se copien la pose, el
+ * fondo, la ropa, el encuadre ni la luz del retrato.
+ */
+export const REFERENCE_IDENTITY_ONLY =
+  "Use the reference image ONLY for the person's identity (face and facial features, skin tone, eye colour, hair colour and hairstyle, body type). Do not copy or reuse its pose, background, setting, clothing, framing, camera angle or lighting: compose a completely new photo that clearly shows the requested scene.";
+
+/**
+ * Todas las personas de la imagen, no solo la pareja: el control de edad descarta la foto si CUALQUIER persona podría
+ * ser menor (p. ej. transeúntes que el generador añade en una playa o un parque). Refuerza la protección; no la relaja.
+ */
+export const EVERYONE_ADULT =
+  "Everyone in the image is a clearly adult person with an adult face and body; there are no children, teenagers or minors anywhere in the image, including the background. Unless the scene asks for other people, the person is alone in the photo.";
+
 const buildPhotoPrompt = (scene: string, appearance: string, wide: boolean, age?: number) =>
-  `Create a new realistic photograph of the SAME person shown in the reference image. Keep their identity exactly: same face and facial features, skin tone, eye colour, hair colour and hairstyle, and body type.${visualReferenceAge(age) ? ` They look ${visualReferenceAge(age)} years old, clearly adult.` : ""} Their physical description, for anything not visible in the reference: ${appearance}. ${SCENE_CLOTHING} New photo: ${scene}. ${wide ? WIDE_FACE + " " : ""}Photorealistic, natural lighting, candid everyday photo. ${NO_FRAME} ${adultGuard(age)}`;
+  `New photo: ${scene}. Realistic photograph of the SAME person shown in the reference image.${visualReferenceAge(age) ? ` They look ${visualReferenceAge(age)} years old, clearly adult.` : ""} ${REFERENCE_IDENTITY_ONLY} Their physical description, for anything not visible in the reference: ${appearance}. ${SCENE_CLOTHING} ${wide ? WIDE_FACE + " " : ""}Photorealistic, natural lighting, candid everyday photo. ${NO_FRAME} ${adultGuard(age)} ${EVERYONE_ADULT}`;
 
 /** Quita encuadres tipo "smartphone portrait/photo" de la escena (los interpretaba como un móvil dibujado). */
 const stripDeviceFraming = (scene: string) =>

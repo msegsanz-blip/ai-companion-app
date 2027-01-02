@@ -1,5 +1,45 @@
 # Resultados de pruebas
 
+## 2027-01-02 · Fotos del chat: escenas repetidas, audio frente a texto y descartes por posible menor — simulado, sin coste
+
+Auditoría del recorrido petición → (transcripción) → intención → escena → moderación → generación (`seedream-v5-5-edit`,
+retrato como referencia) → control de edad → entrega. Sin cambiar modelos ni proveedores.
+
+- **Reutilización**: no la hay. Cada petición llama al generador y guarda una foto nueva; no hay caché, y la clave de
+  idempotencia es nueva en cada petición (el «replay» solo recupera la MISMA petición tras un corte de red). La referencia
+  es siempre el retrato, nunca una foto anterior.
+- **Causa probable de las repeticiones (aplicación)**: el prompt empezaba por «conserva a la misma persona» y la escena iba
+  al final. Con un modelo de EDICIÓN eso favorece devolver la imagen de entrada casi igual. Ahora la escena va primero, el
+  retrato se declara solo referencia de identidad y se prohíbe copiar su pose, fondo, ropa, encuadre y luz. El compositor
+  ya no arrastra el lugar ni la ropa de la foto anterior cuando la petición describe una escena nueva.
+- **Red de seguridad**: huella perceptiva (dHash, `src/lib/media/similarity.ts`). Si la foto sale casi igual que el
+  retrato o la última foto (≤ 6 de 64 bits), UN reintento con instrucción reforzada; si vuelve a salir igual, no se envía
+  ni se cobra (máximo 2 generaciones por petición, ≈ 0,06 $).
+- **Audio frente a texto**: en la aplicación siguen el mismo código (la nota de voz se transcribe y entra por el mismo
+  detector, compositor, prompt y generador). Verificado: misma petición, misma escena pedida y el MISMO prompt de imagen.
+  La diferencia observada debe de estar en la transcripción o en la decisión del detector sobre ese texto (modelos
+  reales): pendiente de prueba real.
+- **Edad**: el prompt solo declaraba adulta a la pareja; el control de edad descarta si CUALQUIER persona podría ser menor
+  (p. ej. gente que el generador añade al fondo). Ahora el prompt exige que todas las personas sean adultas y sin menores
+  en ninguna parte, y el compositor describe como adultas a las demás personas. El control de edad no cambia (se
+  refuerza la prevención, no se relaja el bloqueo). El caso `3472ab55` no se ha podido consultar: los registros de
+  Vercel y la base de datos real no son accesibles desde esta sesión.
+
+| Suite | Resultado |
+| --- | --- |
+| `tests/e2e/photo-audit-e2e.js` (nueva: texto/voz equivalentes, sin reutilización, prompt, edad, duplicado con 1 reintento y sin cobro) | 16/16 |
+| `tests/unit/photo-audit.test.ts` (nueva) y `portrait-descriptions.test.ts` (orden del prompt actualizado) | incluidas en 560/560 |
+| `quick-media`, `errors`, `locked-offers`, `locked-card-layout`, `storage-writes`, `quotas`, `video-new-scene` | 36/36, 72/72, 65/65, 198/198, 14/14, 81/81, 31/31 |
+| `voice-billing`, `voice-incident`, `chat-mobile`, `offer-conversion` | 39/39, 36/36, 98/98, 55/55 |
+| `video-lifecycle`, `video-provenance` | 0/8 y 4/14: **fallan igual con el código anterior** (ccc4b66), no por este cambio; pendiente de revisar |
+| `npm test`, `tsc`, `eslint src`, `npm run build` | correctos |
+
+El simulador devuelve ahora una imagen distinta en cada edición (como una generación real) y admite `[[duplicate]]`,
+`[[duplicate_always]]`, `/__intent?mode=auto` y la nota de voz `ASRPHOTO`.
+
+Límites: sin pruebas reales todavía. No está demostrado que el nuevo prompt reduzca las repeticiones con el modelo real,
+ni calibrado el umbral de la huella con fotos reales de la misma escena en otra pose.
+
 ## 2027-01-01 · Chat: el cuadro de escritura vuelve a una línea al enviar — simulado, sin coste
 
 Antes, con el cuadro enfocado (móvil), vaciarlo al enviar no lo encogía hasta volver a escribir o salir del cuadro (se

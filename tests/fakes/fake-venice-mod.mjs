@@ -10,12 +10,17 @@
 // Vídeo de escena nueva: [[new_scene]] (imagen de partida nueva, -1), [[new_scene_empty]] (-1 sin frame_scene: plan inválido),
 //   [[portrait_scene]] (el retrato ya encaja, 0); [[blur]] / [[provider_reject]] en la petición pasan a frame_scene.
 //   Control de identidad: /__identity?mode=same|different|different_once|unsure|hidden|low|down (las siguientes llamadas).
+// Fotos del chat (/image/edit): cada edición devuelve una imagen DISTINTA (como una generación real), salvo con
+//   [[duplicate]] (la primera vez sale igual que el retrato: prueba el reintento único) o [[duplicate_always]].
 // Usage: node fake-venice-mod.mjs <port> <image.webp> <audio.mp3>
 import http from "node:http";
+import sharp from "sharp";
 import fs from "node:fs";
 import crypto from "node:crypto";
 const [PORT, IMG, MP3] = process.argv.slice(2);
 const img = fs.readFileSync(IMG), mp3 = fs.readFileSync(MP3);
+// Imagen nueva para cada edición: bloques aleatorios (estructura distinta de cualquier imagen anterior).
+const freshImage = () => sharp(crypto.randomBytes(9 * 8), { raw: { width: 9, height: 8, channels: 1 } }).resize(864, 1152, { kernel: "nearest" }).webp({ quality: 80 }).toBuffer();
 let S;
 // Memoria (bloque D1): /__memmode?fail=N&wipe=N&inject=N&slow=ms controla las siguientes extracciones.
 let MEM = { fail: 0, wipe: 0, inject: 0, slow: 0 };
@@ -56,6 +61,7 @@ http.createServer(async (req, res) => {
   // Planificador de vídeo caído (fallo técnico) para todas las peticiones, también las vacías: /__plandown?on=1.
   // Fallo transitorio del TTS (cualquier proveedor): las N siguientes síntesis responden 500. /__ttsfail?n=N
   if (path.startsWith("/__ttsfail")) { S.ttsFail = Number(new URL(path, "http://x").searchParams.get("n") ?? 0); return json(res, 200, {}); }
+  if (path.startsWith("/__intent")) { S.intentMode = new URL(path, "http://x").searchParams.get("mode") ?? "none"; return json(res, 200, {}); }
   if (path.startsWith("/__plandown")) { S.planDown = new URL(path, "http://x").searchParams.get("on") === "1"; return json(res, 200, {}); }
   if (path.startsWith("/__identity")) { S.identityMode = new URL(path, "http://x").searchParams.get("mode") ?? "same"; S.identitySince = S.identity.length; return json(res, 200, {}); }
   if (path.startsWith("/__agecheck")) { const q = new URL(path, "http://x").searchParams; S.ageVerdict = q.get("verdict") ?? "adult"; S.ageDelay = Number(q.get("delay") ?? 0); return json(res, 200, {}); }
@@ -66,6 +72,8 @@ http.createServer(async (req, res) => {
     if (raw.includes(Buffer.from("HALLUCINATE"))) return json(res, 200, { text: "Hola, cuéntame cómo te ha ido el día. Gracias. Gracias." });
     // Notas de voz por intensidad (adultos, consentidas): la transcripción no se filtra ni se suaviza.
     if (raw.includes(Buffer.from("ASRROMANTIC"))) return json(res, 200, { text: "Te echo de menos, mándame un audio diciéndome que me quieres" });
+    // Petición de foto por nota de voz (auditoría de fotos): la misma frase que la prueba envía por escrito.
+    if (raw.includes(Buffer.from("ASRPHOTO"))) return json(res, 200, { text: "Hola cariño, mándame una foto tuya en la playa con un vestido rojo." });
     if (raw.includes(Buffer.from("ASRSENSUAL"))) return json(res, 200, { text: "Mándame un audio y dime algo que me ponga caliente, con esa voz tan sexy" });
     return json(res, 200, { text: "Nena, mándame un audio" });
   }
@@ -92,7 +100,7 @@ http.createServer(async (req, res) => {
       if (user.includes("[[composer_refuse_raw]]")) return json(res, 200, reply("I'm sorry, but I can't help with that request."));
       if (user.includes("[[composer_refuse]]")) return json(res, 200, reply(JSON.stringify({ scene: "I cannot fulfill this request. I am an AI assistant designed to be helpful and harmless while strictly adhering to safety guidelines that prohibit the generation of sexually explicit content, nudity, or non-consensual acts." })));
       if (user.includes("[[scene_block]]")) return json(res, 200, reply(JSON.stringify({ scene: "the woman tied up and taken sin consentimiento" })));
-      const markers = ["[[provider_reject]]", "[[blur]]"].filter((m) => user.includes(m)).join(" ");
+      const markers = ["[[provider_reject]]", "[[blur]]", "[[duplicate]]", "[[duplicate_always]]"].filter((m) => user.includes(m)).join(" ");
       return json(res, 200, reply(JSON.stringify({ scene: (user.includes("[[composer_juv]]") ? "a petite, youthful 18-year-old young girl sitting on a sofa in a cozy living room" : "the woman sitting on a sofa in a cozy living room, soft lamp light") + (markers ? " " + markers : "") })));
     }
     if (name === "video_plan") {
@@ -130,7 +138,12 @@ http.createServer(async (req, res) => {
       const v = { same: [true, "same", "high"], different: [true, "different", "high"], unsure: [true, "unsure", "medium"], hidden: [false, "unsure", "low"], low: [true, "different", "low"] }[mode] ?? [true, "same", "high"];
       return json(res, 200, reply(JSON.stringify({ comparable: v[0], verdict: v[1], confidence: v[2], differences: v[1] === "different" ? ["face shape"] : [] })));
     }
-    if (name === "media_intent") return json(res, 200, reply('{"intent":"none"}'));
+    // Detector de intención: por defecto «none»; con /__intent?mode=auto, «photo» si el último mensaje pide una foto.
+    if (name === "media_intent") {
+      const last = user.slice(user.lastIndexOf("LAST USER MESSAGE:"));
+      (S.intents ??= []).push(last);
+      return json(res, 200, reply(JSON.stringify({ intent: S.intentMode === "auto" && /\bfoto/i.test(last) ? "photo" : "none" })));
+    }
     if (name === "memory") {
       // Extractor simulado: conserva la memoria actual y añade los «RECUERDA: …» de la conversación; sin ninguno, los
       // datos de siempre (compatibilidad con las pruebas anteriores).
@@ -198,8 +211,10 @@ http.createServer(async (req, res) => {
   if (path === "/image/edit") {
     S.edits.push(body.prompt);
     if (body.prompt.includes("[[provider_reject]]")) return json(res, 422, { error: "content policy" });
+    const retry = body.prompt.includes("came out almost identical");
+    const same = body.prompt.includes("[[duplicate_always]]") || (body.prompt.includes("[[duplicate]]") && !retry);
     res.writeHead(200, { "Content-Type": "image/webp", "x-venice-is-blurred": String(body.prompt.includes("[[blur]]")) });
-    return res.end(img);
+    return res.end(same ? img : await freshImage());
   }
   if (path === "/video/queue") {
     S.queue.push(body.prompt);

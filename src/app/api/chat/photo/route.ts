@@ -8,7 +8,8 @@ import { captionMessages, faceRefinePrompt, isWideShot, photoPrompt } from "@/li
 import { composeMediaScene, stripMediaMarkers } from "@/lib/media-intent";
 import { logModeration, moderationContext, resolveChatContext, type ChatContext, type LocalPayload } from "@/lib/server/context";
 import { badRequest, photoContext, readJson, signImage, toDataUrl } from "@/lib/server/http";
-import { discardMedia, fulfillLockedMessage, getMessage, insertMessages, saveMediaForCharacter } from "@/lib/server/store";
+import { discardMedia, downloadMedia, fulfillLockedMessage, getMessage, insertMessages, saveMediaForCharacter } from "@/lib/server/store";
+import { NEAR_DUPLICATE_BITS, nearestDistance } from "@/lib/media/similarity";
 import { lockedCard, offerBegin, offerIdFrom, offerStartResponse } from "@/lib/server/offers";
 import { recordProvenance } from "@/lib/server/provenance";
 import { bindMessage, captureDelivered, creditsConfirmed, deliveredMessageId, offerSettle, release, reserveExplicit, reusedKeyMessage, type Reservation } from "@/lib/server/billing";
@@ -18,6 +19,19 @@ import { imageCost } from "@/lib/server/costs";
 import type { ChatMessage, MediaStage } from "@/lib/types";
 
 export const maxDuration = 120;
+
+/**
+ * Instrucción añadida al ÚNICO reintento cuando la foto sale casi igual que el retrato o la foto anterior (los modelos
+ * de edición a veces devuelven la imagen de entrada apenas cambiada). Nunca hay más de un reintento.
+ */
+const DUPLICATE_RETRY =
+  " IMPORTANT: a previous attempt came out almost identical to the reference image. This photo must clearly show the requested scene, with a different setting, pose and framing from the reference.";
+
+/** Última foto enviada por la pareja (ruta en el almacenamiento), para comparar la nueva con ella. */
+const lastPhotoPath = (history: ChatMessage[]) => {
+  const m = [...history].reverse().find((x) => x.role === "assistant" && x.kind === "image" && x.status !== "failed" && x.mediaUrl?.startsWith("/api/media/") && !x.mediaUrl.startsWith("/api/media/item/"));
+  return m?.mediaUrl?.slice("/api/media/".length) ?? null;
+};
 
 /** Mensaje del usuario cuando pide la foto con el botón (desde el chat ya está guardado). */
 const requestMessage = (detail: string): ChatMessage => ({
@@ -36,8 +50,8 @@ const requestMessage = (detail: string): ChatMessage => ({
  * Fases: contexto → composición de la escena → moderación → generación (Venice
  * /image/edit con el retrato como imagen de referencia) → filtro del proveedor →
  * (opcional) refuerzo de identidad facial → control de edad → almacenamiento. Si una
- * fase falla, se informa de cuál y no se envía nada. No hay reintentos automáticos:
- * nunca se sustituye la escena pedida.
+ * fase falla, se informa de cuál y no se envía nada. Nunca se sustituye la escena pedida. Único reintento automático:
+ * si la foto sale casi igual que el retrato o la foto anterior (como mucho 2 generaciones por petición).
  */
 export async function POST(request: Request) {
   const body = await readJson<LocalPayload & { request?: string; fromChat?: boolean; idempotencyKey?: string; offerId?: string; expectedCredits?: number }>(request);
@@ -156,7 +170,43 @@ export async function POST(request: Request) {
     const captionPromise = chatCompletion({ messages: captionMessages(ctx.character.name, "image", detail, scene), maxTokens: 60 }).catch(() => "");
     const prompt = photoPrompt(scene, ctx.character.appearance, promptLimit(veniceModels.imageEdit), ctx.character.age);
     const genStarted = Date.now();
+    // Imágenes anteriores con las que la nueva no puede coincidir: el retrato y la última foto enviada (si se puede leer).
+    const previousPromise: Promise<Uint8Array[]> = (async () => {
+      const list: Uint8Array[] = [portrait.bytes];
+      const path = ctx.mode === "supabase" && ctx.session ? lastPhotoPath(ctx.history) : null;
+      if (path && ctx.session) {
+        const blob = await downloadMedia(ctx.session, path).catch(() => null);
+        if (blob) list.push(new Uint8Array(await blob.arrayBuffer()));
+      }
+      return list;
+    })();
     let image: GeneratedImage = await generateFromReference({ referenceBase64: portrait.base64, prompt });
+    let generations = 1;
+    // Casi igual que una imagen anterior (no es la escena pedida): UN reintento con la instrucción reforzada; si vuelve
+    // a salir igual, no se envía ni se cobra. Si la comparación falla, no bloquea la foto.
+    const duplicateOf = async (img: GeneratedImage) => {
+      if (img.blurred) return null;
+      const d = await nearestDistance(Buffer.from(img.base64, "base64"), await previousPromise).catch(() => null);
+      return d !== null && d <= NEAR_DUPLICATE_BITS ? d : null;
+    };
+    let duplicate = await duplicateOf(image);
+    if (duplicate !== null) {
+      logMedia({ ref, kind: "image", outcome: "near_duplicate", attempt: 1, distance: duplicate });
+      image = await generateFromReference({ referenceBase64: portrait.base64, prompt: prompt + DUPLICATE_RETRY });
+      generations = 2;
+      duplicate = await duplicateOf(image);
+      if (duplicate !== null) {
+        logMedia({ ref, kind: "image", outcome: "near_duplicate", attempt: 2, distance: duplicate });
+        throw new MediaStageError(
+          "generation",
+          "La foto ha salido casi igual que una anterior, así que no se ha enviado. No se han descontado créditos. Vuelve a pedirla describiendo la escena.",
+          502,
+          undefined,
+          "provider",
+          "near_duplicate",
+        );
+      }
+    }
     const generationMs = Date.now() - genStarted;
     if (debug) {
       console.info(JSON.stringify({ event: "media_debug_generation", ref, model: veniceModels.imageEdit, safeMode: venicePhotoSafeMode, promptLength: prompt.length, prompt, veniceMs: generationMs, blurred: image.blurred }));
@@ -248,9 +298,9 @@ export async function POST(request: Request) {
     }
 
     if (usageKey && ctx.session) {
-      await usageFinish(ctx.session, usageKey, { outcome: "ok", source: sourceOf(hold?.source), credits: hold?.credits ?? 0, costUsd: imageCost(veniceModels.imageEdit, refined === "skipped" ? 1 : 2), holdId: hold?.hold_id });
+      await usageFinish(ctx.session, usageKey, { outcome: "ok", source: sourceOf(hold?.source), credits: hold?.credits ?? 0, costUsd: imageCost(veniceModels.imageEdit, generations + (refined === "skipped" ? 0 : 1)), holdId: hold?.hold_id });
     }
-    logMedia({ ref, kind: "image", outcome: "sent", source: hold?.source, offer: target !== null, model: veniceModels.imageEdit, safeMode: venicePhotoSafeMode, faceRefine: refined, generationMs, ms: Date.now() - started, fromChat });
+    logMedia({ ref, kind: "image", outcome: "sent", source: hold?.source, offer: target !== null, model: veniceModels.imageEdit, safeMode: venicePhotoSafeMode, faceRefine: refined, generations, generationMs, ms: Date.now() - started, fromChat });
     return NextResponse.json({ messages, ref });
   } catch (error) {
     // Nada entregado: se libera la reserva (créditos, prestación o uso de la prueba). Sin reintentos automáticos.
