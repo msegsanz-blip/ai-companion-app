@@ -5,6 +5,7 @@ import { PROFILE_CLOTHING_RULE, VIDEO_CLOTHING_RULE, VIDEO_FEASIBILITY_RULE, VID
 import { sanitizeScene } from "@/lib/safety/scene";
 import { ComposerRefusalError, looksLikeModelRefusal } from "@/lib/safety/refusal";
 import type { ChatMessage } from "@/lib/types";
+import { VERIFY_SCHEMA, parseVerifierResponse, verifierMessages, type VerifierFn } from "@/lib/media/scene-verifier";
 
 export type MediaKind = "image" | "video";
 
@@ -387,3 +388,12 @@ export function stripMediaMarkers(text: string) {
 }
 
 export const mediaKindFromText = (text: string): MediaKind => (/\b(v[ií]deo|video|clip|gr[aá]ba)/i.test(text) ? "video" : "image");
+
+/**
+ * Verificador independiente de fidelidad de la escena (`src/lib/media/scene-verifier.ts`): una llamada corta al modelo
+ * de moderación, temperatura 0 y JSON estricto. Lanza si falla; quien llama decide con las reglas fijas.
+ */
+export const verifySceneWithModel: VerifierFn = async (input, usage) =>
+  parseVerifierResponse(
+    await chatCompletion({ model: veniceModels.moderation, temperature: 0, maxTokens: 700, timeoutMs: 12000, responseFormat: VERIFY_SCHEMA, usage, messages: verifierMessages(input) }),
+  );

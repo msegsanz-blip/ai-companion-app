@@ -5,19 +5,20 @@ import { assertImageShowsAdult, moderateContent } from "@/lib/safety/ai-moderati
 import { MAX_MESSAGE_LENGTH } from "@/lib/safety/moderation";
 import { COMPOSER_REFUSED_REASON, ComposerRefusalError } from "@/lib/safety/refusal";
 import { captionMessages, faceRefinePrompt, isWideShot, photoPrompt } from "@/lib/persona";
-import { composeMediaScene, stripMediaMarkers } from "@/lib/media-intent";
+import { composeMediaScene, stripMediaMarkers, verifySceneWithModel } from "@/lib/media-intent";
 import { logModeration, moderationContext, resolveChatContext, type ChatContext, type LocalPayload } from "@/lib/server/context";
 import { badRequest, photoContext, readJson, signImage, toDataUrl } from "@/lib/server/http";
 import { discardMedia, downloadMedia, fulfillLockedMessage, getMessage, insertMessages, saveMediaForCharacter } from "@/lib/server/store";
 import { REPEATED_SCENE_SIMILARITY, previousPhotoScenes, repeatedScene } from "@/lib/media/scene-variety";
-import { checkSceneFidelity, correctScene, fidelityFeedback, isFollowUp, requiredElements } from "@/lib/media/scene-fidelity";
+import { correctScene, isFollowUp, requiredElements } from "@/lib/media/scene-fidelity";
+import { checkFeedback, checkScene, containsQuote, deterministicFixAllowed, uncoveredWords, type SceneCheck } from "@/lib/media/scene-verifier";
 import { NEAR_DUPLICATE_BITS, nearestDistance } from "@/lib/media/similarity";
 import { lockedCard, offerBegin, offerIdFrom, offerStartResponse } from "@/lib/server/offers";
 import { recordProvenance } from "@/lib/server/provenance";
 import { bindMessage, captureDelivered, creditsConfirmed, deliveredMessageId, offerSettle, release, reserveExplicit, reusedKeyMessage, type Reservation } from "@/lib/server/billing";
 import { logMedia, mediaFailure, MediaStageError } from "@/lib/server/media-failure";
 import { sourceOf, usageBegin, usageFinish, usageLimitResponse } from "@/lib/server/quotas";
-import { imageCost } from "@/lib/server/costs";
+import { imageCost, sumCosts } from "@/lib/server/costs";
 import type { ChatMessage, MediaStage } from "@/lib/types";
 
 export const maxDuration = 120;
@@ -144,40 +145,67 @@ export async function POST(request: Request) {
       throw new MediaStageError("composition", "No se pudo preparar la descripción de la foto. No se han descontado créditos. Inténtalo de nuevo.", 503);
     };
     // Variedad y fidelidad (pruebas reales 2027-01-02). El compositor recibe las escenas ya enviadas y los elementos que
-    // el usuario pidió expresamente. Antes de generar, reglas fijas (sin coste) comprueban que la escena los conserva y
-    // no los contradice y que no repite una foto anterior. Como máximo UNA recomposición (solo texto); si aún falla la
-    // fidelidad, corrección sin modelo (se quitan las frases contradictorias y se anteponen los elementos pedidos); si
-    // tampoco se puede confirmar, no se genera ni se cobra. La fidelidad manda sobre la variedad.
+    // las reglas fijas reconocen. Antes de generar, el verificador independiente (una llamada corta de texto, con citas
+    // comprobadas por el servidor) clasifica cada requisito explícito; si no responde, deciden las reglas fijas, que solo
+    // confirman lo que reconocen entero. Límites: 2 composiciones y 2 verificaciones por foto como máximo, sin bucles.
+    // Si tras una recomposición sigue sin ser fiel: corrección sin modelo solo si no cambia el significado (todo lo
+    // que falla lo conocen las reglas); si no, no se genera ni se cobra. La fidelidad manda sobre la variedad.
     const previousScenes = previousPhotoScenes(ctx.history);
-    const required = requiredElements(detail, previousScenes.at(-1));
+    const lastScene = previousScenes.at(-1);
     const followUp = isFollowUp(detail);
     const repeatThreshold = followUp ? 0.95 : REPEATED_SCENE_SIMILARITY;
-    const composeOpts = { kind: "image" as const, character: ctx.character, history: ctx.history, request: detail, previousScenes, required: required.map((e) => e.label) };
+    const composeOpts = { kind: "image" as const, character: ctx.character, history: ctx.history, request: detail, previousScenes, required: requiredElements(detail, lastScene).map((e) => e.label) };
+    let verifierCalls = 0;
+    const checks: SceneCheck[] = [];
+    const check = async (candidate: string, attempt: number) => {
+      const useVerifier = verifierCalls < 2;
+      const c = await checkScene({ request: detail, previousScene: lastScene, scene: candidate, verifier: useVerifier ? verifySceneWithModel : undefined, model: veniceModels.moderation });
+      if (c.source === "verifier" || c.verifierError) verifierCalls++;
+      checks.push(c);
+      logMedia({
+        ref, kind: "image", outcome: "scene_check", attempt, verdict: c.verdict, source: c.source, verifierError: c.verifierError,
+        kept: c.requirements.filter((r) => r.status === "kept").length, missing: c.requirements.filter((r) => r.status === "missing").map((r) => r.requirement),
+        contradicted: c.requirements.filter((r) => r.status === "contradicted").map((r) => r.requirement), unverified: c.requirements.filter((r) => r.status === "unverified").length,
+        invented: c.invented, uncovered: c.uncovered, rulesOk: c.rules.ok, ms: c.ms, tokensIn: c.tokens.in, tokensOut: c.tokens.out, usd: c.usd,
+      });
+      return c;
+    };
     const first = await composeMediaScene(composeOpts).catch(composeFailed);
-    const firstFidelity = checkSceneFidelity(first, required);
+    const c1 = await check(first, 1);
     const firstRepeated = repeatedScene(first, previousScenes, repeatThreshold);
     scene = first;
-    if (!firstFidelity.ok || firstRepeated) {
-      logMedia({ ref, kind: "image", outcome: firstFidelity.ok ? "repeated_scene" : "scene_unfaithful", attempt: 1, missing: firstFidelity.missing.map((e) => e.id), conflicts: firstFidelity.conflicts.map((c) => c.found) });
+    if (c1.verdict !== "faithful" || firstRepeated) {
+      if (firstRepeated) logMedia({ ref, kind: "image", outcome: "repeated_scene", attempt: 1 });
       const second = await composeMediaScene({
         ...composeOpts,
         avoidScene: firstRepeated ?? undefined,
-        fidelityNote: firstFidelity.ok ? undefined : fidelityFeedback(firstFidelity),
+        fidelityNote: c1.verdict === "faithful" ? undefined : checkFeedback(c1) || undefined,
       }).catch(composeFailed);
-      const secondFidelity = checkSceneFidelity(second, required);
-      if (secondFidelity.ok) {
+      const c2 = await check(second, 2);
+      if (c2.verdict === "faithful") {
         scene = second;
         if (repeatedScene(second, previousScenes, repeatThreshold)) logMedia({ ref, kind: "image", outcome: "repeated_scene", attempt: 2 });
-      } else if (firstFidelity.ok) {
+      } else if (c1.verdict === "faithful") {
         scene = first; // la variación rompió la petición: se usa la primera, fiel aunque se parezca a otra
-        logMedia({ ref, kind: "image", outcome: "scene_unfaithful", attempt: 2, kept: "first" });
       } else {
-        const corrected = correctScene(second, required) ?? correctScene(first, required);
-        logMedia({ ref, kind: "image", outcome: corrected ? "scene_corrected" : "scene_unconfirmed", missing: secondFidelity.missing.map((e) => e.id), conflicts: secondFidelity.conflicts.map((c) => c.found) });
-        if (!corrected) throw new MediaStageError("composition", "No he podido preparar una foto que respete todo lo que pediste, así que no se ha generado. No se han descontado créditos. Vuelve a pedirla.", 422, undefined, undefined, "scene_unfaithful");
-        scene = corrected;
+        // Corrección sin modelo: solo si todo lo que falla lo conocen las reglas (no cambia el significado) y la
+        // escena corregida conserva la evidencia de todo lo que el verificador dio por conservado.
+        const keptQuotes = c2.requirements.filter((r) => r.status === "kept").map((r) => r.sceneQuote);
+        const corrected = deterministicFixAllowed(c2) ? correctScene(second, c2.rulesRequired) : null;
+        const safe = corrected && keptQuotes.every((q) => containsQuote(corrected, q)) && uncoveredWords(detail, c2.rulesRequired.map((e) => e.requestText ?? "")).length === 0 ? corrected : null;
+        logMedia({ ref, kind: "image", outcome: safe ? "scene_corrected" : "scene_unconfirmed", verdict: c2.verdict, source: c2.source });
+        if (!safe)
+          throw new MediaStageError(
+            "composition",
+            c2.verdict === "unverifiable" && c2.source === "rules"
+              ? "Ahora no he podido comprobar que la foto respete todo lo que pediste, así que no se ha generado. No se han descontado créditos. Inténtalo de nuevo en un momento."
+              : "No he podido preparar una foto que respete todo lo que pediste, así que no se ha generado. No se han descontado créditos. Vuelve a pedirla.",
+            422, undefined, undefined, c2.verdict === "unverifiable" ? "scene_unverifiable" : "scene_unfaithful",
+          );
+        scene = safe;
       }
     }
+    const verification = { calls: checks.filter((c) => c.source === "verifier" || c.verifierError).length, ms: checks.reduce((a, c) => a + c.ms, 0), tokensIn: checks.reduce((a, c) => a + c.tokens.in, 0), tokensOut: checks.reduce((a, c) => a + c.tokens.out, 0), usd: sumCosts(...checks.map((c) => c.usd)) };
 
     // Moderación de texto (reglas locales + clasificador de IA) sobre la petición y la escena final.
     stage = "moderation";
@@ -337,7 +365,7 @@ export async function POST(request: Request) {
     if (usageKey && ctx.session) {
       await usageFinish(ctx.session, usageKey, { outcome: "ok", source: sourceOf(hold?.source), credits: hold?.credits ?? 0, costUsd: imageCost(veniceModels.imageEdit, generations + (refined === "skipped" ? 0 : 1)), holdId: hold?.hold_id });
     }
-    logMedia({ ref, kind: "image", outcome: "sent", source: hold?.source, offer: target !== null, model: veniceModels.imageEdit, safeMode: venicePhotoSafeMode, faceRefine: refined, generations, generationMs, ms: Date.now() - started, fromChat });
+    logMedia({ ref, kind: "image", outcome: "sent", source: hold?.source, offer: target !== null, model: veniceModels.imageEdit, safeMode: venicePhotoSafeMode, faceRefine: refined, generations, generationMs, ms: Date.now() - started, fromChat, verification });
     return NextResponse.json({ messages, ref });
   } catch (error) {
     // Nada entregado: se libera la reserva (créditos, prestación o uso de la prueba). Sin reintentos automáticos.

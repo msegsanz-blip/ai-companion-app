@@ -1036,3 +1036,11 @@ Simulado: `photo-audit` 29/29 (6.1-6.9: tres playas distintas y fieles, embarcad
 sin modelo, otro ángulo, cambio a piscina, dos amigas adultas, sin arrastre, nota de voz), unitarias 567/567, tsc,
 eslint, build y 11 suites de regresión sin fallos. Límites: vocabulario cerrado (lo no reconocido ni se exige ni se
 bloquea) y se comprueba el texto de la escena, no la imagen. **Pendiente de validar con generaciones reales.**
+
+## 2027-01-02 · Fotos del chat: verificador independiente de fidelidad
+
+Detalle: `docs/pruebas/fotos-2027-01-02/verificador.md`. Simulado (sin pago): unitarias 577/577, `photo-audit` 54/54
+(7.1-7.25 nuevas), 11 suites de regresión sin fallos; `mod-e2e` con los mismos 10 fallos previos que el código
+anterior. Comparación (verificador simulado): el anterior acepta 9/12 escenas correctas y detecta 6/12 incorrectas; el
+nuevo 12/12 y 12/12. Coste estimado ≈ 0,0002-0,0003 USD y ≈ 1-2 s por verificación (sin medir). **Pendiente de
+validar con el modelo real.**

@@ -20,6 +20,8 @@ export interface RequiredElement {
   present: RegExp;
   /** La escena lo contradice si coincide. */
   conflicts?: RegExp;
+  /** Fragmento de la petición (o de la escena anterior) que lo pidió: sirve para saber qué parte de la petición cubren las reglas. */
+  requestText?: string;
 }
 
 export interface FidelityResult {
@@ -158,7 +160,10 @@ function otherPlaces(id: string): RegExp {
 export function requiredFromRequest(request: string): RequiredElement[] {
   const t = norm(request);
   const out: RequiredElement[] = [];
-  for (const v of [...PLACES, ...TIMES, ...ACTIVITIES]) if (firstMatch(t, v.ask)) out.push(vocabElement(v));
+  for (const v of [...PLACES, ...TIMES, ...ACTIVITIES]) {
+    const m = firstMatch(t, v.ask);
+    if (m) out.push({ ...vocabElement(v), requestText: m[0] });
+  }
   // Un lugar más concreto pedido expresamente manda sobre uno genérico («una piscina en la playa» pide ambos: se
   // exigen ambos y no se contradicen entre sí).
   const places = out.filter((e) => e.category === "place");
@@ -169,7 +174,9 @@ export function requiredFromRequest(request: string): RequiredElement[] {
     // Color justo después de la prenda («vestido rojo», «un vestido largo rojo») o antes en inglés («red dress»).
     const after = t.slice(m.index, m.index + m[0].length + 25);
     const color = COLORS.find((c) => firstMatch(after, c.ask));
+    const colorText = color ? firstMatch(after, color.ask)?.[0] : undefined;
     out.push({
+      requestText: [m[0], colorText].filter(Boolean).join(" "),
       id: color ? `${color.id}-${g.id}` : g.id,
       category: "clothing",
       label: color ? `wearing a ${color.scene.split("|")[0]} ${g.label}` : `wearing a ${g.label}`,
@@ -180,9 +187,9 @@ export function requiredFromRequest(request: string): RequiredElement[] {
   if (people) {
     const n = NUMBERS[people[1]];
     const female = /amigas|chicas|mujeres|compa[ñn]eras/.test(people[2]);
-    out.push(peopleElement(n, female));
+    out.push({ ...peopleElement(n, female), requestText: people[0] });
   } else if (firstMatch(t, /\b(con|y) (una amiga|un amigo|su amiga|su amigo|mi amiga|mi amigo)\b/)) {
-    out.push({ id: "people-1", category: "people", label: "with one adult friend", present: /\b(a|one|her|his|their)\s+(?:\S+\s+){0,2}?(friend|woman|man|companion)\b/ });
+    out.push({ id: "people-1", requestText: "una amiga un amigo", category: "people", label: "with one adult friend", present: /\b(a|one|her|his|their)\s+(?:\S+\s+){0,2}?(friend|woman|man|companion)\b/ });
   }
   return out;
 }

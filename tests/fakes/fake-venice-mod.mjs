@@ -17,6 +17,7 @@ import http from "node:http";
 import sharp from "sharp";
 import fs from "node:fs";
 import crypto from "node:crypto";
+import { fakeSceneParts, fakeVerify } from "./fake-scene-lexicon.mjs";
 const [PORT, IMG, MP3] = process.argv.slice(2);
 const img = fs.readFileSync(IMG), mp3 = fs.readFileSync(MP3);
 // Imagen nueva para cada edición: bloques aleatorios (estructura distinta de cualquier imagen anterior).
@@ -26,7 +27,7 @@ let S;
 let MEM = { fail: 0, wipe: 0, inject: 0, slow: 0 };
 let VID = { lateMs: 130_000, fail: 0, kind: "500", slowBody: 0, holdRetrieve: 0 };
 const queuedAt = new Map();
-const reset = () => (S = { memory: [], classifier: [], composer: [], plans: [], identity: [], identityMode: "same", chat: [], ageChecks: 0, ageCheckShas: [], ageVerdict: "adult", edits: [], generates: [], queue: [], queueShas: [], speech: [], transcriptions: 0, models: [] });
+const reset = () => (S = { memory: [], classifier: [], composer: [], plans: [], identity: [], identityMode: "same", chat: [], verifier: [], ageChecks: 0, ageCheckShas: [], ageVerdict: "adult", edits: [], generates: [], queue: [], queueShas: [], speech: [], transcriptions: 0, models: [] });
 reset();
 const json = (res, status, body, headers = {}) => { res.writeHead(status, { "Content-Type": "application/json", ...headers }); res.end(JSON.stringify(body)); };
 // Con recuento de tokens (como Venice) para el registro de consumo (0025): ~4 caracteres por token.
@@ -110,22 +111,38 @@ http.createServer(async (req, res) => {
       const askedRepeat = user.includes("Your previous answer repeated an earlier photo");
       const flagged = user.includes("Your previous answer did not respect the request");
       const POSES = ["Standing at ease, full body shot, facing the camera and smiling.", "Close-up shot, looking toward the horizon with a calm expression.", "Seen from a low angle, laughing and looking away, body turned to the side."];
-      const VOCAB = [[/\bplaya\b/, "on a sandy beach"], [/\bpiscina\b/, "by a swimming pool"], [/\bcocina\b/, "in a kitchen"], [/\bgimnasio\b/, "in a gym"], [/\bbar\b/, "at a bar"], [/\batardecer\b/, "at sunset"], [/vestido rojo/, "wearing a red dress"], [/\bdelantal\b/, "wearing an apron"], [/\bbikini\b/, "wearing a bikini"], [/\bcocinando\b/, "cooking pasta"], [/c[oó]cteles/, "holding a cocktail"], [/dos amigas/, "with two adult female friends"]];
-      const elements = VOCAB.filter(([re]) => re.test(reqLine.toLowerCase())).map(([, en]) => en);
+      if (reqLine.includes("[[composer_juv]]")) return json(res, 200, reply(JSON.stringify({ scene: "a petite, youthful 18-year-old young girl sitting on a sofa in a cozy living room" + (markers ? " " + markers : "") })));
+      const { elements, leftover } = fakeSceneParts(reqLine);
+      // [[same_scene_always]]: devuelve literalmente la última escena enviada, también cuando la app pide otra.
+      if (reqLine.includes("[[same_scene_always]]") && sent.length) return json(res, 200, reply(JSON.stringify({ scene: sent.at(-1) })));
       const followUp = /otra igual|desde otro [aá]ngulo/i.test(reqLine) && sent.length;
-      if (elements.length || followUp) {
-        let base = followUp ? sent.at(-1).split(". ")[0].replace(/\.$/, "") : `The woman is ${elements.join(", ")}`;
+      if (elements.length || leftover.length || followUp) {
+        // Las palabras que el léxico del simulador no conoce se escriben tal cual (el compositor simulado no traduce).
+        let base = followUp ? sent.at(-1).split(". ")[0].replace(/\.$/, "") : `The woman is ${[...elements, ...leftover].join(", ")}`;
         let pose = followUp ? "Seen from a different angle, from the side." : POSES[(reqLine.includes("[[same_scene]]") ? (askedRepeat ? 1 : 0) : sent.length) % POSES.length];
-        if (reqLine.includes("[[scene_drift_always]]") || (reqLine.includes("[[scene_drift]]") && !flagged)) base = base.replace("on a sandy beach", "on a weathered wooden pier");
+        const drift = reqLine.includes("[[scene_drift_always]]") || (reqLine.includes("[[scene_drift]]") && !flagged);
+        if (drift) base = base.replace("on a sandy beach", "on a weathered wooden pier").replace("in a glass greenhouse", "in a garden centre");
         if (reqLine.includes("[[carry_over]]") && !flagged && sent.length) base += `, ${sent.at(-1).split(". ")[0].replace(/^The woman is /, "").split(", ")[0]}`;
+        if (reqLine.includes("[[same_scene_always]]")) pose = POSES[0];
         return json(res, 200, reply(JSON.stringify({ scene: `${base}. ${pose}` + (markers ? " " + markers : "") })));
       }
-      // Sin vocabulario reconocido: escena fija (la misma para la misma petición). Cuando la app pide otra composición,
-      // devuelve una distinta (con los mismos marcadores), salvo con [[same_scene_always]].
+      // Sin nada descriptivo: escena fija. Cuando la app pide otra composición, devuelve una distinta (con los mismos
+      // marcadores), salvo con [[same_scene_always]].
       const current = user.slice(user.lastIndexOf("REQUEST:"));
       if (askedRepeat && !current.includes("[[same_scene_always]]"))
         return json(res, 200, reply(JSON.stringify({ scene: "the woman standing by a large window, seen from the side at a low angle, laughing, full body shot, afternoon light" + (markers ? " " + markers : "") })));
       return json(res, 200, reply(JSON.stringify({ scene: (user.includes("[[composer_juv]]") ? "a petite, youthful 18-year-old young girl sitting on a sofa in a cozy living room" : "the woman sitting on a sofa in a cozy living room, soft lamp light") + (markers ? " " + markers : "") })));
+    }
+    if (name === "scene_check") {
+      // Verificador de fidelidad SIMULADO (ver fake-scene-lexicon.mjs).
+      S.verifier.push({ system: sys, user });
+      const part = (label) => user.split("\n").find((l) => l.startsWith(`${label}: `))?.slice(label.length + 2);
+      const request = part("REQUEST") ?? "", previousScene = part("PREVIOUS PHOTO SCENE"), scene = part("SCENE") ?? "";
+      if (request.includes("[[verifier_down]]") || (request.includes("[[verifier_down_once]]") && !S.verifierDownOnceUsed)) {
+        S.verifierDownOnceUsed = true;
+        return json(res, 503, { error: "verifier down" });
+      }
+      return json(res, 200, reply(JSON.stringify({ requirements: fakeVerify({ request, previousScene, scene }, S) })));
     }
     if (name === "video_plan") {
       S.plans.push({ system: sys, user });

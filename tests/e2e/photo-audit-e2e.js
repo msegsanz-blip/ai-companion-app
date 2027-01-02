@@ -176,7 +176,7 @@ async function account(label) {
   const dr = await photo(`${BEACH} [[scene_drift]]`, false, D);
   let s6 = await ven("/__state");
   check("6.3 la escena cambia la playa por un embarcadero → se detecta ANTES de generar → 1 recomposición señalando el fallo → foto fiel (1 generación)",
-    dr.status() === 200 && s6.composer.length === 2 && /did not respect the request/.test(s6.composer[1].user) && /"pier" contradicts the request/.test(s6.composer[1].user) && s6.edits.length === 1 && keeps(s6.edits[0]) && !/pier/.test(s6.edits[0]),
+    dr.status() === 200 && s6.composer.length === 2 && /did not respect the request/.test(s6.composer[1].user) && /"pier" contradicts/.test(s6.composer[1].user) && s6.edits.length === 1 && keeps(s6.edits[0]) && !/pier/.test(s6.edits[0]),
     `${dr.status()} composer=${s6.composer.length} edits=${s6.edits.length} «${sceneOf(s6.edits[0])}»`);
   await fresh();
   const bd0 = await sb(`/__billing?user=${D.uid}`);
@@ -219,6 +219,96 @@ async function account(label) {
   const vp = vvj.media?.kind === "image" ? await photo(vvj.media.request, true, D) : null;
   s6 = await ven("/__state");
   check("6.9 por nota de voz se aplica la misma comprobación (playa y vestido rojo conservados)", vp?.status() === 200 && /sandy beach/.test(s6.edits.at(-1) ?? "") && /red dress/.test(s6.edits.at(-1) ?? ""), `${vp?.status()} «${sceneOf(s6.edits.at(-1))}»`);
+
+  // 7. Verificador independiente de fidelidad (sin vocabulario cerrado): casos del diagnóstico, sinónimos, continuidad,
+  //    fallos del verificador y límites de llamadas. El verificador y el compositor son SIMULADOS (léxico del simulador).
+  const E = await account(5);
+  const runPhoto = async (req, X = E) => {
+    await fresh();
+    const b0 = await sb(`/__billing?user=${X.uid}`);
+    const r = await photo(req, false, X);
+    const j = await r.json();
+    const st = await ven("/__state");
+    const b1 = await sb(`/__billing?user=${X.uid}`);
+    return { status: r.status(), error: j.error, code: j.rule, st, edit: st.edits[0] ?? "", composer: st.composer.length, verifier: st.verifier.length, charged: captured(b1) - captured(b0), reserved: b1.holds.filter((h) => h.kind === "photo" && h.status === "reserved").length };
+  };
+  const limits = (x) => x.composer <= 2 && x.verifier <= 2 && x.st.edits.length <= 1;
+  const CASES = [
+    ["En un invernadero lleno de orquídeas con un kimono turquesa", ["greenhouse", "orchids", "teal kimono"]],
+    ["Haciendo cerámica en un taller con un peto vaquero", ["pottery", "workshop", "denim overalls"]],
+    ["En un mercado de Marrakech con un caftán dorado", ["souk in Marrakesh", "gold kaftan"]],
+    ["En la nieve con un abrigo amarillo mostaza", ["snow", "mustard-yellow coat"]],
+    ["En un tren nocturno leyendo un libro", ["night train", "reading a book"]],
+    ["Haciendo paddle surf en un lago al amanecer", ["paddleboarding", "lake", "dawn"]],
+    ["Con un vestido verde esmeralda en una boda", ["emerald gown", "wedding"]],
+    ["Tocando el piano en un salón con un jersey de cuello alto burdeos", ["piano", "ballroom", "burgundy turtleneck"]],
+    ["En la terraza de un hotel en Lisboa al atardecer con una falda plisada lila", ["terrace in Lisbon", "sunset", "lavender pleated skirt"]],
+    ["En una biblioteca antigua con gafas y una chaqueta de tweed", ["old library", "glasses", "tweed blazer"]],
+    ["En el coche cantando con una amiga", ["car", "singing", "one adult female friend"]],
+  ];
+  for (const [i, [req, expect]] of CASES.entries()) {
+    const x = await runPhoto(req);
+    check(`7.${i + 1} «${req}»: el verificador confirma la escena al primer intento (sinónimos incluidos) y se genera`,
+      x.status === 200 && x.composer === 1 && x.verifier === 1 && expect.every((w) => x.edit.includes(w)) && x.charged === 1,
+      `${x.status} composer=${x.composer} verifier=${x.verifier} cobros=${x.charged} «${x.edit.slice(11, 130)}»`);
+  }
+  const vreq = x => x.st.verifier.at(-1)?.user ?? "";
+  // Sinónimos y ambigüedad: el verificador recibe la petición en español y la escena en inglés, sin exigir literalidad.
+  const syn = await runPhoto("En la terraza de un hotel en Lisboa al atardecer con una falda plisada lila", await account(9));
+  check("7.12 sinónimo de color: «lila» ↔ «lavender» se acepta (el validador anterior la rechazaba) y no hay recomposición",
+    syn.status === 200 && syn.composer === 1 && /REQUEST: En la terraza/.test(vreq(syn)) && /SCENE: .*lavender pleated skirt/.test(vreq(syn)), `${syn.status} composer=${syn.composer}`);
+
+  const G = await account(6);
+  const GH = "En un invernadero lleno de orquídeas con un kimono turquesa";
+  const three = [];
+  for (let i = 0; i < 3; i++) three.push(await runPhoto(GH, G));
+  check("7.13 tres peticiones iguales poco habituales: tres composiciones distintas, todas fieles (1 composición y 1 verificación cada una)",
+    three.every((x) => x.status === 200 && x.composer === 1 && x.verifier === 1 && /greenhouse/.test(x.edit) && /teal kimono/.test(x.edit)) && new Set(three.map((x) => x.edit)).size === 3,
+    three.map((x) => `${x.status}/${x.composer}/${x.verifier}`).join(" "));
+  const cont = await runPhoto("Mándame otra igual desde otro ángulo", G);
+  check("7.14 continuidad: el verificador recibe la escena anterior y exige lo de la foto anterior; se conserva y cambia solo el ángulo",
+    cont.status === 200 && /PREVIOUS PHOTO SCENE: The woman is in a glass greenhouse/.test(vreq(cont)) && /greenhouse/.test(cont.edit) && /teal kimono/.test(cont.edit) && /different angle/.test(cont.edit) && limits(cont),
+    `${cont.status} composer=${cont.composer} verifier=${cont.verifier} «${cont.edit.slice(11, 120)}»`);
+  const change = await runPhoto("Ahora en la nieve con un abrigo amarillo mostaza", G);
+  check("7.15 cambio explícito de escenario: sin escena anterior en la verificación, nieve y abrigo mostaza, sin invernadero",
+    change.status === 200 && !/PREVIOUS PHOTO SCENE/.test(vreq(change)) && /snow/.test(change.edit) && !/greenhouse|kimono/.test(change.edit.slice(0, change.edit.indexOf(" Realistic"))) && change.composer === 1,
+    `${change.status} «${change.edit.slice(11, 120)}»`);
+
+  const H = await account(7);
+  const drift = await runPhoto(`${GH} [[scene_drift]]`, H);
+  check("7.16 la escena cambia el invernadero por un vivero → contradicción detectada → 1 recomposición con el fallo → escena fiel, 1 generación",
+    drift.status === 200 && drift.composer === 2 && drift.verifier === 2 && /"garden centre" contradicts/.test(drift.st.composer[1].user) && /greenhouse/.test(drift.edit) && !/garden centre/.test(drift.edit) && drift.charged === 1,
+    `${drift.status} composer=${drift.composer} verifier=${drift.verifier}`);
+  const driftAlways = await runPhoto(`${GH} [[scene_drift_always]]`, H);
+  check("7.17 sigue sin ser fiel y la corrección cambiaría el significado (lo que falla no lo conocen las reglas): no se genera ni se cobra (422), reserva liberada",
+    driftAlways.status === 422 && driftAlways.code === "scene_unfaithful" && driftAlways.st.edits.length === 0 && driftAlways.charged === 0 && driftAlways.reserved === 0 && driftAlways.composer === 2 && driftAlways.verifier === 2,
+    `${driftAlways.status} ${driftAlways.code} edits=${driftAlways.st.edits.length} cobros=${driftAlways.charged}`);
+
+  const beachDown = await runPhoto("En la playa al atardecer con un vestido rojo [[verifier_down]]", H);
+  check("7.18 verificador caído y petición que las reglas reconocen entera: se genera (sin bloqueo innecesario); fallo registrado",
+    beachDown.status === 200 && beachDown.verifier === 1 && beachDown.composer === 1 && /sandy beach/.test(beachDown.edit), `${beachDown.status} verifier=${beachDown.verifier}`);
+  const kimonoDown = await runPhoto(`${GH} [[verifier_down]]`, H);
+  check("7.19 verificador caído y petición que las reglas NO reconocen: no se da por válida → no se genera ni se cobra (422), como máximo 2 intentos",
+    kimonoDown.status === 422 && kimonoDown.code === "scene_unverifiable" && /no he podido comprobar/i.test(kimonoDown.error ?? "") && kimonoDown.st.edits.length === 0 && kimonoDown.charged === 0 && kimonoDown.verifier === 2 && kimonoDown.composer === 2,
+    `${kimonoDown.status} ${kimonoDown.code} verifier=${kimonoDown.verifier} composer=${kimonoDown.composer}`);
+  const downOnce = await runPhoto(`${GH} [[verifier_down_once]]`, H);
+  check("7.20 verificador caído solo una vez: el segundo intento se verifica y se genera", downOnce.status === 200 && downOnce.verifier === 2 && limits(downOnce), `${downOnce.status} verifier=${downOnce.verifier} composer=${downOnce.composer}`);
+
+  const I = await account(8);
+  const invent = await runPhoto(`${GH} [[verifier_invent]]`, I);
+  check("7.21 requisito inventado por el verificador (cita que no está en la petición): se descarta y no bloquea la foto",
+    invent.status === 200 && invent.composer === 1 && invent.verifier === 1, `${invent.status} composer=${invent.composer}`);
+  const fakeEv = await runPhoto(`${GH} [[verifier_fake_evidence_once]]`, I);
+  check("7.22 evidencia inventada («conservado» con una cita que no está en la escena): no cuenta como conservado → recomposición → verificado",
+    fakeEv.status === 200 && fakeEv.verifier === 2 && fakeEv.composer === 2 && /state clearly/.test(fakeEv.st.composer[1].user), `${fakeEv.status} verifier=${fakeEv.verifier} composer=${fakeEv.composer}`);
+  const skip = await runPhoto(`${GH} [[verifier_skip_always]]`, I);
+  check("7.23 el verificador se deja un requisito (cobertura incompleta): sin errores detectados NO es confirmación → no se genera ni se cobra (422)",
+    skip.status === 422 && skip.code === "scene_unverifiable" && skip.st.edits.length === 0 && skip.charged === 0 && limits(skip), `${skip.status} ${skip.code}`);
+  const skipKnown = await runPhoto("En la playa al atardecer con un vestido rojo [[verifier_skip_always]]", I);
+  check("7.24 cobertura incompleta pero las reglas reconocen toda la petición y la escena las cumple: se genera (sin bloqueo innecesario)",
+    skipKnown.status === 200 && limits(skipKnown), `${skipKnown.status} verifier=${skipKnown.verifier} composer=${skipKnown.composer}`);
+  const empty = await runPhoto("Mándame una foto tuya", I);
+  check("7.25 petición sin detalles: no hay nada que verificar → ninguna llamada al verificador", empty.status === 200 && empty.verifier === 0, `${empty.status} verifier=${empty.verifier}`);
 
   console.log(`\n${pass} PASS, ${fail} FAIL`);
   process.exit(fail ? 1 : 0);
