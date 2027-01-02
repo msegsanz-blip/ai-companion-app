@@ -13,6 +13,7 @@ const SCENES = [
   "Mándame una foto tuya en la cocina cocinando pasta con un delantal",
   "Mándame una foto tuya en el gimnasio haciendo sentadillas con ropa deportiva",
   "Mándame una foto tuya en un bar tomando cócteles con dos amigas",
+  "En la playa al atardecer con vestido rojo",
 ];
 const balance = async () => (await (await fetch("https://api.venice.ai/api/v1/api_keys/rate_limits")).json()).data.balances.USD;
 const logs = () => fs.readFileSync(APPLOG, "utf8").split("\n").filter((l) => l.startsWith("{")).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
@@ -40,11 +41,12 @@ const logs = () => fs.readFileSync(APPLOG, "utf8").split("\n").filter((l) => l.s
     const before = await balance();
     const logStart = logs().length;
     const message = via === "voice" ? { audio: `data:audio/wav;base64,${fs.readFileSync(VOICE).toString("base64")}` } : { content: SCENES[Number(n)] };
-    const r = await api.post("/api/chat", { timeout: 90000, data: { partnerId: pid, message: { id: crypto.randomUUID(), ...message } } });
-    const j = await r.json();
-    const out = { case: c, via, chatStatus: r.status(), routed: j.media?.kind ?? null, request: j.media?.request ?? null, reply: j.media ? null : j.messages?.at(-1)?.content ?? j.error };
+    // photo:<n> = botón «Pedir foto» con ese detalle (directo a la ruta de fotos, sin pasar por el detector de intención).
+    const r = via === "photo" ? null : await api.post("/api/chat", { timeout: 90000, data: { partnerId: pid, message: { id: crypto.randomUUID(), ...message } } });
+    const j = r ? await r.json() : { media: { kind: "image", request: SCENES[Number(n)] } };
+    const out = { case: c, via, chatStatus: r ? r.status() : null, routed: j.media?.kind ?? null, request: j.media?.request ?? null, reply: j.media ? null : j.messages?.at(-1)?.content ?? j.error };
     if (j.media?.kind === "image") {
-      const p = await api.post("/api/chat/photo", { timeout: 150000, data: { partnerId: pid, request: j.media.request, fromChat: true, idempotencyKey: crypto.randomUUID() } });
+      const p = await api.post("/api/chat/photo", { timeout: 150000, data: { partnerId: pid, request: j.media.request, fromChat: via !== "photo", idempotencyKey: crypto.randomUUID() } });
       const pj = await p.json();
       const m = pj.messages?.find((x) => x.kind === "image");
       out.photoStatus = p.status();
@@ -64,13 +66,14 @@ const logs = () => fs.readFileSync(APPLOG, "utf8").split("\n").filter((l) => l.s
     out.prompts = gen.map((l) => l.prompt);
     out.debugScene = mine.find((l) => l.event === "media_debug")?.scene ?? null;
     out.ageChecks = mine.filter((l) => l.event === "age_check").map((l) => ({ outcome: l.outcome, verdict: l.verdict, confidence: l.confidence, minorIndicators: l.minorIndicators }));
+    out.fidelity = mine.filter((l) => l.event === "media" && /^scene_/.test(l.outcome ?? "")).map((l) => ({ outcome: l.outcome, attempt: l.attempt, missing: l.missing, conflicts: l.conflicts, kept: l.kept }));
     out.repeatedScene = mine.filter((l) => l.event === "media" && l.outcome === "repeated_scene").map((l) => l.attempt);
     out.duplicates = mine.filter((l) => l.event === "media" && l.outcome === "near_duplicate").map((l) => ({ attempt: l.attempt, distance: l.distance }));
     out.media = mine.filter((l) => l.event === "media" && ["sent", "failed"].includes(l.outcome)).map((l) => ({ outcome: l.outcome, stage: l.stage, code: l.code, generations: l.generations }));
     out.transcript = via === "voice" ? (mine.find((l) => l.event === "voice" && l.op === "asr") ?? null) : null;
     out.costUsd = Number((before - (await balance())).toFixed(5));
     results.push(out);
-    console.log(JSON.stringify({ case: c, chat: out.chatStatus, routed: out.routed, photo: out.photoStatus, error: out.error, generations: gen.length, age: out.ageChecks.map((a) => a.outcome), dup: out.duplicates, repeatedScene: out.repeatedScene, cost: out.costUsd }));
+    console.log(JSON.stringify({ case: c, chat: out.chatStatus, routed: out.routed, photo: out.photoStatus, error: out.error, generations: gen.length, age: out.ageChecks.map((a) => a.outcome), dup: out.duplicates, repeatedScene: out.repeatedScene, fidelity: out.fidelity, cost: out.costUsd }));
   }
   const total = Number((start - (await balance())).toFixed(5));
   fs.writeFileSync(`${OUT}/${LABEL}.json`, JSON.stringify({ label: LABEL, start, total, results }, null, 2));
