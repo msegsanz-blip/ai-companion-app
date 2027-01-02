@@ -35,7 +35,8 @@ const logs = () => fs.readFileSync(APPLOG, "utf8").split("\n").filter((l) => l.s
   for (const c of CASES.split(",")) {
     const [via, n] = c.split(":");
     const spent = start - (await balance());
-    if (spent > Number(CAP)) { console.log(`TOPE alcanzado (${spent.toFixed(4)} $): se detiene`); break; }
+    // Se detiene ANTES de una petición que podría superar el tope (gasto + coste típico de una foto, PER_PHOTO).
+    if (spent + Number(process.env.PER_PHOTO ?? 0) > Number(CAP)) { console.log(`TOPE: gastado ${spent.toFixed(4)} $; la siguiente podría superar ${CAP} $: se detiene`); break; }
     const before = await balance();
     const logStart = logs().length;
     const message = via === "voice" ? { audio: `data:audio/wav;base64,${fs.readFileSync(VOICE).toString("base64")}` } : { content: SCENES[Number(n)] };
@@ -63,12 +64,13 @@ const logs = () => fs.readFileSync(APPLOG, "utf8").split("\n").filter((l) => l.s
     out.prompts = gen.map((l) => l.prompt);
     out.debugScene = mine.find((l) => l.event === "media_debug")?.scene ?? null;
     out.ageChecks = mine.filter((l) => l.event === "age_check").map((l) => ({ outcome: l.outcome, verdict: l.verdict, confidence: l.confidence, minorIndicators: l.minorIndicators }));
+    out.repeatedScene = mine.filter((l) => l.event === "media" && l.outcome === "repeated_scene").map((l) => l.attempt);
     out.duplicates = mine.filter((l) => l.event === "media" && l.outcome === "near_duplicate").map((l) => ({ attempt: l.attempt, distance: l.distance }));
     out.media = mine.filter((l) => l.event === "media" && ["sent", "failed"].includes(l.outcome)).map((l) => ({ outcome: l.outcome, stage: l.stage, code: l.code, generations: l.generations }));
     out.transcript = via === "voice" ? (mine.find((l) => l.event === "voice" && l.op === "asr") ?? null) : null;
     out.costUsd = Number((before - (await balance())).toFixed(5));
     results.push(out);
-    console.log(JSON.stringify({ case: c, chat: out.chatStatus, routed: out.routed, photo: out.photoStatus, error: out.error, generations: gen.length, age: out.ageChecks.map((a) => a.outcome), dup: out.duplicates, cost: out.costUsd }));
+    console.log(JSON.stringify({ case: c, chat: out.chatStatus, routed: out.routed, photo: out.photoStatus, error: out.error, generations: gen.length, age: out.ageChecks.map((a) => a.outcome), dup: out.duplicates, repeatedScene: out.repeatedScene, cost: out.costUsd }));
   }
   const total = Number((start - (await balance())).toFixed(5));
   fs.writeFileSync(`${OUT}/${LABEL}.json`, JSON.stringify({ label: LABEL, start, total, results }, null, 2));
