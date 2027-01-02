@@ -1015,3 +1015,24 @@ para la misma petición y el generador, con el mismo prompt, la misma composici�
 
 Simulado: `photo-audit` 20/20 (nuevas 5.1-5.4), unitarias 562/562, tsc, eslint, build y 11 suites de regresión sin
 fallos. **Pendiente de validar con generaciones reales.**
+
+## 2027-01-02 · Fotos del chat: fidelidad de la escena a la petición
+
+Causa (validación real `docs/pruebas/fotos-2027-01-02/variedad.md`): para variar, el compositor cambió la playa por un
+embarcadero. Corrección (`src/lib/media/scene-fidelity.ts` + `/api/chat/photo`):
+- Antes de generar, reglas fijas (sin red ni coste) extraen de la petición lo pedido expresamente (lugar, momento del
+  día, ropa y colores, actividad, personas y su número) y comprueban que la escena lo contiene y no lo contradice
+  (otro lugar, otro momento, otro número de personas). Lo negado («sin…») no se exige.
+- Continuidad: «otra igual / desde otro ángulo» hereda lo de la foto anterior; lo que el usuario cambia expresamente
+  («en la piscina», «con otro vestido») sustituye solo esa categoría; una petición nueva no hereda nada.
+- El compositor recibe los elementos obligatorios y la regla NEVER CHANGE WHAT THE USER ASKED FOR.
+- Si la escena falla: UNA recomposición (solo texto) indicando el fallo concreto. Si vuelve a fallar: corrección sin
+  modelo (se quitan las frases contradictorias y se anteponen los elementos pedidos). Si tampoco se puede confirmar:
+  no se genera ni se cobra (422). Como máximo 2 llamadas al compositor por foto, igual que antes. La fidelidad manda
+  sobre la variedad (si la variación rompe la petición se usa la primera escena, fiel).
+- Sin cambios en modelos, proveedores, control de edad, moderación (la escena final se sigue moderando) ni cobros.
+
+Simulado: `photo-audit` 29/29 (6.1-6.9: tres playas distintas y fieles, embarcadero detectado y recompuesto, corrección
+sin modelo, otro ángulo, cambio a piscina, dos amigas adultas, sin arrastre, nota de voz), unitarias 567/567, tsc,
+eslint, build y 11 suites de regresión sin fallos. Límites: vocabulario cerrado (lo no reconocido ni se exige ni se
+bloquea) y se comprueba el texto de la escena, no la imagen. **Pendiente de validar con generaciones reales.**

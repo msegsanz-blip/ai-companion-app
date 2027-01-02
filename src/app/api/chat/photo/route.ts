@@ -9,7 +9,8 @@ import { composeMediaScene, stripMediaMarkers } from "@/lib/media-intent";
 import { logModeration, moderationContext, resolveChatContext, type ChatContext, type LocalPayload } from "@/lib/server/context";
 import { badRequest, photoContext, readJson, signImage, toDataUrl } from "@/lib/server/http";
 import { discardMedia, downloadMedia, fulfillLockedMessage, getMessage, insertMessages, saveMediaForCharacter } from "@/lib/server/store";
-import { previousPhotoScenes, repeatedScene } from "@/lib/media/scene-variety";
+import { REPEATED_SCENE_SIMILARITY, previousPhotoScenes, repeatedScene } from "@/lib/media/scene-variety";
+import { checkSceneFidelity, correctScene, fidelityFeedback, isFollowUp, requiredElements } from "@/lib/media/scene-fidelity";
 import { NEAR_DUPLICATE_BITS, nearestDistance } from "@/lib/media/similarity";
 import { lockedCard, offerBegin, offerIdFrom, offerStartResponse } from "@/lib/server/offers";
 import { recordProvenance } from "@/lib/server/provenance";
@@ -142,17 +143,40 @@ export async function POST(request: Request) {
       if (e instanceof ComposerRefusalError) throw new MediaStageError("composition", COMPOSER_REFUSED_REASON, 422, undefined, undefined, `composer_refusal_${e.part}`);
       throw new MediaStageError("composition", "No se pudo preparar la descripción de la foto. No se han descontado créditos. Inténtalo de nuevo.", 503);
     };
-    // Variedad (prueba real 2027-01-02): la misma petición daba la misma escena y, con el mismo prompt, la misma foto.
-    // El compositor recibe las escenas ya enviadas; si aun así repite una, se le pide UNA vez más (solo texto, sin
-    // generar imagen). Si vuelve a repetirla, se usa igualmente: el freno a duplicados de imagen sigue actuando.
+    // Variedad y fidelidad (pruebas reales 2027-01-02). El compositor recibe las escenas ya enviadas y los elementos que
+    // el usuario pidió expresamente. Antes de generar, reglas fijas (sin coste) comprueban que la escena los conserva y
+    // no los contradice y que no repite una foto anterior. Como máximo UNA recomposición (solo texto); si aún falla la
+    // fidelidad, corrección sin modelo (se quitan las frases contradictorias y se anteponen los elementos pedidos); si
+    // tampoco se puede confirmar, no se genera ni se cobra. La fidelidad manda sobre la variedad.
     const previousScenes = previousPhotoScenes(ctx.history);
-    const composeOpts = { kind: "image" as const, character: ctx.character, history: ctx.history, request: detail, previousScenes };
-    scene = await composeMediaScene(composeOpts).catch(composeFailed);
-    const repeated = repeatedScene(scene, previousScenes);
-    if (repeated) {
-      logMedia({ ref, kind: "image", outcome: "repeated_scene", attempt: 1 });
-      scene = await composeMediaScene({ ...composeOpts, avoidScene: repeated }).catch(composeFailed);
-      if (repeatedScene(scene, previousScenes)) logMedia({ ref, kind: "image", outcome: "repeated_scene", attempt: 2 });
+    const required = requiredElements(detail, previousScenes.at(-1));
+    const followUp = isFollowUp(detail);
+    const repeatThreshold = followUp ? 0.95 : REPEATED_SCENE_SIMILARITY;
+    const composeOpts = { kind: "image" as const, character: ctx.character, history: ctx.history, request: detail, previousScenes, required: required.map((e) => e.label) };
+    const first = await composeMediaScene(composeOpts).catch(composeFailed);
+    const firstFidelity = checkSceneFidelity(first, required);
+    const firstRepeated = repeatedScene(first, previousScenes, repeatThreshold);
+    scene = first;
+    if (!firstFidelity.ok || firstRepeated) {
+      logMedia({ ref, kind: "image", outcome: firstFidelity.ok ? "repeated_scene" : "scene_unfaithful", attempt: 1, missing: firstFidelity.missing.map((e) => e.id), conflicts: firstFidelity.conflicts.map((c) => c.found) });
+      const second = await composeMediaScene({
+        ...composeOpts,
+        avoidScene: firstRepeated ?? undefined,
+        fidelityNote: firstFidelity.ok ? undefined : fidelityFeedback(firstFidelity),
+      }).catch(composeFailed);
+      const secondFidelity = checkSceneFidelity(second, required);
+      if (secondFidelity.ok) {
+        scene = second;
+        if (repeatedScene(second, previousScenes, repeatThreshold)) logMedia({ ref, kind: "image", outcome: "repeated_scene", attempt: 2 });
+      } else if (firstFidelity.ok) {
+        scene = first; // la variación rompió la petición: se usa la primera, fiel aunque se parezca a otra
+        logMedia({ ref, kind: "image", outcome: "scene_unfaithful", attempt: 2, kept: "first" });
+      } else {
+        const corrected = correctScene(second, required) ?? correctScene(first, required);
+        logMedia({ ref, kind: "image", outcome: corrected ? "scene_corrected" : "scene_unconfirmed", missing: secondFidelity.missing.map((e) => e.id), conflicts: secondFidelity.conflicts.map((c) => c.found) });
+        if (!corrected) throw new MediaStageError("composition", "No he podido preparar una foto que respete todo lo que pediste, así que no se ha generado. No se han descontado créditos. Vuelve a pedirla.", 422, undefined, undefined, "scene_unfaithful");
+        scene = corrected;
+      }
     }
 
     // Moderación de texto (reglas locales + clasificador de IA) sobre la petición y la escena final.

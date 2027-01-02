@@ -94,3 +94,65 @@ test("variedad: solo cuentan las fotos enviadas por la pareja (no las fallidas, 
   assert.deepEqual(previousPhotoScenes(h), ["dos", "tres", "cuatro", "cinco", "seis"]);
   assert.deepEqual(previousPhotoScenes(h, 10), ["uno", "dos", "tres", "cuatro", "cinco", "seis"]);
 });
+
+/* Fidelidad de la escena (prueba real 2027-01-02: para variar, la playa se convirtió en un embarcadero). */
+import { checkSceneFidelity, correctScene, fidelityFeedback, isFollowUp, requiredElements, type RequiredElement } from "../../src/lib/media/scene-fidelity.ts";
+
+const BEACH_REQ = "Hola cariño, ¿me mandas una foto tuya en la playa al atardecer con un vestido rojo?";
+const REAL_OK_1 = "The woman stands on a sandy beach at sunset, wearing a flowing red dress that catches the warm golden light. Her straight brown hair falls to her shoulders. She smiles warmly at the camera, with the ocean and vibrant orange sky in the background. Shot from a medium distance, capturing her full figure against the serene coastal setting.";
+const REAL_OK_2 = "The woman stands on the wet sand near the shoreline at sunset, wearing a fitted red dress. Her straight brown hair rests on her shoulders. She looks out toward the horizon with a serene expression, the turquoise water lapping at her feet. Captured in a close-up shot, the warm evening light highlights her features against a backdrop of soft pink and orange clouds.";
+const REAL_PIER = "The woman sits on a weathered wooden pier at sunset, wearing a vibrant red sundress. Her straight brown hair blows gently in the sea breeze. She laughs candidly, looking away from the camera, with the calm ocean and fiery sky behind her. Shot from a low angle, emphasizing the dramatic lighting and her relaxed posture.";
+const ids = (r: RequiredElement[]) => r.map((e) => e.id).sort();
+
+test("fidelidad: extrae lugar, momento y ropa con color de la petición real", () => {
+  assert.deepEqual(ids(requiredElements(BEACH_REQ)), ["beach", "red-dress", "sunset"]);
+  assert.deepEqual(ids(requiredElements("Mándame una foto tuya en un bar tomando cócteles con dos amigas")), ["bar", "cocktails", "people-two"]);
+  assert.deepEqual(ids(requiredElements("Mándame una foto en la cocina cocinando pasta con un delantal")), ["apron", "cooking", "kitchen"]);
+  assert.deepEqual(ids(requiredElements("mándame una foto tuya")), [], "sin detalles explícitos no se exige nada");
+  assert.deepEqual(ids(requiredElements("una foto sin vestido rojo, en la playa")), ["beach"], "lo negado no se exige");
+});
+
+test("fidelidad: las escenas reales fieles pasan y la del embarcadero se detecta (antes de generar)", () => {
+  const r = requiredElements(BEACH_REQ);
+  assert.ok(checkSceneFidelity(REAL_OK_1, r).ok);
+  assert.ok(checkSceneFidelity(REAL_OK_2, r).ok);
+  const bad = checkSceneFidelity(REAL_PIER, r);
+  assert.equal(bad.ok, false);
+  assert.deepEqual(bad.missing.map((e) => e.id), ["beach"]);
+  assert.deepEqual(bad.conflicts.map((c) => c.found), ["pier"]);
+  assert.match(fidelityFeedback(bad), /it must be on a sandy beach; "pier" contradicts the request/);
+  for (const other of ["on the boardwalk", "on a rooftop terrace", "by the pool"]) assert.equal(checkSceneFidelity(`The woman on a sandy beach ${other} at sunset, wearing a red dress.`, r).ok, false, other);
+});
+
+test("fidelidad: momento del día, color de la ropa y número de personas", () => {
+  const r = requiredElements(BEACH_REQ);
+  assert.equal(checkSceneFidelity("The woman on a sandy beach at sunrise, wearing a red dress.", r).ok, false);
+  assert.equal(checkSceneFidelity("The woman on a sandy beach at sunset, wearing a blue dress.", r).ok, false);
+  assert.ok(checkSceneFidelity("The woman on a sandy beach at dusk in a vibrant red summer sundress.", r).ok);
+  const f = requiredElements("en un bar con dos amigas");
+  assert.ok(checkSceneFidelity("At a bar with two adult female friends, laughing.", f).ok);
+  assert.equal(checkSceneFidelity("At a bar with three adult friends.", f).ok, false);
+  assert.equal(checkSceneFidelity("At a bar with a group of friends.", f).ok, false);
+});
+
+test("continuidad: «otra igual desde otro ángulo» conserva la escena; un cambio explícito sustituye solo lo que cambia", () => {
+  assert.ok(isFollowUp("Mándame otra igual desde otro ángulo"));
+  assert.equal(isFollowUp(BEACH_REQ), false);
+  assert.deepEqual(ids(requiredElements("Mándame otra igual desde otro ángulo", REAL_OK_1)), ["beach", "red-dress", "sunset"]);
+  assert.deepEqual(ids(requiredElements("Ahora mándame una en la piscina", REAL_OK_1)), ["pool"], "petición nueva: no hereda nada");
+  assert.deepEqual(ids(requiredElements("otra pero en la piscina", REAL_OK_1)), ["pool", "red-dress", "sunset"], "continuación: cambia solo el lugar");
+  assert.deepEqual(ids(requiredElements("otra con otro vestido", REAL_OK_1)), ["beach", "dress", "sunset"], "cambia la ropa pedida");
+  const pool = requiredElements("Ahora mándame una en la piscina", REAL_OK_1);
+  assert.equal(checkSceneFidelity("The woman by a swimming pool, on the beach.", pool).ok, false, "no arrastra la playa anterior");
+});
+
+test("corrección sin modelo: quita la frase contradictoria y antepone lo pedido; null si no puede confirmarla", () => {
+  const r = requiredElements(BEACH_REQ);
+  const fixed = correctScene(REAL_PIER, r)!;
+  assert.ok(fixed.startsWith("As requested: on a sandy beach, at sunset, wearing a red dress."));
+  assert.ok(!/pier/.test(fixed));
+  assert.ok(checkSceneFidelity(fixed, r).ok);
+  assert.equal(correctScene(REAL_OK_1, r), REAL_OK_1, "una escena fiel no se toca");
+  const impossible: RequiredElement = { id: "x", category: "place", label: "somewhere", present: /\bnowhere\b/ };
+  assert.equal(correctScene("The woman somewhere.", [impossible]), null);
+});

@@ -127,29 +127,98 @@ async function account(label) {
   // 5. Variedad: la misma petición repetida no reutiliza la escena anterior (el compositor la repetía: prueba real).
   const C = await account(3);
   await fresh();
-  const v1 = await photo("en la playa con un vestido rojo", false, C);
+  const v1 = await photo("en la playa con un vestido rojo [[same_scene]]", false, C);
   const v1j = await v1.json();
   let s5 = await ven("/__state");
   const firstScene = v1j.messages?.find((m) => m.kind === "image")?.scene;
-  check("5.1 primera foto: una sola escena compuesta, sin lista de escenas anteriores; el compositor tiene la regla de variedad",
-    v1.status() === 200 && s5.composer.length === 1 && !s5.composer[0].user.includes("SCENES OF PHOTOS ALREADY SENT") && /VARIETY: every photo is a new photo/.test(s5.composer[0].system),
+  check("5.1 primera foto: una sola escena, sin escenas anteriores; el compositor recibe las reglas de variedad y fidelidad y los elementos pedidos",
+    v1.status() === 200 && s5.composer.length === 1 && !s5.composer[0].user.includes("SCENES OF PHOTOS ALREADY SENT") && /VARIETY: every photo is a new photo/.test(s5.composer[0].system) && /NEVER CHANGE WHAT THE USER ASKED FOR/.test(s5.composer[0].system) && s5.composer[0].user.includes("REQUIRED ELEMENTS") && s5.composer[0].user.includes("on a sandy beach; wearing a red dress"),
     `${v1.status()} composer=${s5.composer.length}`);
   await fresh();
   const bv0 = await sb(`/__billing?user=${C.uid}`);
-  const v2 = await photo("en la playa con un vestido rojo", false, C);
+  const v2 = await photo("en la playa con un vestido rojo [[same_scene]]", false, C);
   const v2j = await v2.json();
   s5 = await ven("/__state");
   const bv1 = await sb(`/__billing?user=${C.uid}`);
   const secondScene = v2j.messages?.find((m) => m.kind === "image")?.scene;
   check("5.2 misma petición otra vez: el compositor recibe la escena ya enviada", s5.composer[0]?.user.includes("SCENES OF PHOTOS ALREADY SENT") && s5.composer[0].user.includes(firstScene ?? "@@"));
-  check("5.3 repite la escena → UNA recomposición (solo texto) → escena distinta, 1 sola generación de imagen, cobrada una vez",
-    v2.status() === 200 && s5.composer.length === 2 && s5.composer[1].user.includes("Your previous answer repeated") && !!secondScene && secondScene !== firstScene && s5.edits.length === 1 && s5.edits[0].includes(secondScene) && captured(bv1) === captured(bv0) + 1,
+  check("5.3 repite la escena → UNA recomposición (solo texto) → escena distinta y fiel, 1 sola generación de imagen, cobrada una vez",
+    v2.status() === 200 && s5.composer.length === 2 && s5.composer[1].user.includes("Your previous answer repeated") && !!secondScene && secondScene !== firstScene && /sandy beach/.test(secondScene) && /red dress/.test(secondScene) && s5.edits.length === 1 && s5.edits[0].includes(secondScene) && captured(bv1) === captured(bv0) + 1,
     `${v2.status()} composer=${s5.composer.length} edits=${s5.edits.length} «${secondScene}» cobros ${captured(bv0)}→${captured(bv1)}`);
   await fresh();
-  const v3 = await photo("en la playa con un vestido rojo [[same_scene_always]]", false, C);
+  await photo("una foto tuya tranquila", false, C);
+  await fresh();
+  const v3 = await photo("una foto tuya tranquila [[same_scene_always]]", false, C);
   s5 = await ven("/__state");
   check("5.4 si el compositor insiste en repetir: nunca más de 2 composiciones y la foto se entrega igualmente (1 generación)",
     v3.status() === 200 && s5.composer.length === 2 && s5.edits.length === 1, `${v3.status()} composer=${s5.composer.length} edits=${s5.edits.length}`);
+
+  // 6. Fidelidad: la variedad nunca cambia lo pedido expresamente (prueba real: la playa se convirtió en un embarcadero).
+  const D = await account(4);
+  const BEACH = "Hola cariño, ¿me mandas una foto tuya en la playa al atardecer con un vestido rojo?";
+  const keeps = (p) => /sandy beach/.test(p) && /at sunset/.test(p) && /red dress/.test(p);
+  const sceneOf = (p) => (p ?? "").slice(0, (p ?? "").indexOf(" Realistic photograph"));
+  const beachPrompts = [];
+  let beachComposer = 0;
+  for (let i = 0; i < 3; i++) {
+    await fresh();
+    const r = await photo(BEACH, false, D);
+    const st = await ven("/__state");
+    beachComposer += st.composer.length;
+    beachPrompts.push(r.status() === 200 ? st.edits[0] : null);
+  }
+  check("6.1 tres fotos iguales de playa al atardecer con vestido rojo: las tres conservan playa, atardecer y vestido rojo",
+    beachPrompts.every((p) => p && keeps(p)), beachPrompts.map((p) => sceneOf(p)).join(" | "));
+  check("6.2 …y las tres tienen una composición distinta (pose, encuadre o ángulo), sin recomposiciones ni fotos extra",
+    new Set(beachPrompts.map(sceneOf)).size === 3 && beachComposer === 3, `escenas distintas=${new Set(beachPrompts.map(sceneOf)).size} composiciones=${beachComposer}`);
+
+  await fresh();
+  const dr = await photo(`${BEACH} [[scene_drift]]`, false, D);
+  let s6 = await ven("/__state");
+  check("6.3 la escena cambia la playa por un embarcadero → se detecta ANTES de generar → 1 recomposición señalando el fallo → foto fiel (1 generación)",
+    dr.status() === 200 && s6.composer.length === 2 && /did not respect the request/.test(s6.composer[1].user) && /"pier" contradicts the request/.test(s6.composer[1].user) && s6.edits.length === 1 && keeps(s6.edits[0]) && !/pier/.test(s6.edits[0]),
+    `${dr.status()} composer=${s6.composer.length} edits=${s6.edits.length} «${sceneOf(s6.edits[0])}»`);
+  await fresh();
+  const bd0 = await sb(`/__billing?user=${D.uid}`);
+  const da = await photo(`${BEACH} [[scene_drift_always]]`, false, D);
+  s6 = await ven("/__state");
+  const bd1 = await sb(`/__billing?user=${D.uid}`);
+  check("6.4 si la recomposición también falla: corrección sin modelo (sin el embarcadero, con lo pedido), sin más llamadas; 1 generación, cobrada una vez",
+    da.status() === 200 && s6.composer.length === 2 && s6.edits.length === 1 && /^New photo: As requested: on a sandy beach/.test(s6.edits[0]) && keeps(s6.edits[0]) && !/pier/.test(s6.edits[0]) && captured(bd1) === captured(bd0) + 1,
+    `${da.status()} composer=${s6.composer.length} edits=${s6.edits.length} «${sceneOf(s6.edits[0])}»`);
+
+  await fresh();
+  const fu = await photo("Mándame otra igual desde otro ángulo", false, D);
+  s6 = await ven("/__state");
+  check("6.5 «otra igual desde otro ángulo»: conserva playa, atardecer y vestido rojo y cambia solo el ángulo (sin recomposición)",
+    fu.status() === 200 && s6.composer.length === 1 && s6.edits.length === 1 && keeps(s6.edits[0]) && /different angle/.test(s6.edits[0]), `${fu.status()} composer=${s6.composer.length} «${sceneOf(s6.edits[0])}»`);
+
+  await fresh();
+  const pool = await photo("Ahora mándame una foto en la piscina", false, D);
+  s6 = await ven("/__state");
+  check("6.6 cambio explícito de playa a piscina: se respeta la nueva petición (piscina, sin playa) sin tratarlo como fallo",
+    pool.status() === 200 && s6.composer.length === 1 && /swimming pool/.test(s6.edits[0]) && !/beach|sand/.test(sceneOf(s6.edits[0])), `${pool.status()} composer=${s6.composer.length} «${sceneOf(s6.edits[0])}»`);
+
+  await fresh();
+  const friends = await photo("Mándame una foto tuya en un bar tomando cócteles con dos amigas", false, D);
+  s6 = await ven("/__state");
+  check("6.7 foto con dos amigas adultas: exactamente dos amigas adultas en la escena, todas las personas adultas en el prompt y control de edad ejecutado",
+    friends.status() === 200 && /two adult female friends/.test(s6.edits[0]) && /Everyone in the image is a clearly adult person/.test(s6.edits[0]) && s6.ageChecks >= 1,
+    `${friends.status()} age=${s6.ageChecks} «${sceneOf(s6.edits[0])}»`);
+
+  await fresh();
+  const kit = await photo("Mándame una foto en la cocina cocinando con un delantal [[carry_over]]", false, D);
+  s6 = await ven("/__state");
+  check("6.8 nueva escena sin arrastre: el compositor arrastra el bar anterior → se detecta → recomposición → cocina con delantal, sin bar ni playa",
+    kit.status() === 200 && s6.composer.length === 2 && /"bar" contradicts/.test(s6.composer[1].user) && /in a kitchen/.test(s6.edits[0]) && /apron/.test(s6.edits[0]) && !/\bbar\b|beach/.test(sceneOf(s6.edits[0])),
+    `${kit.status()} composer=${s6.composer.length} «${sceneOf(s6.edits[0])}»`);
+
+  await fresh();
+  const vv = await chat({ audio: audio("ASRPHOTO") }, D);
+  const vvj = await vv.json();
+  const vp = vvj.media?.kind === "image" ? await photo(vvj.media.request, true, D) : null;
+  s6 = await ven("/__state");
+  check("6.9 por nota de voz se aplica la misma comprobación (playa y vestido rojo conservados)", vp?.status() === 200 && /sandy beach/.test(s6.edits.at(-1) ?? "") && /red dress/.test(s6.edits.at(-1) ?? ""), `${vp?.status()} «${sceneOf(s6.edits.at(-1))}»`);
 
   console.log(`\n${pass} PASS, ${fail} FAIL`);
   process.exit(fail ? 1 : 0);

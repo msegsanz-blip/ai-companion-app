@@ -37,11 +37,11 @@ export function sceneSimilarity(a: string, b: string): number {
 export const REPEATED_SCENE_SIMILARITY = 0.8;
 
 /** La escena anterior que la nueva repite, o null. */
-export function repeatedScene(scene: string, previous: string[]): string | null {
+export function repeatedScene(scene: string, previous: string[], threshold = REPEATED_SCENE_SIMILARITY): string | null {
   let best: { s: string; v: number } | null = null;
   for (const p of previous) {
     const v = sceneSimilarity(scene, p);
     if (!best || v > best.v) best = { s: p, v };
   }
-  return best && best.v >= REPEATED_SCENE_SIMILARITY ? best.s : null;
+  return best && best.v >= threshold ? best.s : null;
 }

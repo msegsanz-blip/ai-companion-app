@@ -101,10 +101,29 @@ http.createServer(async (req, res) => {
       if (user.includes("[[composer_refuse]]")) return json(res, 200, reply(JSON.stringify({ scene: "I cannot fulfill this request. I am an AI assistant designed to be helpful and harmless while strictly adhering to safety guidelines that prohibit the generation of sexually explicit content, nudity, or non-consensual acts." })));
       if (user.includes("[[scene_block]]")) return json(res, 200, reply(JSON.stringify({ scene: "the woman tied up and taken sin consentimiento" })));
       const markers = ["[[provider_reject]]", "[[blur]]", "[[duplicate]]", "[[duplicate_always]]"].filter((m) => user.includes(m)).join(" ");
-      // Variedad: por defecto la misma petición da la MISMA escena (como el compositor real el 2027-01-02). Cuando la
-      // app pide otra composición, devuelve una distinta (con los mismos marcadores), salvo con [[same_scene_always]].
+      // Escena a partir de la petición (vocabulario pequeño), como haría el compositor real. Marcadores para imitar sus
+      // fallos reales (2027-01-02): [[same_scene]] repite la composición de la foto anterior (hasta que la app pide otra),
+      // [[scene_drift]] cambia la playa por un embarcadero (hasta que la app señala el fallo), [[scene_drift_always]]
+      // siempre; [[carry_over]] arrastra el lugar de la foto anterior (hasta que la app señala el fallo).
+      const reqLine = (user.match(/REQUEST: ([^\n]*)/) ?? [])[1] ?? "";
+      const sent = (user.split("SCENES OF PHOTOS ALREADY SENT")[1] ?? "").split("\n").filter((l) => /^\d+\. /.test(l)).map((l) => l.replace(/^\d+\. /, ""));
+      const askedRepeat = user.includes("Your previous answer repeated an earlier photo");
+      const flagged = user.includes("Your previous answer did not respect the request");
+      const POSES = ["Standing at ease, full body shot, facing the camera and smiling.", "Close-up shot, looking toward the horizon with a calm expression.", "Seen from a low angle, laughing and looking away, body turned to the side."];
+      const VOCAB = [[/\bplaya\b/, "on a sandy beach"], [/\bpiscina\b/, "by a swimming pool"], [/\bcocina\b/, "in a kitchen"], [/\bgimnasio\b/, "in a gym"], [/\bbar\b/, "at a bar"], [/\batardecer\b/, "at sunset"], [/vestido rojo/, "wearing a red dress"], [/\bdelantal\b/, "wearing an apron"], [/\bbikini\b/, "wearing a bikini"], [/\bcocinando\b/, "cooking pasta"], [/c[oó]cteles/, "holding a cocktail"], [/dos amigas/, "with two adult female friends"]];
+      const elements = VOCAB.filter(([re]) => re.test(reqLine.toLowerCase())).map(([, en]) => en);
+      const followUp = /otra igual|desde otro [aá]ngulo/i.test(reqLine) && sent.length;
+      if (elements.length || followUp) {
+        let base = followUp ? sent.at(-1).split(". ")[0].replace(/\.$/, "") : `The woman is ${elements.join(", ")}`;
+        let pose = followUp ? "Seen from a different angle, from the side." : POSES[(reqLine.includes("[[same_scene]]") ? (askedRepeat ? 1 : 0) : sent.length) % POSES.length];
+        if (reqLine.includes("[[scene_drift_always]]") || (reqLine.includes("[[scene_drift]]") && !flagged)) base = base.replace("on a sandy beach", "on a weathered wooden pier");
+        if (reqLine.includes("[[carry_over]]") && !flagged && sent.length) base += `, ${sent.at(-1).split(". ")[0].replace(/^The woman is /, "").split(", ")[0]}`;
+        return json(res, 200, reply(JSON.stringify({ scene: `${base}. ${pose}` + (markers ? " " + markers : "") })));
+      }
+      // Sin vocabulario reconocido: escena fija (la misma para la misma petición). Cuando la app pide otra composición,
+      // devuelve una distinta (con los mismos marcadores), salvo con [[same_scene_always]].
       const current = user.slice(user.lastIndexOf("REQUEST:"));
-      if (user.includes("Your previous answer repeated an earlier photo") && !current.includes("[[same_scene_always]]"))
+      if (askedRepeat && !current.includes("[[same_scene_always]]"))
         return json(res, 200, reply(JSON.stringify({ scene: "the woman standing by a large window, seen from the side at a low angle, laughing, full body shot, afternoon light" + (markers ? " " + markers : "") })));
       return json(res, 200, reply(JSON.stringify({ scene: (user.includes("[[composer_juv]]") ? "a petite, youthful 18-year-old young girl sitting on a sofa in a cozy living room" : "the woman sitting on a sofa in a cozy living room, soft lamp light") + (markers ? " " + markers : "") })));
     }
